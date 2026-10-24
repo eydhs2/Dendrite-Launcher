@@ -16,6 +16,8 @@ package org.xycraft.launcher.ui.decorator;
 
 import javafx.animation.FadeTransition;
 import javafx.animation.PauseTransition;
+import javafx.animation.ParallelTransition;
+import javafx.animation.ScaleTransition;
 import javafx.geometry.Bounds;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -483,17 +485,43 @@ public final class Decorator {
         return stage;
     }
 
+    /**
+     * 显示窗口并播放开窗动画，参数与 HMCL 的 {@code Decorator.playOpenAnimation} 对齐：
+     * 600ms、不透明度 0→1、整体缩放 0.8→1，缓动 {@code Motion.EASE}。
+     *
+     * <p>先把起始关键值直接写到节点上（等价于 HMCL 的 {@code jumpTo(ZERO)}），
+     * 避免首帧以 1.0 不透明度渲染造成的闪烁。
+     */
     public void show() {
         stage.show();
         stage.centerOnScreen();
+
         sceneRoot.setOpacity(0.0d);
-        FadeTransition open = new FadeTransition(Motion.MEDIUM1, sceneRoot);
-        open.setFromValue(0.0d);
-        open.setToValue(1.0d);
+        sceneRoot.setScaleX(0.8d);
+        sceneRoot.setScaleY(0.8d);
+
+        FadeTransition fadeIn = new FadeTransition(Motion.LONG4, sceneRoot);
+        fadeIn.setFromValue(0.0d);
+        fadeIn.setToValue(1.0d);
+        fadeIn.setInterpolator(Motion.EASE);
+
+        ScaleTransition scaleIn = new ScaleTransition(Motion.LONG4, sceneRoot);
+        scaleIn.setFromX(0.8d);
+        scaleIn.setFromY(0.8d);
+        scaleIn.setToX(1.0d);
+        scaleIn.setToY(1.0d);
+        scaleIn.setInterpolator(Motion.EASE);
+
+        ParallelTransition open = new ParallelTransition(fadeIn, scaleIn);
+        open.setOnFinished(event -> {
+            sceneRoot.setScaleX(1.0d);
+            sceneRoot.setScaleY(1.0d);
+        });
         open.play();
+
         Bounds bounds = sceneRoot.getLayoutBounds();
-        frameClip.setWidth(bounds.getWidth() - 2 * SHADOW_SIZE);
-        frameClip.setHeight(bounds.getHeight() - 2 * SHADOW_SIZE);
+        frameClip.setWidth(Math.max(0.0d, bounds.getWidth() - 2 * SHADOW_SIZE));
+        frameClip.setHeight(Math.max(0.0d, bounds.getHeight() - 2 * SHADOW_SIZE));
     }
 
     /** 关闭窗口。 */

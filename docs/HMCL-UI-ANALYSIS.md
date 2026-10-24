@@ -60,17 +60,28 @@ StackPane(root, 带 SHADOW_INSETS padding)
 
 ### 2.3 窗口样式策略
 
-- 默认 `StageStyle.TRANSPARENT` 自绘边框；仅当 JavaFX ≥ 27、Windows 11+ / macOS 且开启"扩展窗口"时，才反射改用原生 `HeaderBar`（`decorator/NativeWindowDecoration.java:85-138`）。
-- 主题/窗口透明度变化会**重建 Stage**并在 `TRANSPARENT` 与系统装饰间切换（`decorator/Decorator.java:743-790`）；换窗时保留同一个 `Scene`。
-- 最大化：清除 padding、投影与圆角（`MainWindowPane.java:316-321`）。
+- 默认 `StageStyle.TRANSPARENT` 自绘边框；仅当 JavaFX ≥ 27、且满足 macOS 或 Windows 11+ 时，才反射改用
+  原生 `StageStyle.EXTENDED + HeaderBar`（`decorator/NativeWindowDecoration.java:85-138`）。
+  开关：`-Dhmcl.nativeDecoration` / `HMCL_NATIVE_DECORATION` = `false|true|auto`；
+  透明窗口与 Windows 深色主题一律退回自绘（`isPreferred`，`:148-150`）。
+- 主题/窗口透明度变化会**重建 Stage**（JavaFX 不允许改 style），保留同一个 `Scene`、焦点与最大化状态，
+  并用 `runLater` 合并监听避免重复换窗（`decorator/Decorator.java:755-790,153-161`）。
+- 最大化/全屏：`padding=EMPTY`、`effect=null`、`arc=0`（`MainWindowPane.java:316-321`）。
 
 ### 2.4 交互实现要点
 
-- **拖动**：`capableDraggingWindow(node)` 记录按下时的屏幕偏移并跟随 `MOUSE_DRAGGED`；双击触发最大化（受 `WindowState` 约束，macOS 透明窗口禁用）。
-- **八向缩放**：边缘热区 8 px，对角热区带宽 `max(insets) + 10`；`resizeStage` **宽高必须成对 set**（规避 JDK-8344372 的窗口尺寸抖动）。
-- **最大化窗口还原**：按鼠标在标题栏的水平位置比例决定还原后的窗口位置。
-- **开窗动画**：600 ms，opacity 0.8→1，先 `jumpTo(ZERO)` 防首帧闪烁（`Decorator.java:983`）。
-- **最小化/还原动画**：200 ms，`translateY 200` + `scale 0.4`；关闭 200 ms 后 `stopApplication`。
+- **拖动**：`capableDraggingWindow(node)` 用 `MOUSE_MOVED` 置 `allowMove`，`forbidDraggingWindow` 取反并 consume；
+  拖动以屏幕坐标差 + `stageInit*` 绝对定位；拖动已最大化的窗口会先还原，并以鼠标为水平中心、Y=0。
+- **八向缩放**：边缘热区 8 px，对角热区带宽 `max(insets) + 10`；`resizeStage` 强制 min 尺寸，
+  **宽高必须成对 set**（规避 JDK-8344372 抖动），W/N 方向同时回填 `setX/setY`。
+- **双模式缩放热区**：普通状态用外扩的 `SHADOW_INSETS`，最大化/全屏时 padding 归零，改用内缩的
+  `RESIZE_INSETS`——`getResizeInsets()` 二选一（`Decorator.java:308-311`），否则热区会落在窗口之外。
+- **最大化**：双击切换，受 `WindowState` 约束（macOS 透明窗口被系统误标 maximized，需屏蔽，issue 4290）。
+- **窗口动画**：开窗 600 ms，opacity 0→1 且 scale 0.8→1，先 `jumpTo(ZERO)` 防首帧闪；
+  最小化/还原 `SHORT4=200 ms` + `translateY 200` + `scale 0.4`；关闭 200 ms（`scaleZ .3→.8`）后 `stopApplication`；
+  Linux/BSD 关闭窗口动画（`AnimationUtils.PLAY_WINDOW_ANIMATION`）。
+- **边界持久化**：窗口 X/Y 以**主屏比例**存储、宽高以像素存储；恢复时按 20 px 可见阈值判越界，越界则居中
+  （`Decorator.java:704-738`）；`WindowBounds` 采样 `scene − padding − 原生边框`。
 
 ---
 
@@ -79,10 +90,15 @@ StackPane(root, 带 SHADOW_INSETS padding)
 `DecoratorPage.State`（`ui/decorator/DecoratorPage.java`）携带：`title`、`titleNode`、`backable`、`refreshable`、`animate`、
 以及一个历史遗留的 `leftPaneWidth`（死字段，实际宽度由 `DecoratorAnimatedPageSkin` 固定为 200）。
 
-- **导航栈**：`ui/construct/Navigator.java` 用 `Stack<Node>`；返回时读取 `hmcl.navigator.animation` 反向播放；`canClose = size() > 2`。
-- **标题栏动画**：前进/后退方向用 ±50 px 平移，其余 `FADE`，统一 200 ms。
-- **页面缓存**：`Controllers` 以单例 / `Lazy` 持有页面，并支持 `prepareNode` 预热（在鼠标悬停侧栏项时就构建）。
-- **页面根节点**：`DecoratorAnimatedPage`（left VBox 200 px + center StackPane）/ `DecoratorTransitionPage`（整页过渡）。
+- **导航栈**：`ui/construct/Navigator`（继承 `TransitionPane`）内部 `Stack<Node>`；`navigate` push（同节点直接 return）、
+  `close` pop 并按旧页记录的 `hmcl.navigator.animation` 取 `opposite()` **反向播放**、`clear()` 循环回根；
+  `onNavigated` 重算 `canClose = size() > 2` 与 `showCloseAsHome = !isPageCloseable`（`Decorator.java:1099-1120`）。
+- **标题栏动画**：`NavBarAnimations.NEXT/PREVIOUS` 以 ±50 px 横移 + 淡入淡出，其余 `FADE`，统一 `Motion.SHORT4`。
+- **默认导航动画**：`Controllers.navigate` 用 `NAVIGATION`、`navigateForward` 用 `FORWARD`，均 200 ms + `Motion.EASE`。
+- **页面缓存**：`Controllers` 以字面单例 / `Lazy` 持有页面；`prepareXxx` 用 dummy Scene + `applyCss/layout` 预热
+  （`FXUtils.prepareNode`），侧栏 hover 即预建（`RootPage.java:134-136`）。
+- **页面根节点**：`DecoratorAnimatedPage`（left VBox 200 px + center StackPane）/ `DecoratorTransitionPage`
+  （合并子页 state）/ `DecoratorWizardDisplayer`（标题 `category + " - " + title`，`FORWARD/SHORT4/EASE`）。
 
 ---
 
@@ -167,9 +183,20 @@ hover 时另有 200 ms 过渡，以 on-surface **4% 透明度**铺垫。
 `animation/Motion` 提供 16 档时长：`SHORT1..4 = 50/100/150/200`、`MEDIUM1..4 = 250/300/350/400`、
 `LONG1..4 = 450/500/550/600`、`EXTRA_LONG1..4 = 700/800/900/1000`（ms）；缓动统一 `Cubic(0.25, 0.1, 0.25, 1)`。
 
-`animation/ContainerAnimations` 提供 8 种过渡（含 Material 3 的 FORWARD/BACKWARD、NAVIGATION ∓30 px、
-带 `CacheHint.SPEED` 的 SLIDE_UP_FADE_IN 等）。`animation/TransitionPane` 在动画 `finished` 回调中移除旧节点，
-并把前置节点设为 `mouseTransparent`，避免切换期间误点。
+`animation/ContainerAnimations` 提供 8 种过渡：
+
+| 名称 | 行为 |
+| --- | --- |
+| `NONE` | 直切 |
+| `FADE` | 交叉淡入淡出 |
+| `SWIPE_LEFT` / `SWIPE_RIGHT` | 整屏侧滑 |
+| `FORWARD` / `BACKWARD` | Material 3 共享轴：位移 = `width * 0.2`（无宽则 50），三段关键帧 `0 / 0.5d / d` |
+| `SLIDE_UP_FADE_IN` | Win11 设置页风格上滑淡入，唯一启用 `CacheHint.SPEED` 的过渡（issue 4789） |
+| `NAVIGATION` | 半程交叉淡入，`left/center` 位移 ∓30 px |
+
+`animation/TransitionPane` 的实现细节：仅当容器**已有宽高**时才保留旧节点并做动画；动画前先 `setMouseTransparent(true)`，
+并延后到 `Platform.runLater` 才 `animate`（组件初始化阶段启动的动画不生效）；`onFinished` 移除旧节点、清 cache、恢复事件；
+同 key 的动画用 `FXUtils.playAnimation(node, key, anim)` 停掉上一次，避免叠加。
 
 ---
 
@@ -275,14 +302,37 @@ hover 时另有 200 ms 过渡，以 on-surface **4% 透明度**铺垫。
 
 ---
 
-## 14. 踩坑清单（移植时需要注意）
+## 14. 可移植工具方法（`ui/FXUtils`）
 
-1. **透明窗口的缩放热区**：`StageStyle.TRANSPARENT` 下没有系统边框，必须自己按 scene 坐标判断八向热区，且热区要包含 SHADOW padding。
+| 方法 | 作用 | 实现要点 |
+| --- | --- | --- |
+| `setOverflowHidden(Region[, arc])` | 圆角裁剪容器 | Rectangle clip 绑定宽高 |
+| `setLimitWidth/Height` | 锁死尺寸 | min = pref = max |
+| `playAnimation(node, key, anim)` | 同名动画互斥播放 | 按 property key 停掉上一次 |
+| `smoothScrolling(ScrollPane/VirtualFlow)` | 平滑滚动 | 接 `ScrollUtils`，受动画总开关约束 |
+| `prepareOnMouseEnter(node, action)` | 悬停懒预加载 | 一次性 `MOUSE_ENTERED` filter |
+| `onScroll(node, list, finder, updater)` | 滚轮切换列表项 | `(index + size) % size` 环绕 |
+| `prepareNode(node)` | 预排版 | dummy Scene + `applyCss/layout` |
+| `SINE` | 缓动 | `sin(tπ/2)` 插值器 |
+| `installFastTooltip(node, tip)` | 快速 Tooltip | 50 ms 显示 / 5000 ms 隐藏 |
+| `setOnActionWithCooldown(node, action)` | 防连点 | 默认 200 ms 冷却 |
+| `ignoreEvent(node)` | 事件拦截 | 装饰 EventDispatcher |
+
+---
+
+## 15. 踩坑清单（移植时需要注意）
+
+1. **透明窗口的缩放热区**：`StageStyle.TRANSPARENT` 下没有系统边框，必须自己按 scene 坐标判断八向热区；
+   且最大化/全屏时要改用内缩 insets（`getResizeInsets()` 双模式），否则热区落在窗口之外。
 2. **窗口尺寸必须成对 set**（宽 + 高），否则部分 JDK 版本会出现拖拽抖动（JDK-8344372）。
-3. **开窗首个动画帧**要 `jumpTo(ZERO)` 或先设初值，否则会看到内容闪现。
-4. **切换动画期间**旧节点必须 `mouseTransparent` 并及时移除，否则出现点击穿透与节点堆积。
-5. **选择/首尾/大标题等状态**在 HMCL 里用的是**伪类**（`:selected`、`:first`、`:last`、`:large-title`），不是 styleClass，检索 CSS 时按伪类搜索。
-6. **`-fx-skin` 指向 HMCL 自带皮肤类**（如 `FloatScrollBarSkin`）的规则不能照抄，本项目中相应规则已去掉。
+3. **开窗首个动画帧**要 `jumpTo(ZERO)` 或先写起始关键值，否则会看到内容闪现。
+4. **切换动画期间**旧节点必须 `mouseTransparent` 并及时移除，否则出现点击穿透与节点堆积；
+   组件 `init` 阶段启动的动画无效，需延后到 `Platform.runLater`。
+5. **选择/首尾/大标题等状态**在 HMCL 里用的是**伪类**（`:selected`、`:first`、`:last`、`:large-title`），不是 styleClass。
+6. **`-fx-skin` 指向 HMCL 自带皮肤类**（如 `FloatScrollBarSkin`）的规则不能照抄，本项目相应规则已去掉。
 7. **字体抗锯齿必须早于 Toolkit 初始化**写入系统属性，运行期改动无效。
 8. **高 DPI 下不要开启 `prism.lcdtext`**：笔画会出现彩色镶边、粗细不匀（这也是本项目默认在 Windows 高 DPI 关闭子像素渲染的原因）。
-9. 自定义字体可通过 `-Dxycraft.font.override="字体名"` / `XYCRAFT_FONT` / `-Dxycraft.font.size=14` 覆盖，便于对比排查观感问题。
+9. **外观切换**必须替换 Stage（JavaFX 不允许改 style），保留同一个 Scene，并用 `runLater` 合并监听；
+   每次窗口动画结束 `trimHeap()`，缓解启动后的物理内存峰值。
+10. **已知上游遗留**：`State.leftPaneWidth` 是死字段；`root.css:1245` 的 50 px `.jfx-decorator-button` 被更高特异性的 40 px 规则覆盖。
+11. 自定义字体可通过 `-Dxycraft.font.override="字体名"` / `XYCRAFT_FONT` / `-Dxycraft.font.size=14` 覆盖，便于对比排查观感问题。
