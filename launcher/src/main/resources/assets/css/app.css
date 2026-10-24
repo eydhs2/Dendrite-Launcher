@@ -1,0 +1,430 @@
+/* =============================================================
+   XYCraft Launcher 主题样式表
+   结构：基础排版 -> 侧边栏 -> 内容区 -> 卡片 -> 控件 -> 状态样式
+   ============================================================= */
+
+.root {
+    -fx-font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+    -fx-font-size: 13px;
+    -fx-text-fill: #1c2430;
+    -fx-background-color: #f1f4f8;
+}
+
+.app-shell {
+    -fx-background-color: #f1f4f8;
+}
+
+/* ---------------- 侧边栏 ---------------- */
+
+.sidebar {
+    -fx-background-color: #e8ecf2;
+    -fx-border-color: transparent #dbe2ea transparent transparent;
+    -fx-border-width: 0 1 0 0;
+    -fx-padding: 16 10 14 10;
+}
+
+.brand {
+    -fx-padding: 4 8 10 8;
+}
+
+.brand-mark-holder {
+    -fx-background-color: linear-gradient(to bottom right, #4f8cff, #3566e0);
+    -fx-background-radius: 11;
+    -fx-min-width: 38;
+    -fx-min-height: 38;
+    -fx-max-width: 38;
+    -fx-max-height: 38;
+    -fx-effect: dropshadow(gaussian, rgba(53, 102, 224, 0.35), 10, 0, 0, 3);
+}
+
+.brand-mark {
+    -fx-text-fill: white;
+    -fx-font-size: 15px;
+    -fx-font-weight: bold;
+}
+
+.brand-name {
+    -fx-font-size: 14px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #16202c;
+}
+
+.brand-version {
+    -fx-font-size: 11px;
+    -fx-text-fill: #7a8798;
+}
+
+.nav-box {
+    -fx-padding: 4 0 0 0;
+}
+
+.nav-item {
+    -fx-background-color: transparent;
+    -fx-background-radius: 9;
+    -fx-padding: 8 10 8 4;
+    -fx-spacing: 10;
+}
+
+.nav-item:hover {
+    -fx-background-color: rgba(255, 255, 255, 0.62);
+}
+
+.nav-item:selected {
+    -fx-background-color: #ffffff;
+    -fx-effect: dropshadow(gaussian, rgba(23, 43, 77, 0.08), 8, 0, 0, 2);
+}
+
+.nav-indicator {
+    -fx-background-color: linear-gradient(to bottom, #5b93ff, #3566e0);
+    -fx-background-radius: 2;
+}
+
+.nav-icon {
+    -fx-fill: #8090a3;
+}
+
+.nav-item:hover .nav-icon {
+    -fx-fill: #5a6b80;
+}
+
+.nav-item:selected .nav-icon {
+    -fx-fill: #3566e0;
+}
+
+.nav-title {
+    -fx-font-size: 13px;
+    -fx-text-fill: #2b3648;
+}
+
+.nav-item:selected .nav-title {
+    -fx-text-fill: #1b3f9e;
+    -fx-font-weight: bold;
+}
+
+.nav-subtitle {
+    -fx-font-size: 10.5px;
+    -fx-text-fill: #8b97a8;
+}
+
+.nav-item:selected .nav-subtitle {
+    -fx-text-fill: #6f83a6;
+}
+
+.sidebar-footer {
+    -fx-background-color: rgba(255, 255, 255, 0.55);
+    -fx-background-radius: 9;
+    -fx-padding: 8 10 8 10;
+}
+
+.sidebar-footer-caption {
+    -fx-font-size: 10.5px;
+    -fx-text-fill: #8592a4;
+}
+
+.sidebar-footer-value {
+    -fx-font-size: 12px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #33425a;
+}
+
+/* ---------------- 内容区 ---------------- */
+
+.content-root {
+    -fx-background-color: #f1f4f8;
+}
+
+.content-header {
+    -fx-padding: 18 22 10 22;
+}
+
+.page-title {
+    -fx-font-size: 19px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #16202c;
+}
+
+.page-subtitle {
+    -fx-font-size: 12px;
+    -fx-text-fill: #78859a;
+}
+
+.chip {
+    -fx-background-color: #e5ecf7;
+    -fx-background-radius: 999;
+    -fx-padding: 3 10 3 10;
+    -fx-font-size: 11px;
+    -fx-text-fill: #4a6a9c;
+}
+
+.page-host {
+    -fx-padding: 0 12 0 12;
+}
+
+.page-scroll,
+.page-scroll > .viewport {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-padding: 0;
+}
+
+.page-scroll {
+    -fx-fit-to-width: true;
+}
+
+.page {
+    -fx-padding: 4 10 18 10;
+}
+
+.scroll-bar:vertical {
+    -fx-pref-width: 9;
+    -fx-background-color: transparent;
+}
+
+.scroll-bar:vertical .thumb {
+    -fx-background-color: #c8d2df;
+    -fx-background-radius: 6;
+}
+
+.scroll-bar:vertical .track {
+    -fx-background-color: transparent;
+}
+
+.scroll-bar .increment-button,
+.scroll-bar .decrement-button {
+    -fx-pref-height: 0;
+    -fx-opacity: 0;
+}
+
+/* ---------------- 卡片 ---------------- */
+
+.card {
+    -fx-background-color: #ffffff;
+    -fx-background-radius: 12;
+    -fx-border-color: #e3e9f1;
+    -fx-border-radius: 12;
+    -fx-border-width: 1;
+    -fx-padding: 16 18 16 18;
+    -fx-effect: dropshadow(gaussian, rgba(24, 44, 74, 0.06), 14, 0, 0, 3);
+}
+
+.hero-card {
+    -fx-background-color: linear-gradient(to bottom right, #ffffff, #f4f8ff);
+    -fx-padding: 20 22 20 22;
+}
+
+.hero-title {
+    -fx-font-size: 21px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #14202e;
+}
+
+.hero-subtitle {
+    -fx-font-size: 12.5px;
+    -fx-text-fill: #64748d;
+}
+
+.card-header {
+    -fx-padding: 0 0 2 0;
+}
+
+.card-title {
+    -fx-font-size: 14px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #1d2a3a;
+}
+
+.card-subtitle {
+    -fx-font-size: 11.5px;
+    -fx-text-fill: #7d8a9d;
+}
+
+.card-hint {
+    -fx-font-size: 11.5px;
+    -fx-text-fill: #6b7c93;
+    -fx-padding: 4 0 0 0;
+}
+
+.info-row {
+    -fx-padding: 5 0 5 0;
+    -fx-border-color: transparent transparent #f0f3f8 transparent;
+    -fx-border-width: 0 0 1 0;
+}
+
+.info-label {
+    -fx-font-size: 12px;
+    -fx-text-fill: #7b8899;
+}
+
+.info-value {
+    -fx-font-size: 12.5px;
+    -fx-text-fill: #253243;
+}
+
+.field-row {
+    -fx-padding: 3 0 3 0;
+}
+
+.field-label {
+    -fx-font-size: 12px;
+    -fx-text-fill: #55647a;
+}
+
+.unit-label {
+    -fx-font-size: 11.5px;
+    -fx-text-fill: #8a96a8;
+}
+
+.action-bar {
+    -fx-padding: 6 2 14 2;
+}
+
+/* ---------------- 控件 ---------------- */
+
+.primary-button {
+    -fx-background-color: linear-gradient(to bottom, #4b87ff, #3566e0);
+    -fx-background-radius: 9;
+    -fx-text-fill: white;
+    -fx-font-size: 12.5px;
+    -fx-font-weight: bold;
+    -fx-padding: 8 18 8 18;
+    -fx-cursor: hand;
+    -fx-effect: dropshadow(gaussian, rgba(53, 102, 224, 0.28), 10, 0, 0, 3);
+}
+
+.primary-button:hover {
+    -fx-background-color: linear-gradient(to bottom, #5b93ff, #3d74ee);
+}
+
+.primary-button:pressed {
+    -fx-background-color: linear-gradient(to bottom, #3566e0, #2c56c4);
+}
+
+.ghost-button {
+    -fx-background-color: #ffffff;
+    -fx-background-radius: 9;
+    -fx-border-color: #d8e0ea;
+    -fx-border-radius: 9;
+    -fx-border-width: 1;
+    -fx-text-fill: #3d4d63;
+    -fx-font-size: 12.5px;
+    -fx-padding: 7 15 7 15;
+    -fx-cursor: hand;
+}
+
+.ghost-button:hover {
+    -fx-background-color: #f4f8ff;
+    -fx-border-color: #b9cdf0;
+    -fx-text-fill: #2c4f9a;
+}
+
+.ghost-button:pressed {
+    -fx-background-color: #e9f0fb;
+}
+
+.ghost-button:disabled {
+    -fx-opacity: 0.55;
+}
+
+.text-field,
+.path-field {
+    -fx-background-color: #f7f9fc;
+    -fx-background-radius: 8;
+    -fx-border-color: #dde4ee;
+    -fx-border-radius: 8;
+    -fx-border-width: 1;
+    -fx-padding: 7 10 7 10;
+    -fx-font-size: 12.5px;
+    -fx-text-fill: #1f2b3b;
+    -fx-prompt-text-fill: #97a3b4;
+}
+
+.text-field:focused,
+.path-field:focused {
+    -fx-background-color: #ffffff;
+    -fx-border-color: #6a9bf5;
+}
+
+.memory-spinner {
+    -fx-background-color: transparent;
+}
+
+.memory-spinner .text-field {
+    -fx-background-radius: 8 0 0 8;
+    -fx-border-radius: 8 0 0 8;
+    -fx-alignment: center-right;
+}
+
+.memory-spinner .increment-arrow-button,
+.memory-spinner .decrement-arrow-button {
+    -fx-background-color: #eef2f8;
+    -fx-border-color: #dde4ee;
+    -fx-border-width: 1;
+}
+
+.memory-spinner .increment-arrow-button {
+    -fx-background-radius: 0 8 0 0;
+    -fx-border-radius: 0 8 0 0;
+}
+
+.memory-spinner .decrement-arrow-button {
+    -fx-background-radius: 0 0 8 0;
+    -fx-border-radius: 0 0 8 0;
+}
+
+.memory-spinner .increment-arrow,
+.memory-spinner .decrement-arrow {
+    -fx-background-color: #5d6f86;
+}
+
+.memory-spinner:disabled {
+    -fx-opacity: 0.6;
+}
+
+.check-box {
+    -fx-font-size: 12.5px;
+    -fx-text-fill: #2d3a4c;
+    -fx-cursor: hand;
+}
+
+.check-box .box {
+    -fx-background-color: #ffffff;
+    -fx-background-radius: 5;
+    -fx-border-color: #c3cfe0;
+    -fx-border-radius: 5;
+    -fx-padding: 2.5;
+}
+
+.check-box:selected .box {
+    -fx-background-color: #3566e0;
+    -fx-border-color: #3566e0;
+}
+
+.check-box:selected .mark {
+    -fx-background-color: white;
+}
+
+/* ---------------- 状态样式 ---------------- */
+
+.status-text {
+    -fx-font-size: 11.5px;
+}
+
+.status-ok {
+    -fx-text-fill: #1c8a52;
+}
+
+.status-error {
+    -fx-text-fill: #c94a4a;
+}
+
+.status-muted {
+    -fx-text-fill: #8593a6;
+}
+
+.tooltip {
+    -fx-background-color: #26313f;
+    -fx-background-radius: 7;
+    -fx-text-fill: #f2f6fb;
+    -fx-font-size: 11.5px;
+    -fx-padding: 6 9 6 9;
+}

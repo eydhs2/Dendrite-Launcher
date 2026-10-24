@@ -1,0 +1,48 @@
+plugins {
+    id 'application'
+    id 'org.openjfx.javafxplugin' version '0.1.0'
+}
+
+description = 'XYCraft Launcher 主程序：JavaFX 界面 + 核心业务逻辑'
+
+javafx {
+    version = '21.0.13'
+    modules = ['javafx.base', 'javafx.graphics', 'javafx.controls', 'javafx.web']
+}
+
+application {
+    mainClass = 'org.xycraft.launcher.LauncherMain'
+    applicationDefaultJvmArgs = [
+            '-Dfile.encoding=UTF-8',
+            '-Dprism.lcdtext=false',
+            '-Dprism.subpixeltext=false'
+    ]
+}
+
+dependencies {
+    implementation 'com.google.code.gson:gson:2.11.0'
+    implementation 'org.slf4j:slf4j-api:2.0.17'
+    runtimeOnly 'ch.qos.logback:logback-classic:1.5.18'
+
+    testImplementation platform('org.junit:junit-bom:5.11.4')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.named('run') {
+    group = 'application'
+    description = '以开发模式运行 XYCraft Launcher'
+    systemProperty 'xycraft.dev', 'true'
+    jvmArgs '-Dfile.encoding=UTF-8'
+}
+
+tasks.named('jar') {
+    manifest {
+        attributes(
+                'Main-Class': application.mainClass.get(),
+                'Implementation-Title': 'XYCraft Launcher',
+                'Implementation-Version': project.version,
+                'Implementation-Vendor': 'XYCraft'
+        )
+    }
+}

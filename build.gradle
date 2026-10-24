@@ -1,0 +1,68 @@
+plugins {
+    id 'base'
+}
+
+ext {
+    appVersion = providers.gradleProperty('xycraft.version').getOrElse('0.1.0-alpha')
+    javaRelease = 21
+}
+
+allprojects {
+    group = 'org.xycraft'
+    version = rootProject.ext.appVersion
+
+    // 仓库在项目级声明：既能在干净环境下独立构建，也不会与用户级 init.gradle 注入的仓库冲突。
+    repositories {
+        mavenCentral()
+        maven {
+            name = 'AliyunPublic'
+            url = 'https://maven.aliyun.com/repository/public'
+        }
+        maven {
+            name = 'MinecraftForge'
+            url = 'https://maven.minecraftforge.net/'
+        }
+    }
+}
+
+subprojects {
+    apply plugin: 'java'
+
+    java {
+        toolchain {
+            languageVersion = JavaLanguageVersion.of(rootProject.ext.javaRelease)
+        }
+    }
+
+    tasks.withType(JavaCompile).configureEach {
+        options.encoding = 'UTF-8'
+        options.release = rootProject.ext.javaRelease
+        options.compilerArgs.addAll(['-Xlint:all,-serial,-processing,-this-escape'])
+    }
+
+    tasks.withType(Javadoc).configureEach {
+        options.encoding = 'UTF-8'
+    }
+
+    tasks.withType(Test).configureEach {
+        useJUnitPlatform()
+        systemProperty 'file.encoding', 'UTF-8'
+        testLogging {
+            events 'passed', 'skipped', 'failed'
+        }
+    }
+
+    tasks.withType(ProcessResources).configureEach {
+        filteringCharset = 'UTF-8'
+    }
+}
+
+tasks.register('printToolchain') {
+    group = 'help'
+    description = '打印构建使用的 JDK 与 Gradle 版本，便于环境排查。'
+    doLast {
+        println "Gradle   : ${gradle.gradleVersion}"
+        println "JVM      : ${System.getProperty('java.home')}"
+        println "Version  : ${rootProject.version}"
+    }
+}
