@@ -1,3 +1,17 @@
+/*
+ * XYCraft Launcher
+ * Copyright (C) 2026 XYCraft Contributors
+ *
+ * 本文件的界面实现参考并移植自 Hello Minecraft! Launcher (HMCL)：
+ *   ui/decorator/Decorator.java、ui/decorator/MainWindowPane.java
+ *   Copyright (C) 2020-2026 huangyuhui <huanghongxun2008@126.com> and contributors
+ *   https://github.com/HMCL-dev/HMCL
+ *   Licensed under GNU General Public License v3.0
+ *
+ * 本项目以 GNU Affero General Public License v3.0 发布；
+ * 依据 AGPLv3 第 13 条与 GPLv3 的兼容性，上述来源部分继续受 GPLv3 约束。
+ * 详见项目根目录 NOTICE。
+ */
 package org.xycraft.launcher.ui.decorator;
 
 import javafx.animation.FadeTransition;
@@ -10,6 +24,7 @@ import javafx.scene.Cursor;
 import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.Label;
+import javafx.scene.effect.BlurType;
 import javafx.scene.effect.DropShadow;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
@@ -52,12 +67,16 @@ import java.util.Deque;
  */
 public final class Decorator {
 
-    private static final double SHADOW_SIZE = 10.0d;
-    private static final double RESIZE_BORDER = 5.0d;
+    // 常量与 HMCL 的 Decorator / MainWindowPane 对齐：窗口阴影 8px、缩放热区 8px、圆角 8px、
+    // 最小内容区 800×490（标题栏 40px 另计）。
+    private static final double SHADOW_SIZE = 8.0d;
+    private static final double RESIZE_BORDER = 8.0d;
     private static final double CORNER_RADIUS = 8.0d;
     private static final double TITLE_BAR_HEIGHT = 40.0d;
-    private static final double MIN_WIDTH = 960.0d;
-    private static final double MIN_HEIGHT = 620.0d;
+    private static final double MIN_CONTENT_WIDTH = 800.0d;
+    private static final double MIN_CONTENT_HEIGHT = 450.0d + TITLE_BAR_HEIGHT;
+    private static final double MIN_WIDTH = MIN_CONTENT_WIDTH + 2.0d * SHADOW_SIZE;
+    private static final double MIN_HEIGHT = MIN_CONTENT_HEIGHT + 2.0d * SHADOW_SIZE;
 
     private final Stage stage;
     private final StackPane sceneRoot = new StackPane();
@@ -122,7 +141,7 @@ public final class Decorator {
             frameClip.setHeight(newBounds.getHeight());
         });
 
-        DropShadow shadow = new DropShadow(18.0d, 0.0d, 4.0d, Color.rgb(15, 18, 30, 0.32d));
+        DropShadow shadow = newWindowShadow();
         shadowHolder.setEffect(shadow);
         shadowHolder.getChildren().setAll(frame);
 
@@ -133,6 +152,13 @@ public final class Decorator {
         sceneRoot.getStyleClass().add("window-root");
         sceneRoot.setPadding(new Insets(SHADOW_SIZE));
         sceneRoot.getChildren().setAll(shadowHolder, toastLayer);
+    }
+
+    /**
+     * 窗口投影，参数取自 HMCL：{@code DropShadow(ONE_PASS_BOX, rgba(0,0,0,0.4), radius=10, spread=0.3)}。
+     */
+    private static DropShadow newWindowShadow() {
+        return new DropShadow(BlurType.ONE_PASS_BOX, Color.rgb(0, 0, 0, 0.4d), 10.0d, 0.3d, 0.0d, 0.0d);
     }
 
     private void buildTitleBar() {

@@ -1,3 +1,17 @@
+/*
+ * XYCraft Launcher
+ * Copyright (C) 2026 XYCraft Contributors
+ *
+ * 本文件的界面实现参考并移植自 Hello Minecraft! Launcher (HMCL)：
+ *   ui/construct/AdvancedListItem.java
+ *   Copyright (C) 2020-2026 huangyuhui <huanghongxun2008@126.com> and contributors
+ *   https://github.com/HMCL-dev/HMCL
+ *   Licensed under GNU General Public License v3.0
+ *
+ * 本项目以 GNU Affero General Public License v3.0 发布；
+ * 依据 AGPLv3 第 13 条与 GPLv3 的兼容性，上述来源部分继续受 GPLv3 约束。
+ * 详见项目根目录 NOTICE。
+ */
 package org.xycraft.launcher.ui.construct;
 
 import javafx.beans.property.BooleanProperty;

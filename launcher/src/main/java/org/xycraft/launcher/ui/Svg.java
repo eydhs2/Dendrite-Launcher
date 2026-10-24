@@ -1,3 +1,17 @@
+/*
+ * XYCraft Launcher
+ * Copyright (C) 2026 XYCraft Contributors
+ *
+ * 本文件的界面实现参考并移植自 Hello Minecraft! Launcher (HMCL)：
+ *   ui/SVG.java
+ *   Copyright (C) 2020-2026 huangyuhui <huanghongxun2008@126.com> and contributors
+ *   https://github.com/HMCL-dev/HMCL
+ *   Licensed under GNU General Public License v3.0
+ *
+ * 本项目以 GNU Affero General Public License v3.0 发布；
+ * 依据 AGPLv3 第 13 条与 GPLv3 的兼容性，上述来源部分继续受 GPLv3 约束。
+ * 详见项目根目录 NOTICE。
+ */
 package org.xycraft.launcher.ui;
 
 import javafx.scene.Node;
@@ -89,7 +103,9 @@ public enum Svg {
      */
     public Node createIcon(double size) {
         SVGPath shape = new SVGPath();
-        shape.setContent(path);
+        // 与 HMCL 相同：路径前缀两个空子路径，把节点几何边界锁定为 24×24，
+        // 避免不同图标实际笔画范围差异导致布局抖动。
+        shape.setContent("M24 24ZM0 0Z" + path);
         shape.setFillRule(evenOdd ? FillRule.EVEN_ODD : FillRule.NON_ZERO);
         shape.getStyleClass().add("svg");
         double scale = size / 24.0d;
@@ -102,6 +118,21 @@ public enum Svg {
         holder.setMaxSize(size, size);
         holder.setMouseTransparent(true);
         holder.setPickOnBounds(false);
+        return holder;
+    }
+
+    /**
+     * 生成图标节点，并把填充色绑定到外部可观察属性（主题切换时自动跟随）。
+     *
+     * @param size  图标边长
+     * @param paint 填充色来源
+     */
+    public Node createIcon(double size, javafx.beans.value.ObservableValue<javafx.scene.paint.Paint> paint) {
+        Node holder = createIcon(size);
+        if (holder instanceof StackPane pane && !pane.getChildren().isEmpty()
+                && pane.getChildren().get(0) instanceof SVGPath shape) {
+            shape.fillProperty().bind(paint);
+        }
         return holder;
     }
 }

@@ -1,0 +1,92 @@
+XYCraft Launcher
+Copyright (C) 2026 XYCraft Contributors
+
+本项目以 GNU Affero General Public License v3.0 发布（见 LICENSE）。
+
+======================================================================
+一、设计来源与致谢：Hello Minecraft! Launcher (HMCL)
+======================================================================
+
+XYCraft Launcher 的用户界面（布局、组件、主题、动画与交互）在设计阶段深度
+参考了 HMCL，并有相当一部分实现直接移植/改写自 HMCL 源码。
+
+  Hello Minecraft! Launcher
+  Copyright (C) 2020 - 2026 huangyuhui <huanghongxun2008@126.com> and contributors
+  项目主页: https://github.com/HMCL-dev/HMCL
+  许可证  : GNU General Public License v3.0
+
+在此向 HMCL 作者与全体贡献者致谢。HMCL 是 Mineskin/BMCLAPI 生态中最重要的
+开源启动器之一，其界面工程实践（自绘窗口、组件化设置页、monet 色板主题、
+页面过渡动画）为本项目提供了完整的设计与实现范本。
+
+======================================================================
+二、移植范围（类名对应关系）
+======================================================================
+
+Java 源码（launcher/src/main/java/org/xycraft/launcher/）：
+
+  本项目文件                              HMCL 对应实现
+  --------------------------------------  ----------------------------------------------
+  ui/decorator/Decorator.java             ui/decorator/Decorator.java
+                                          ui/decorator/MainWindowPane.java
+                                          （自绘窗口、标题栏、八向缩放、导航动画、Toast）
+  ui/decorator/RootPage.java               ui/main/RootPage.java
+                                          ui/decorator/DecoratorAnimatedPage.java
+  ui/DecoratorPage.java                   ui/decorator/DecoratorPage.java
+  ui/Controllers.java                     ui/Controllers.java
+  ui/FXUtils.java                         ui/FXUtils.java（图标按钮、点击、尺寸限制等子集）
+  ui/Svg.java                             ui/SVG.java（图标路径与 createIcon 机制）
+  ui/animation/Motion.java                ui/animation/Motion.java
+  ui/animation/ContainerAnimations.java    ui/animation/ContainerAnimations.java
+  ui/animation/TransitionPane.java        ui/animation/TransitionPane.java
+  ui/construct/AdvancedListBox.java       ui/construct/AdvancedListBox.java
+  ui/construct/AdvancedListItem.java      ui/construct/AdvancedListItem.java
+  ui/construct/AdvancedListItemSkin.java  ui/construct/AdvancedListItemSkin.java
+  ui/construct/ClassTitle.java            ui/construct/ClassTitle.java
+  ui/construct/TwoLineListItem.java       ui/construct/TwoLineListItem.java
+  ui/construct/LineComponent.java         ui/construct/LineComponent.java
+  ui/construct/ComponentList.java         ui/construct/ComponentList.java
+  ui/construct/HintPane.java              ui/construct/HintPane.java
+  ui/theme/Themes.java                    theme/Themes.java
+                                          setting/StyleSheets.java（样式注入与字体覆盖思路）
+  ui/main/MainPage.java                   ui/main/MainPage.java（launch-pane、更新气泡、卡片区）
+  ui/main/SettingsPage.java               ui/main/SettingsPage.java
+  ui/main/AboutPage.java                  ui/main/AboutPage.java
+  ui/main/InstancesPage.java              ui/instances/GameListPage.java（列表页结构参考）
+
+样式资源（launcher/src/main/resources/assets/css/）：
+
+  root.css              ← assets/css/root.css（同名类名、同层级选择器、同像素尺寸）
+  monet-blue.css        ← assets/css/blue.css（monet 颜色令牌，逐项同值）
+  brightness-light.css  ← assets/css/brightness-light.css
+
+字体与渲染策略：
+
+  默认灰阶抗锯齿（prism.lcdtext=false）与 HMCL 在 Windows 高 DPI 下的默认策略一致；
+  字体覆盖能力对标 HMCL 的 -Dhmcl.font.override 与 HMCL_FONT 环境变量，本项目对应
+  -Dxycraft.font.override / XYCRAFT_FONT / -Dxycraft.font.size。
+
+======================================================================
+三、许可证兼容性
+======================================================================
+
+HMCL 以 GPL v3 发布，本项目以 AGPL v3 发布。AGPL v3 与 GPL v3 相互兼容
+（AGPLv3 第 13 条明确允许组合使用），因此本项目可以包含源自 HMCL 的实现。
+
+依据 GPLv3 / AGPLv3 第 5 条：上述源自 HMCL 的部分继续受同一许可证约束，
+不得以更严格的条款再许可；原始版权声明保留在对应文件头部与本文件中。
+
+======================================================================
+四、非移植部分（本项目独立实现）
+======================================================================
+
+以下内容为本项目自行实现，不含 HMCL 代码：
+
+  core/LauncherEnv.java          数据目录解析（便携模式 / APPDATA / macOS / XDG）
+  core/LauncherSettings.java     设置持久化（原子写入 + 损坏备份）
+  core/SystemInfo.java           硬件与运行时事实采集
+  core/JvmMemoryPlanner.java     堆内存规划策略（50% 预算、512~12288 MiB、256 MiB 对齐）
+  core/LauncherContext.java      启动上下文
+  util/ShellOpen.java            打开目录/链接
+  FatalErrorHandler.java         进程级未捕获异常兜底
+  （启动器业务逻辑、加载器安装、崩溃诊断决策树等后续模块均为本项目原创）

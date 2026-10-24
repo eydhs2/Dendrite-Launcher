@@ -145,7 +145,8 @@
 }
 
 .advanced-list-item:hover > .container {
-    -fx-background-color: rgba(69, 70, 81, 0.09);
+    /* HMCL 在 hover 时以 on-surface 的 ~4% 透明度铺一层，配合水波纹；此处取 5% 以便无波纹时仍可感知 */
+    -fx-background-color: rgba(27, 27, 33, 0.05);
 }
 
 .advanced-list-item:selected > .container {
@@ -212,27 +213,45 @@
     -fx-padding: 8px;
 }
 
-.component-list {
+/* 设置分组：类名与 HMCL 的 OptionsList 一致（options-list / options-list-item / :first / :last） */
+
+.options-list {
     -fx-background-color: -monet-surface-container-low-transparent-80;
     -fx-background-radius: 6;
-    -fx-padding: 4 0 4 0;
+    -fx-padding: 4 0 8 0;
     -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.22), 10, 0.12, -1, 2);
 }
 
-.component-list-header {
+.options-list-title {
     -fx-text-fill: -monet-primary;
     -fx-font-size: 12px;
     -fx-font-weight: bold;
-    -fx-padding: 6 16 6 16;
+    -fx-padding: 6 16 2 16;
 }
 
-.component-list-content {
+.options-list-content {
     -fx-spacing: 0;
 }
 
-.component-list-item {
+.options-list-item {
+    -fx-background-color: -monet-surface;
     -fx-border-color: -monet-outline-variant;
     -fx-border-width: 1 0 0 0;
+    -fx-font-size: 12px;
+}
+
+.options-list-item:first {
+    -fx-border-width: 0;
+    -fx-background-radius: 4 4 0 0;
+}
+
+.options-list-item:last {
+    -fx-background-radius: 0 0 4 4;
+}
+
+.options-list-item:first:last {
+    -fx-border-width: 0;
+    -fx-background-radius: 4;
 }
 
 .line-component .line-component-container {

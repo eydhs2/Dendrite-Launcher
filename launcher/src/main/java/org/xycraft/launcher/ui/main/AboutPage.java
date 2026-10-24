@@ -1,3 +1,17 @@
+/*
+ * XYCraft Launcher
+ * Copyright (C) 2026 XYCraft Contributors
+ *
+ * 本文件的界面实现参考并移植自 Hello Minecraft! Launcher (HMCL)：
+ *   ui/main/AboutPage.java
+ *   Copyright (C) 2020-2026 huangyuhui <huanghongxun2008@126.com> and contributors
+ *   https://github.com/HMCL-dev/HMCL
+ *   Licensed under GNU General Public License v3.0
+ *
+ * 本项目以 GNU Affero General Public License v3.0 发布；
+ * 依据 AGPLv3 第 13 条与 GPLv3 的兼容性，上述来源部分继续受 GPLv3 约束。
+ * 详见项目根目录 NOTICE。
+ */
 package org.xycraft.launcher.ui.main;
 
 import javafx.geometry.Insets;
@@ -33,6 +47,7 @@ public final class AboutPage extends StackPane implements DecoratorPage {
 
         VBox content = new VBox(14.0d,
                 identityCard(),
+                attributionCard(),
                 environmentCard(),
                 licenseHint(),
                 links());
@@ -84,6 +99,27 @@ public final class AboutPage extends StackPane implements DecoratorPage {
         return new VBox(10.0d, row, spacer);
     }
 
+    /**
+     * 开源致谢卡片：显式声明 UI 设计参考并移植自 HMCL，并给出可验证的溯源入口。
+     */
+    private Node attributionCard() {
+        ComponentList list = new ComponentList("开源致谢 / UI 设计来源");
+
+        LineComponent source = new LineComponent("Hello Minecraft! Launcher (HMCL)",
+                "Copyright © 2020-2026 huangyuhui and contributors · GNU GPL v3");
+        Button openHmcl = new Button("项目主页");
+        openHmcl.getStyleClass().add("flat-button");
+        openHmcl.setOnAction(event -> openExternal(HMCL_URL));
+        source.setTrailing(openHmcl);
+
+        LineComponent scope = new LineComponent("本项目移植范围",
+                "自绘窗口装饰、侧边导航、设置行组件、页面过渡动画、monet 主题色板与 root.css 组件样式");
+        LineComponent declare = new LineComponent("许可证兼容性",
+                "本项目以 AGPL v3 发布；AGPLv3 §13 允许与 GPLv3 代码组合，派生部分继续受 GPLv3 约束");
+
+        return list.addAll(source, scope, declare);
+    }
+
     private Node environmentCard() {
         LauncherContext context = Controllers.getContext();
         ComponentList list = new ComponentList("运行环境");
@@ -99,8 +135,14 @@ public final class AboutPage extends StackPane implements DecoratorPage {
 
     private Node licenseHint() {
         return new HintPane(HintPane.Type.INFO,
-                "XYCraft Launcher 以 GNU Affero 通用公共许可证 v3.0 发布；界面与交互设计参考 HMCL"
-                        + "（GPL v3），感谢 HMCL 作者与社区的开源工作。");
+                "XYCraft Launcher 以 GNU Affero 通用公共许可证 v3.0 发布。界面布局、组件结构与主题色板"
+                        + "在设计阶段参考并移植自 HMCL（GPL v3），移植清单与许可证说明见程序目录下的 NOTICE 文件。");
+    }
+
+    private void openExternal(String url) {
+        if (!ShellOpen.openUrl(url)) {
+            Controllers.toast("无法打开浏览器：" + url);
+        }
     }
 
     private Node links() {
@@ -111,15 +153,24 @@ public final class AboutPage extends StackPane implements DecoratorPage {
             }
         });
 
-        Button hmcl = new Button("HMCL 项目主页");
-        hmcl.getStyleClass().add("flat-button");
-        hmcl.setOnAction(event -> {
-            if (!ShellOpen.openUrl(HMCL_URL)) {
-                Controllers.toast("无法打开浏览器：" + HMCL_URL);
+        Button notice = new Button("本地 NOTICE（移植清单）");
+        notice.getStyleClass().add("flat-button");
+        notice.setOnAction(event -> {
+            java.nio.file.Path noticeFile = java.nio.file.Paths.get("NOTICE").toAbsolutePath();
+            if (java.nio.file.Files.isRegularFile(noticeFile)) {
+                if (!ShellOpen.openDirectory(noticeFile.getParent())) {
+                    Controllers.toast("无法打开目录：" + noticeFile.getParent());
+                }
+            } else {
+                Controllers.toast("NOTICE 位于源码仓库根目录，发行包中随 LICENSE 一并分发");
             }
         });
 
-        HBox row = new HBox(10.0d, license, hmcl);
+        Button hmcl = new Button("HMCL 项目主页");
+        hmcl.getStyleClass().add("flat-button");
+        hmcl.setOnAction(event -> openExternal(HMCL_URL));
+
+        HBox row = new HBox(10.0d, license, notice, hmcl);
         row.setAlignment(Pos.CENTER_LEFT);
         row.setPadding(new Insets(2));
         return row;

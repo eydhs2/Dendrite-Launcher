@@ -5,6 +5,14 @@
 `AdvancedListBox` 侧边导航、`LineComponent` 设置行、`launch-pane` 启动按钮组，均按 HMCL 的实现同构移植。
 遵循 **AGPL v3** 协议发布。
 
+> ### 设计来源与致谢（重要）
+>
+> **本项目的 UI 设计、组件结构与主题色板参考并移植自 [Hello Minecraft! Launcher (HMCL)](https://github.com/HMCL-dev/HMCL)
+> （Copyright © 2020-2026 huangyuhui and contributors，GPL v3）。**
+> 具体移植范围、类名对应关系与许可证兼容性说明见 [NOTICE](NOTICE)，每个派生文件头部亦保留原始版权声明。
+> 深度剖析文档：[docs/HMCL-UI-ANALYSIS.md](docs/HMCL-UI-ANALYSIS.md)。
+> AGPL v3 与 GPL v3 相互兼容（AGPLv3 §13），因此本项目可合法包含源自 HMCL 的实现。
+
 ## 技术栈
 
 | 项目 | 选型 |
@@ -77,10 +85,24 @@ xycraft-launcher/
 
 - [x] 阶段一：Gradle 多模块骨架、JDK 21 工具链、内存规划器、设置持久化
 - [x] 阶段一补充：UI 按 HMCL 重构（自绘窗口装饰 / 侧边导航 / 启动页 / 设置页 / 关于页 / 过渡动画 / monet 主题）
+- [x] 阶段一补充：HMCL 核心 UI 剖析文档（[docs/HMCL-UI-ANALYSIS.md](docs/HMCL-UI-ANALYSIS.md)）、[NOTICE](NOTICE) 移植清单与逐文件版权头、程序内「开源致谢」页
 - [ ] 模块 1：加载器生态与核心启动逻辑（版本隔离、Fabric/Forge/NeoForge 安装、加载器 SPI、JVM 调优、进程日志采集）
-- [ ] 模块 2：崩溃拦截与决策树智能诊断
+- [ ] 模块 2：崩溃拦截与决策树智能诊断（参照 HMCL `GameCrashWindow` 五块布局 + `LogWindow` 伪类着色）
 - [ ] 模块 3：微软 OAuth 登录、Java 智能探测与补全
 - [ ] 模块 4：Bootstrap 急救包与 `.rescue_pack` 引导框架
+
+## 显示与字体调优
+
+```bash
+# 强制子像素抗锯齿（默认在 Windows 高 DPI 下关闭，与 HMCL 策略一致）
+/Dprism.lcdtext=true
+
+# 指定字体族与基础字号（也支持环境变量 XYCRAFT_FONT）
+-Dxycraft.font.override="Microsoft YaHei UI"  -Dxycraft.font.size=14
+
+# 整体 UI 缩放（支持 1.5 / 150% / 144dpi 三种写法）
+-Dxycraft.uiScale=1.5
+```
 
 ## 许可
 
