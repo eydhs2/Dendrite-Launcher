@@ -1,6 +1,9 @@
 # XYCraft Launcher
 
-面向 **开发者 / 玩家双用** 的 Minecraft 启动器，使用 **Java 21 + JavaFX 21** 构建，界面与交互深度参考 [HMCL](https://github.com/HMCL-dev/HMCL)，遵循 **AGPL v3** 协议发布。
+面向 **开发者 / 玩家双用** 的 Minecraft 启动器，使用 **Java 21 + JavaFX 21** 构建。
+界面与交互深度对标 [HMCL](https://github.com/HMCL-dev/HMCL)：自绘窗口装饰、Material(monet) 主题色板、
+`AdvancedListBox` 侧边导航、`LineComponent` 设置行、`launch-pane` 启动按钮组，均按 HMCL 的实现同构移植。
+遵循 **AGPL v3** 协议发布。
 
 ## 技术栈
 
@@ -18,22 +21,43 @@
 
 ```
 xycraft-launcher/
-├── build.gradle              # 根构建脚本：版本、工具链、公共编译参数
-├── settings.gradle           # 仓库集中管理与子模块声明
-├── gradle.properties         # 固定 JDK 21 与 Gradle 守护进程参数
-├── gradlew / gradlew.bat     # Gradle Wrapper 8.14.2
-├── gradle/wrapper/           # wrapper 元数据（distributionUrl 指向腾讯云镜像）
-├── launcher/                 # 主程序模块
+├── build.gradle / settings.gradle / gradle.properties   # 根：JDK21 工具链、仓库、公共编译参数
+├── gradlew / gradlew.bat / gradle/wrapper/              # Wrapper 8.14.2（腾讯云镜像）
+├── LICENSE                                              # AGPL v3 全文
+├── launcher/
 │   ├── build.gradle
 │   └── src/main/java/org/xycraft/launcher/
-│       ├── LauncherMain.java          # 进程入口（先于 JavaFX 完成环境准备）
-│       ├── XYCraftApplication.java    # JavaFX Application
-│       ├── FatalErrorHandler.java     # 进程级未捕获异常兜底
-│       ├── core/                      # 环境、设置、系统信息、内存规划
-│       ├── ui/                        # 主窗口外壳、侧边栏、图标
-│       └── ui/page/                   # 内容页（首页、设置）
-└── .reference/HMCL/          # HMCL 上游源码（仅本地分析，不入版本库）
+│       ├── LauncherMain.java              # 进程入口：环境准备 → 崩溃兜底 → JavaFX
+│       ├── XYCraftApplication.java        # 装配上下文 + 窗口装饰器 + 根页面
+│       ├── FatalErrorHandler.java         # 未捕获异常：日志 + crash-reports + Swing 兜底弹窗
+│       ├── core/                          # LauncherEnv / LauncherSettings / SystemInfo / JvmMemoryPlanner / LauncherContext
+│       ├── ui/
+│       │   ├── Controllers.java           # 页面单例 + 导航 + Toast（对标 HMCL Controllers）
+│       │   ├── DecoratorPage.java         # 页面契约（标题、刷新、动画）
+│       │   ├── FXUtils.java / Svg.java    # 工具与 24×24 矢量图标（颜色交给 CSS）
+│       │   ├── animation/                 # Motion 时长、ContainerAnimations（FADE/SLIDE）、TransitionPane
+│       │   ├── construct/                 # AdvancedListBox / AdvancedListItem(+Skin) / ClassTitle /
+│       │   │                              # TwoLineListItem / LineComponent / ComponentList / HintPane
+│       │   ├── decorator/                 # Decorator（自绘边框/标题栏/八向缩放/导航动画）、RootPage（侧边栏+启动页）
+│       │   ├── main/                      # MainPage / InstancesPage / SettingsPage / AboutPage
+│       │   └── theme/Themes.java          # 样式表加载顺序与调色板常量
+│       └── util/ShellOpen.java            # 打开目录/链接
+│   └── src/main/resources/assets/css/      # monet-blue.css（色板）+ brightness-light.css + root.css（组件样式）
+└── .reference/HMCL/                       # HMCL 上游源码（仅本地分析，不入版本库）
 ```
+
+## 与 HMCL 的对齐点
+
+| HMCL 实现 | 本项目实现 | 说明 |
+| --- | --- | --- |
+| `decorator/Decorator` + `MainWindowPane` | `ui/decorator/Decorator` | 透明 Stage + 圆角裁剪 + 投影 + 40px 自绘标题栏 + 八向边缘缩放 + 双击最大化 |
+| `jfx-tool-bar` / `jfx-decorator-button` | 同名 CSS 类 | 标题栏 indigo(`#5C6BC0`)，右侧帮助/最小化/关闭 40×40 按钮 |
+| `main/RootPage` | `ui/decorator/RootPage` | 200px 侧边栏 + `ClassTitle` 分组 + 当前实例卡片 |
+| `construct/AdvancedListBox` / `AdvancedListItem(Skin)` | 同名同构实现 | 双行文本 + 左图标 + `:selected` 伪类高亮 |
+| `construct/LineComponent` / `ComponentList` | 同名同构实现 | 设置页「标题/说明 + 右侧控件」行式布局 |
+| `main/MainPage` 的 `launch-pane` | `ui/main/MainPage` | 右下角 200×55 启动按钮 + 27×55 箭头按钮 |
+| `animation/TransitionPane` + `ContainerAnimations` | 同名同构实现 | 页面自右滑入 / 上滑入场 / 淡入淡出 |
+| `assets/css/{blue,brightness-light,root}.css` | `assets/css/{monet-blue,brightness-light,root}.css` | 同一套 `-monet-*` 颜色令牌与类名 |
 
 ## 构建与运行
 
@@ -49,10 +73,11 @@ xycraft-launcher/
 2. 程序目录存在 `portable.txt` → 便携模式（`<dir>/xycraft-data`）；
 3. Windows → `%APPDATA%\XYCraftLauncher`；macOS → `~/Library/Application Support/XYCraftLauncher`；其他 → `~/.xycraft`。
 
-## 当前进度
+## 进度
 
-- [x] 阶段一：工程骨架、Gradle 配置、JavaFX 外壳（侧边栏 + 内容区 + 主题）、内存规划器与设置持久化
-- [ ] 模块 1：加载器生态与核心启动逻辑（版本隔离、Fabric/Forge/NeoForge 安装、JVM 调优）
+- [x] 阶段一：Gradle 多模块骨架、JDK 21 工具链、内存规划器、设置持久化
+- [x] 阶段一补充：UI 按 HMCL 重构（自绘窗口装饰 / 侧边导航 / 启动页 / 设置页 / 关于页 / 过渡动画 / monet 主题）
+- [ ] 模块 1：加载器生态与核心启动逻辑（版本隔离、Fabric/Forge/NeoForge 安装、加载器 SPI、JVM 调优、进程日志采集）
 - [ ] 模块 2：崩溃拦截与决策树智能诊断
 - [ ] 模块 3：微软 OAuth 登录、Java 智能探测与补全
 - [ ] 模块 4：Bootstrap 急救包与 `.rescue_pack` 引导框架
@@ -60,3 +85,4 @@ xycraft-launcher/
 ## 许可
 
 本项目以 **GNU Affero General Public License v3.0** 发布，全文见 [LICENSE](LICENSE)。
+界面实现参考 HMCL（GPL v3），版权归 HMCL 作者与贡献者所有，详见文件头注释。
