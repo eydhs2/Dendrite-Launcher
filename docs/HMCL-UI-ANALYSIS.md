@@ -336,3 +336,21 @@ hover 时另有 200 ms 过渡，以 on-surface **4% 透明度**铺垫。
    每次窗口动画结束 `trimHeap()`，缓解启动后的物理内存峰值。
 10. **已知上游遗留**：`State.leftPaneWidth` 是死字段；`root.css:1245` 的 50 px `.jfx-decorator-button` 被更高特异性的 40 px 规则覆盖。
 11. 自定义字体可通过 `-Dxycraft.font.override="字体名"` / `XYCRAFT_FONT` / `-Dxycraft.font.size=14` 覆盖，便于对比排查观感问题。
+
+---
+
+## 16. 上游实现细节补充（易误读项）
+
+以下几处若不精读源码很容易移植错，特此记录：
+
+| 主题 | 实际实现 | 移植注意 |
+| --- | --- | --- |
+| `SpinnerPane` | 不是输入框校验器，而是 **loading / failed / content 三态容器**，靠 `TransitionPane.setContent(..., FADE)` 切换（`construct/SpinnerPane.java:203-241`） | 输入校验在 `NumberValidator` / `DoubleValidator` / `RequiredValidator`（JFoenix `ValidatorBase`），不要混用 |
+| `LineComponent` 布局 | `MIN_HEIGHT=48`、`SPACING=12`、图标 20；HBox 用 `IDX_LEADING/IDX_TITLE/IDX_TRAILING` 稀疏装配；`contentBias=HORIZONTAL`，先扣固定宽节点再算副标题换行高度（`computeLineHeight`），宽度变化时冻结 min/prefHeight | 想做到"副标题自适应换行不抖动"，必须实现这条高度计算，不能用普通 VBox |
+| `ComponentSublist` | 折叠动画由 `ComponentSublistWrapper` 用 Timeline 插值 `min/pref/maxHeight` 并旋转图标 −180°（`:77-145`） | 折叠不是简单 `setVisible`，否则没有过渡 |
+| `OptionsList` vs `ComponentList` | 两者并存：`ComponentList` 的 styleClass 就是 `.options-list`；重写版 `OptionsList` 用 `JFXListView + ListCell`，靠 `-jfx-content-padding` 把首/中/尾 padding 拆开，只有 `ListElement` 能拿到首尾圆角 | 若自行实现，首尾圆角必须用 `:first/:last` 伪类，否则整组看起来是碎块 |
+| `TabHeader` 指示器 | 用 `Scale + Rotate(180°)` 做"从中间反向生长"，`translateX` 双关键帧；横向时长 `0.24s`、纵向 `1.24s`（**不一致**）；`animateSelectionLine()` 可能在 `layoutChildren` 中被调用两次，靠 `isSelectingTab` 幂等；首次定位依赖 `Platform.runLater` | 构造期读宽度会得到 0；移植时应统一时长并做幂等 |
+| `MemoryStatusBar` | 高 4 px；`memoryUsed` / `memoryAllocate` 是 `setManaged(false)` 的 Rectangle，手工 `resize/relocate`；已分配宽按 `used + allocated` 比例并 clamp；后台线程 3 s 轮询 + `WeakReference` 缓存属性；`disabled` 只降 CSS `opacity 0.4` | 用 `ProgressBar` 只能近似；真要做需自绘 Rectangle |
+| `RipplerContainer` | StackPane + `JFXRippler(RipplerPos.BACK)`，mask 为圆角 3 的白色 StackPane 并绑定形状 Rectangle；hover 另有 200 ms 过渡铺 on-surface **4% alpha** | 改 padding 必须同步 `CornerRadii(3)`，否则波纹溢出圆角 |
+| 字体注入 | `font.css` 那行 `-fx-font-family: -fx-base-font-family` 只是**引用 Modena 变量**；真正注入是 `getFontStyleSheet()` 生成的 `.root{...}` data URI | 不要以为改 `-fx-base-font-family` 就能换字体 |
+| CSS 尺寸速查 | `.jfx-tool-bar-button` 高 37；`.md-list-cell` 下边框 1 px、`:selected` 用 `-monet-secondary-container`；scroll-bar thumb `#BCBCBC` / track `#F1F1F1`（但 ScrollPane 用自定义 `FloatScrollBarSkin`） | 自定义滚动条皮肤的规则不可照抄 |
