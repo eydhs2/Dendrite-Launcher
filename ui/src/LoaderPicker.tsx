@@ -1,0 +1,225 @@
+import { useEffect, useMemo, useState } from "react";
+import { listLoaderVersions, listLoaders, type LoaderDescriptor, type LoaderVersion } from "./api";
+import { peek } from "./cache";
+import { Icon } from "./icons";
+import { Select, Skeleton } from "./ui";
+
+/** 一个加载器在当前 MC 版本下的可用性。 */
+interface Availability {
+  /** 探测是否完成 */
+  checked: boolean;
+  /** 可用版本（空 = 这个 MC 版本没有它的版本） */
+  versions: LoaderVersion[];
+  /** 探测失败原因（网络问题等），仅用于展示 */
+  error?: string;
+}
+
+/**
+ * 加载器清单 + 每个加载器对当前 MC 版本的可用性。
+ *
+ * 只探测 `installImplemented` 的加载器：没实现的那些（OptiFine / LiteLoader / Forbric / Morrow）
+ * 探也没用——它们的版本不是从官方 meta 拿的，界面上如实显示"已收录，暂不支持自动安装"。
+ */
+export function useLoaderAvailability(minecraftVersion: string) {
+  const [catalog, setCatalog] = useState<LoaderDescriptor[] | null>(
+    peek<LoaderDescriptor[]>("loaders") ?? null,
+  );
+  const [availability, setAvailability] = useState<Record<string, Availability>>({});
+  /** 手动重试计数：每次 +1 就绕过缓存重新探测一遍（网络抖动后不用重启界面）。 */
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    if (catalog) return;
+    let alive = true;
+    void listLoaders()
+      .then((value) => {
+        if (alive) setCatalog(value);
+      })
+      .catch(() => {
+        if (alive) setCatalog([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [catalog]);
+
+  useEffect(() => {
+    if (!catalog || !minecraftVersion) return;
+    let alive = true;
+    const probe = catalog.filter((loader) => loader.installImplemented && loader.id !== "vanilla");
+    for (const loader of probe) {
+      setAvailability((current) =>
+        current[loader.id] ? current : { ...current, [loader.id]: { checked: false, versions: [] } },
+      );
+      void listLoaderVersions(minecraftVersion, loader.id, attempt > 0)
+        .then((versions) => {
+          if (!alive) return;
+          setAvailability((current) => ({
+            ...current,
+            [loader.id]: { checked: true, versions },
+          }));
+        })
+        .catch((error) => {
+          if (!alive) return;
+          setAvailability((current) => ({
+            ...current,
+            [loader.id]: { checked: true, versions: [], error: String(error) },
+          }));
+        });
+    }
+    return () => {
+      alive = false;
+    };
+  }, [catalog, minecraftVersion, attempt]);
+
+  /** 「原版」永远可选；其余按"这个 MC 版本有没有版本"决定。 */
+  const options = useMemo(() => {
+    if (!catalog) return [];
+    return catalog.map((loader) => {
+      const state = availability[loader.id];
+      const isVanilla = loader.id === "vanilla";
+      const supported = isVanilla ? true : (state?.checked ?? false) && state!.versions.length > 0;
+      return {
+        descriptor: loader,
+        versions: state?.versions ?? [],
+        checked: isVanilla || (state?.checked ?? false),
+        supported,
+        error: state?.error,
+        /** 不能选的原因（直接展示给用户） */
+        reason: isVanilla
+          ? ""
+          : !loader.installImplemented
+            ? "已收录，暂不支持自动安装"
+            : state?.error
+              ? `探测失败：${state.error}`
+              : state?.checked && state.versions.length === 0
+                ? `该版本没有 ${loader.displayName}`
+                : "",
+      };
+    });
+  }, [catalog, availability]);
+
+  const retry = () => {
+    setAvailability({});
+    setAttempt((value) => value + 1);
+  };
+
+  return { catalog, options, retry };
+}
+
+/**
+ * 加载器选择器：原版 + 全部已收录加载器。
+ *
+ * 已收录但不可用的（版权/停更/未实现）**照样列出来**，只用灰态 + 原因说明——
+ * 用户至少知道"这东西我们认，但现在不能用"，而不是在列表里找不到、以为启动器不认识。
+ */
+export function LoaderPicker({
+  minecraftVersion,
+  value,
+  version,
+  onChange,
+}: {
+  minecraftVersion: string;
+  value: string;
+  version: string;
+  onChange: (loaderId: string, loaderVersion: string) => void;
+}) {
+  const { options, retry } = useLoaderAvailability(minecraftVersion);
+  const [expanded, setExpanded] = useState(true);
+
+  if (options.length === 0) {
+    return <Skeleton height={72} />;
+  }
+
+  const current = options.find((option) => option.descriptor.id === value) ?? options[0];
+  const selectable = options.filter((option) => option.supported && !option.reason);
+
+  return (
+    <div className="loader-picker">
+      <div className="loader-picker-head">
+        <span className="setting-label">游戏加载器</span>
+        <div className="chip-wrap">
+          <button
+            type="button"
+            className="chip chip-action"
+            onClick={() => setExpanded((value) => !value)}
+          >
+            {expanded ? "收起已收录清单" : `已收录 ${options.length} 个加载器`}
+          </button>
+          <button type="button" className="chip chip-action" onClick={retry} title="重新探测可用版本（绕过缓存）">
+            重新检测
+          </button>
+        </div>
+      </div>
+
+      {expanded ? (
+        <div className="loader-grid">
+          {options.map((option) => {
+            const disabled = !option.supported || Boolean(option.reason);
+            const selected = option.descriptor.id === value;
+            return (
+              <button
+                key={option.descriptor.id}
+                type="button"
+                className={`loader-option${selected ? " selected" : ""}${disabled ? " disabled" : ""}`}
+                disabled={disabled}
+                title={option.descriptor.caveats.join("；") || option.descriptor.installNotes}
+                onClick={() => {
+                  const first = option.versions[0]?.version ?? "";
+                  onChange(option.descriptor.id, first);
+                }}
+              >
+                <span className="loader-option-name">{option.descriptor.displayName}</span>
+                <span className="loader-option-state">
+                  {option.reason
+                    ? option.reason
+                    : option.checked
+                      ? `${option.versions.length} 个版本`
+                      : "检测中…"}
+                </span>
+                {selected && <Icon name="check" size={14} />}
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="chip-wrap">
+          {selectable.map((option) => (
+            <button
+              key={option.descriptor.id}
+              type="button"
+              className={`chip${option.descriptor.id === value ? " chip-primary" : " chip-action"}`}
+              onClick={() => onChange(option.descriptor.id, option.versions[0]?.version ?? "")}
+            >
+              {option.descriptor.displayName}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {value !== "vanilla" && current.versions.length > 0 && (
+        <Select
+          label={`${current.descriptor.displayName} 版本`}
+          value={version || current.versions[0].version}
+          onChange={(event) => onChange(value, event.target.value)}
+        >
+          {current.versions.map((item) => (
+            <option key={item.version} value={item.version}>
+              {item.version}
+              {item.isRecommended ? "（推荐）" : ""}
+              {item.note ? ` · ${item.note}` : ""}
+            </option>
+          ))}
+        </Select>
+      )}
+
+      {value !== "vanilla" && current.descriptor.caveats.length > 0 && (
+        <p className="muted loader-caveats">
+          {current.descriptor.caveats.map((caveat) => (
+            <span key={caveat}>· {caveat}</span>
+          ))}
+        </p>
+      )}
+    </div>
+  );
+}

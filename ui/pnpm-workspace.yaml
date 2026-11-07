@@ -1,0 +1,5 @@
+# pnpm 11 起，设置项从 package.json 的 "pnpm" 字段迁移到这里。
+# esbuild 需要在安装时下载并放置平台二进制，必须允许它执行构建脚本，
+# 否则 vite 构建会找不到 esbuild 而失败。
+allowBuilds:
+  esbuild: true

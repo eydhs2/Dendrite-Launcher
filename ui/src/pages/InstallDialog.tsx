@@ -1,0 +1,178 @@
+import { useEffect, useState } from "react";
+import { cancelTask, formatBytes, formatEta, formatSpeed, type InstallEvent } from "../api";
+import { Icon } from "../icons";
+import { useDialog } from "../ui";
+
+// ---------------------------------------------------------------------------
+//  安装任务运行器：任何「流式安装」都在这个进度对话框里跑
+//  （原版 / 加载器 / 模组 —— Core 三条安装流共用同一个 InstallProgress 信封）
+// ---------------------------------------------------------------------------
+
+export interface InstallRunOptions {
+  title: string;
+  /** 发起安装，返回 task id；onEvent 收进度帧 */
+  run: (onEvent: (event: InstallEvent) => void) => Promise<string>;
+  /** 成功回调（收到 summary 且 success） */
+  onSuccess?: (summary: NonNullable<InstallEvent["summary"]>) => void;
+  /** 无论成败，收尾回调（用于刷新列表） */
+  onSettled?: () => void;
+}
+
+export function useInstallRunner() {
+  const { showDialog } = useDialog();
+
+  return (options: InstallRunOptions) => {
+    let taskId = "";
+    let finished = false;
+    let listener: ((events: readonly InstallEvent[]) => void) | null = null;
+    const events: InstallEvent[] = [];
+
+    const push = (event: InstallEvent) => {
+      events.push(event);
+      listener?.(events);
+      if (event.kind === "summary") {
+        finished = true;
+        if (event.summary?.success) options.onSuccess?.(event.summary);
+      }
+      if (event.kind === "error") finished = true;
+    };
+
+    const close = showDialog({
+      title: options.title,
+      dismissable: false,
+      width: 520,
+      children: (
+        <InstallProgressBody
+          subscribe={(callback) => {
+            listener = callback;
+            return () => {
+              listener = null;
+            };
+          }}
+        />
+      ),
+      actions: [
+        {
+          label: "取消",
+          variant: "text",
+          onClick: () => {
+            if (taskId && !finished) void cancelTask(taskId, true);
+          },
+        },
+      ],
+    });
+
+    void (async () => {
+      try {
+        taskId = await options.run(push);
+      } catch (error) {
+        push({
+          taskId: "",
+          sequence: -1,
+          timestampMs: 0,
+          stage: "failed",
+          stageProgress: 0,
+          overallProgress: 0,
+          message: null,
+          kind: "error",
+          transfer: null,
+          logLevel: null,
+          logText: null,
+          summary: null,
+          errorCode: null,
+          errorMessage: String(error),
+          retryable: null,
+        });
+      } finally {
+        options.onSettled?.();
+      }
+    })();
+
+    return close;
+  };
+}
+
+const STAGE_LABELS: Record<string, string> = {
+  resolving: "解析元数据",
+  resolvingDependencies: "解析依赖",
+  downloading: "下载文件",
+  verifying: "SHA1 校验",
+  extractingNatives: "解压本地库",
+  runningInstaller: "运行安装器",
+  patching: "写入版本配置",
+  finalizing: "收尾",
+  completed: "完成",
+  failed: "失败",
+  cancelled: "已取消",
+};
+
+function InstallProgressBody({
+  subscribe,
+}: {
+  subscribe: (callback: (events: readonly InstallEvent[]) => void) => () => void;
+}) {
+  const [events, setEvents] = useState<readonly InstallEvent[]>([]);
+
+  useEffect(() => {
+    const unsubscribe = subscribe(setEvents);
+    return unsubscribe;
+  }, [subscribe]);
+
+  const last = events[events.length - 1];
+  const summary = [...events].reverse().find((event) => event.summary)?.summary ?? null;
+  const error = [...events].reverse().find((event) => event.kind === "error") ?? null;
+  const transfer = [...events].reverse().find((event) => event.transfer)?.transfer ?? null;
+  const progress = last ? Math.round(last.overallProgress * 100) : 0;
+
+  return (
+    <div className="install-progress">
+      {error ? (
+        <div className="banner banner-error">
+          <Icon name="error" size={17} />
+          <span>安装失败：{error.errorMessage ?? "未知错误"}</span>
+        </div>
+      ) : summary ? (
+        summary.success ? (
+          <div className="banner banner-success">
+            <Icon name="check" size={17} />
+            <span>
+              安装完成 · {formatBytes(summary.totalDownloadedBytes)} ·{" "}
+              {(summary.elapsedMs / 1000).toFixed(1)} 秒
+              {summary.warnings.length > 0 && ` · ${summary.warnings.length} 条警告`}
+            </span>
+          </div>
+        ) : (
+          <div className="banner banner-error">
+            <Icon name="error" size={17} />
+            <span>安装未完成，已保留断点可续传。</span>
+          </div>
+        )
+      ) : (
+        <>
+          <div className="install-stage">
+            {STAGE_LABELS[last?.stage ?? ""] ?? "准备中…"}
+            {last?.message ? ` · ${last.message}` : ""}
+          </div>
+          <div className="progress big">
+            <div className="progress-fill" style={{ width: `${progress}%` }} />
+          </div>
+          <div className="install-meta">
+            <span className="tabular">{progress}%</span>
+            {transfer && (
+              <span className="tabular">
+                {transfer.filesCompleted}/{transfer.filesTotal} 个文件 ·{" "}
+                {formatBytes(transfer.bytesReceived)}/{formatBytes(transfer.bytesTotal)} ·{" "}
+                {formatSpeed(transfer.bytesPerSecond)} · 剩余 {formatEta(transfer.etaSeconds)}
+              </span>
+            )}
+          </div>
+          {transfer && (
+            <div className="install-file mono" title={transfer.currentFileUrl}>
+              {transfer.currentFile}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

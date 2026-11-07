@@ -1,0 +1,179 @@
+plugins {
+    id 'java'
+    id 'application'
+    id 'com.google.protobuf' version '0.10.0'
+}
+
+ext {
+    grpcVersion = '1.85.1'
+    protobufVersion = '4.36.2'
+}
+
+// proto 是 Rust 与 Java 共享的唯一协议源，位于仓库根目录。
+sourceSets.main.proto.srcDir rootProject.file('proto')
+
+protobuf {
+    // 插件会自动下载对应平台的可执行文件 —— 无需系统安装 protoc。
+    protoc {
+        artifact = "com.google.protobuf:protoc:${protobufVersion}"
+    }
+    plugins {
+        grpc {
+            artifact = "io.grpc:protoc-gen-grpc-java:${grpcVersion}"
+        }
+    }
+    generateProtoTasks {
+        all().configureEach { task ->
+            task.plugins { grpc {} }
+        }
+    }
+}
+
+dependencies {
+    implementation platform("io.grpc:grpc-bom:${grpcVersion}")
+
+    // —— gRPC 服务端 ——
+    implementation 'io.grpc:grpc-netty-shaded'   // shaded：规避 netty 依赖地狱
+    implementation 'io.grpc:grpc-protobuf'
+    implementation 'io.grpc:grpc-stub'
+    implementation 'io.grpc:grpc-services'       // 健康检查/反射（调试期有用）
+
+    // —— protobuf 运行时 ——
+    implementation "com.google.protobuf:protobuf-java:${protobufVersion}"
+    implementation "com.google.protobuf:protobuf-java-util:${protobufVersion}"
+
+    // —— 领域依赖 ——
+    implementation 'com.google.code.gson:gson:2.11.0'
+    implementation 'org.slf4j:slf4j-api:2.0.17'
+    runtimeOnly 'ch.qos.logback:logback-classic:1.5.18'
+
+    testImplementation platform('org.junit:junit-bom:5.11.4')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+// Core 的可执行产物：把所有运行时依赖打进一个 jar，供 Tauri 外壳用
+// `java -jar core-all.jar` 直接拉起（不需要额外 classpath）。
+tasks.register('fatJar', Jar) {
+    group = 'build'
+    description = '打包可执行 fat jar（含全部运行时依赖），供 Rust 外壳启动 Core'
+    archiveClassifier = 'all'
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    manifest {
+        attributes(
+                'Main-Class': 'org.aether.core.CoreMain',
+                'Implementation-Title': 'Aether Launcher Core',
+                'Implementation-Version': project.version
+        )
+    }
+    from sourceSets.main.output
+    from {
+        configurations.runtimeClasspath.collect { it.isDirectory() ? it : zipTree(it) }
+    }
+    exclude 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA', 'META-INF/versions/9/module-info.class'
+}
+
+tasks.named('build') {
+    dependsOn 'fatJar'
+}
+
+application {
+    mainClass = 'org.aether.core.CoreMain'
+}
+
+// ---------------------------------------------------------------------------
+//  构建信息：版本号从 Gradle 单一来源注入运行时，避免在 Java 里硬编码
+// ---------------------------------------------------------------------------
+def buildInfoDir = layout.buildDirectory.dir('generated/build-info')
+
+tasks.register('generateBuildInfo') {
+    group = 'build'
+    description = '生成 build-info.properties（版本号唯一来源 = gradle.properties）'
+    def buildVersion = project.version.toString()
+    def outDir = buildInfoDir
+    outputs.dir(outDir)
+    doLast {
+        def file = outDir.get().file('build-info.properties').asFile
+        file.parentFile.mkdirs()
+        file.text = "version=${buildVersion}\nbrand=Aether Launcher\n"
+    }
+}
+
+sourceSets.main.resources.srcDir(tasks.named('generateBuildInfo'))
+
+// 版本号一致性校验：Java / Rust / Tauri / 前端四处必须同源
+tasks.register('checkVersion') {
+    group = 'verification'
+    description = '校验 Cargo.toml / tauri.conf.json / package.json 的版本号与 gradle.properties 一致'
+    def expected = project.version.toString()
+    doLast {
+        def uiDir = rootProject.file('ui')
+        def targets = [
+                [file: new File(uiDir, 'src-tauri/Cargo.toml'), regex: /(?m)^version\s*=\s*"([^"]+)"/],
+                [file: new File(uiDir, 'src-tauri/tauri.conf.json'), regex: /"version"\s*:\s*"([^"]+)"/],
+                [file: new File(uiDir, 'package.json'), regex: /"version"\s*:\s*"([^"]+)"/],
+        ]
+        def problems = []
+        targets.each { target ->
+            def file = target.file
+            if (!file.exists()) {
+                problems << "缺少文件: ${file}"
+                return
+            }
+            def matcher = file.text =~ target.regex
+            if (!matcher.find()) {
+                problems << "${file.name}: 未找到 version 字段"
+            } else if (matcher.group(1) != expected) {
+                problems << "${file.name}: ${matcher.group(1)} != ${expected}"
+            }
+        }
+        if (!problems.isEmpty()) {
+            throw new GradleException(
+                    "版本号不一致（基准 ${expected}，来源 gradle.properties）:\n  "
+                            + problems.join('\n  '))
+        }
+        println "版本号一致：${expected}"
+    }
+}
+
+// 打包进 Tauri 安装包：把 fat jar 复制成固定文件名 core-all.jar，
+// 供 tauri.conf.json 的 bundle.resources 收集。
+//
+// 为什么固定文件名而不是带版本号：这样 tauri.conf.json 不用跟着版本号改，
+// 否则每次发版都要同步第四处版本号；jenkins 式"改名即发版"更不容易出错。
+tasks.register('stageCoreJar', Copy) {
+    group = 'distribution'
+    description = '把 core-all.jar 放到 ui/src-tauri/resources/，供 Tauri 打进安装包'
+    dependsOn 'fatJar'
+    from(tasks.named('fatJar').flatMap { it.archiveFile })
+    into(rootProject.file('ui/src-tauri/resources'))
+    rename { 'core-all.jar' }
+}
+
+// 阶段 2 冒烟：拉起真实 Core 子进程 → 读 stdout 握手 → 走真实 gRPC 调用两个接口。
+tasks.register('smokeClient', JavaExec) {
+    group = 'verification'
+    description = '端到端冒烟：验证 Core 启动握手、令牌鉴权、GetJavaEnv、AnalyzeCrash'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'org.aether.core.smoke.CoreSmokeClient'
+    // 控制台是中文建议文案，必须显式指定 UTF-8，否则 Windows 默认 GBK 会乱码
+    systemProperty 'file.encoding', 'UTF-8'
+    systemProperty 'stdout.encoding', 'UTF-8'
+    systemProperty 'stderr.encoding', 'UTF-8'
+}
+
+// 网络冒烟测试由环境变量 AETHER_SMOKE=true 开启（见 NetworkSmokeTest）。
+// 这里让测试的 stdout 直接出现在控制台，便于人工核对冒烟过程。
+tasks.withType(Test).configureEach {
+    // 联网开关属于测试输入；否则离线的 SKIPPED 结果会被 UP-TO-DATE 误当成联网通过。
+    inputs.property('networkSmokeEnabled', providers.environmentVariable('AETHER_SMOKE').orElse('false'))
+    testLogging {
+        showStandardStreams = true
+    }
+}
+
+// protobuf 生成的代码不参与 lint（否则 -Xlint:all 会淹没真实告警）。
+tasks.withType(JavaCompile).configureEach {
+    options.compilerArgs.removeAll(['-Xlint:all,-serial,-processing,-this-escape'])
+    options.compilerArgs.addAll(['-Xlint:all,-serial,-processing,-this-escape,-rawtypes,-unchecked'])
+}

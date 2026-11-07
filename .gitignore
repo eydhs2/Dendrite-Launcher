@@ -34,6 +34,10 @@ desktop.ini
 # 冒烟验证截图
 .smoke/
 
+# 前端视觉回归截图（本地生成，不入库）
+ui/shots/
+ui/.screenshots/
+
 # 本地工具（protoc 等，不入版本库）
 .tools/
 

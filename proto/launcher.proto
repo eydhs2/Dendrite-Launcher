@@ -1,0 +1,1649 @@
+// =============================================================================
+//  Aether Launcher — 唯一协议源 (Single Source of Truth)
+//
+//  架构：Rust(Tauri) UI  ──gRPC/HTTP2──▶  Java 21 Headless Core
+//
+//  两端代码生成：
+//    · Java : com.google.protobuf (protobuf-gradle-plugin) → org.aether.proto.v1
+//    · Rust : tonic-prost-build (build.rs)                  → aether::proto::v1
+//  禁止手工修改任何生成物；本文件是唯一权威。
+//
+// -----------------------------------------------------------------------------
+//  并发与流式传输约定（务必阅读，这是本协议的契约核心）
+// -----------------------------------------------------------------------------
+//  1. 长任务句柄：所有耗时操作（安装/启动/登录）都由客户端生成 task_id（UUID），
+//     该 id 同时充当**幂等键**与**取消句柄**。重放同 task_id 的行为由服务端定义：
+//       · 仍在运行 → 返回 ERROR_CODE_TASK_BUSY
+//       · 已完成   → 直接返回既有结果（幂等）
+//     客户端可调用 CoreService.CancelTask 主动取消，或直接取消 gRPC 流。
+//
+//  2. 流信封格式：所有 server-streaming 一律使用
+//       { task_id, sequence, timestamp_ms, oneof payload }
+//     sequence 在单一流内**严格单调递增**（跨 oneof 分支统一编号）。作用：
+//       · UI 可在有界环形缓冲中主动丢弃中间帧以保 60fps，靠 sequence 缺口识别丢帧；
+//       · 断线重连时客户端可据 sequence 判断是否需要全量重置。
+//
+//  3. 背压红线：LaunchGame / AttachConsole 的日志流，服务端**不得**因下游消费慢
+//     而阻塞游戏进程的 stdout 读取。实现要求：独立读线程 + 有界环形缓冲，
+//     溢出时丢弃最旧行并在下一条 LogChunk 中回填 dropped_lines > 0。
+//     换句话说：宁可丢日志，绝不能让游戏卡死。
+//
+//  4. 错误双通道：
+//       · unary RPC  → gRPC Status + google.rpc.Status.details(ErrorDetail)
+//       · stream RPC → 终止性的 oneof `error` 分支（因为流可能已发出部分成功数据，
+//                      仅靠 Status 无法表达"进度 80% 时失败"的语义）
+//
+//  5. 单写者约束：同一 instance_id 同一时刻**只允许**一个 LaunchGame 与一个
+//     Install。违反时立即返回 ERROR_CODE_GAME_ALREADY_RUNNING / ERROR_CODE_TASK_BUSY，
+//     服务端**不做**静默排队（排队会让用户误以为卡死）。
+//
+//  6. 敏感数据永不入协议：accessToken / refresh_token / 密码 / 凭据一律不出 Core。
+//     协议只传 token_valid(bool) 与 token_expires_at_ms。
+//
+//  7. 不传巨量文本：崩溃日志优先给 log_path（让 Core 自己读），
+//     避免 MB 级字符串跨进程拷贝与 protobuf 尺寸上限问题。
+// =============================================================================
+
+syntax = "proto3";
+
+package aether.launcher.v1;
+
+import "google/protobuf/empty.proto";
+
+option java_package = "org.aether.proto.v1";
+option java_outer_classname = "LauncherProto";
+option java_multiple_files = true;
+option optimize_for = SPEED;
+
+// 时间统一用 int64 epoch 毫秒（UTC），避免 Timestamp 在 WebView 侧的时区歧义。
+
+// =============================================================================
+//  通用类型
+// =============================================================================
+
+/// 通用错误详情。unary 走 Status.details，stream 走 payload.error。
+message ErrorDetail {
+  ErrorCode code = 1;
+
+  /// 已本地化（中文）的用户可读信息，可直接渲染到界面。
+  string message = 2;
+
+  /// 技术细节（异常链 / 完整堆栈），UI 默认折叠。
+  string technical_detail = 3;
+
+  /// 结构化上下文，例如 {"path": "/usr/bin/java", "http_status": "403"}。
+  map<string, string> context = 4;
+
+  /// 是否值得重试（UI 据此决定是否显示「重试」按钮）。
+  bool retryable = 5;
+
+  /// 帮助链接（文档 / FAQ）。
+  string help_url = 6;
+
+  /// 关联的 task_id（流式错误时便于 UI 归位）。
+  string task_id = 7;
+}
+
+enum ErrorCode {
+  ERROR_CODE_UNSPECIFIED = 0;
+
+  // —— 通用 ——
+  ERROR_CODE_INTERNAL = 1;
+  ERROR_CODE_INVALID_ARGUMENT = 2;
+  ERROR_CODE_NOT_FOUND = 3;
+  ERROR_CODE_PERMISSION_DENIED = 4;
+  ERROR_CODE_UNAUTHENTICATED = 5;   // 协议 token 校验失败（见 §9.2 安全要求）
+  ERROR_CODE_UNIMPLEMENTED = 6;
+  ERROR_CODE_TASK_CANCELLED = 7;
+  ERROR_CODE_TASK_BUSY = 8;
+
+  // —— Java 环境 —— 20~29
+  ERROR_CODE_JAVA_NOT_FOUND = 20;
+  ERROR_CODE_JAVA_UNSUPPORTED = 21;
+  ERROR_CODE_VERSION_NOT_FOUND = 22;
+  ERROR_CODE_LOADER_UNSUPPORTED = 23;
+  ERROR_CODE_LOADER_INSTALL_FAILED = 24;
+  ERROR_CODE_INSTANCE_LOCKED = 25;
+  ERROR_CODE_INSTANCE_NOT_FOUND = 26;
+
+  // —— 下载 —— 30~39
+  ERROR_CODE_DOWNLOAD_FAILED = 30;
+  ERROR_CODE_CHECKSUM_MISMATCH = 31;
+  ERROR_CODE_MIRROR_UNAVAILABLE = 32;
+  ERROR_CODE_DISK_FULL = 33;
+
+  // —— 认证 —— 40~49
+  ERROR_CODE_AUTH_FAILED = 40;
+  ERROR_CODE_AUTH_EXPIRED = 41;
+  ERROR_CODE_AUTH_CANCELLED = 42;
+
+  // —— 游戏进程 —— 50~59
+  ERROR_CODE_GAME_ALREADY_RUNNING = 50;
+  ERROR_CODE_GAME_LAUNCH_FAILED = 51;
+  ERROR_CODE_GAME_NOT_RUNNING = 52;
+}
+
+/// 取消一个长任务的请求。
+message CancelTaskRequest {
+  string task_id = 1;
+  /// true 表示在释放资源前执行清理（删除 .part 临时文件等）。
+  bool cleanup_partial_output = 2;
+}
+
+message CancelTaskResponse {
+  bool cancelled = 1;
+  /// 任务此刻的真实状态，便于 UI 决定是「已停止」还是「已自然结束」。
+  bool was_running = 2;
+}
+
+// =============================================================================
+//  枚举：下载源 / Java / 平台
+// =============================================================================
+
+enum DownloadSource {
+  DOWNLOAD_SOURCE_UNSPECIFIED = 0;
+  DOWNLOAD_SOURCE_MOJANG = 1;
+  DOWNLOAD_SOURCE_BMCLAPI = 2;        // 内置默认镜像 (https://bmclapi2.bangbang93.com)
+  DOWNLOAD_SOURCE_FABRIC_META = 3;
+  DOWNLOAD_SOURCE_QUILT_META = 4;
+  DOWNLOAD_SOURCE_FORGE_MAVEN = 5;
+  DOWNLOAD_SOURCE_NEOFORGE_MAVEN = 6;
+  DOWNLOAD_SOURCE_ADOPTIUM = 7;
+  DOWNLOAD_SOURCE_MODRINTH = 8;
+  DOWNLOAD_SOURCE_CURSEFORGE = 9;
+  DOWNLOAD_SOURCE_CUSTOM = 10;
+}
+
+enum JavaArch {
+  JAVA_ARCH_UNSPECIFIED = 0;
+  JAVA_ARCH_X86_64 = 1;
+  JAVA_ARCH_X86 = 2;
+  JAVA_ARCH_AARCH64 = 3;
+  JAVA_ARCH_ARM32 = 4;
+}
+
+enum JavaDiscoverySource {
+  JAVA_DISCOVERY_SOURCE_UNSPECIFIED = 0;
+  JAVA_DISCOVERY_SOURCE_JAVA_HOME = 1;
+  JAVA_DISCOVERY_SOURCE_PATH = 2;
+  JAVA_DISCOVERY_SOURCE_WINDOWS_REGISTRY = 3;
+  JAVA_DISCOVERY_SOURCE_COMMON_DIRECTORY = 4;
+  JAVA_DISCOVERY_SOURCE_LAUNCHER_BUNDLED = 5;    // 本启动器自带的 jlink 运行时
+  JAVA_DISCOVERY_SOURCE_OTHER_LAUNCHER = 6;      // HMCL / 官方启动器自带
+  JAVA_DISCOVERY_SOURCE_USER_SPECIFIED = 7;
+}
+
+enum OsFamily {
+  OS_FAMILY_UNSPECIFIED = 0;
+  OS_FAMILY_WINDOWS = 1;
+  OS_FAMILY_MACOS = 2;
+  OS_FAMILY_LINUX = 3;
+}
+
+// =============================================================================
+//  CoreService — 环境探测 / 健康检查 / 系统信息 / 任务取消
+// =============================================================================
+
+service CoreService {
+  /// 就绪探测。Rust 拉子进程后轮询此接口，直到 ready=true 才切掉骨架屏。
+  rpc Health(google.protobuf.Empty) returns (HealthResponse);
+
+  /// 系统信息（内存规划、Java 推荐、UI 显示都要用）。
+  rpc GetSystemInfo(google.protobuf.Empty) returns (SystemInfoResponse);
+
+  /// 探测本机所有 Java 运行时。
+  ///
+  /// 设计演进说明：需求书写作 GetJavaEnv(Empty)。此处改用 GetJavaEnvRequest，
+  /// 以保留「强制重扫 / 仅扫注册表 / 为指定 MC 版本计算适配评分」等能力。
+  /// Empty→message 在 gRPC 线上是兼容的（请求体本就为空），故无迁移成本。
+  rpc GetJavaEnv(GetJavaEnvRequest) returns (JavaEnvResponse);
+
+  /// 取消任意长任务（安装 / 启动 / 登录）。
+  rpc CancelTask(CancelTaskRequest) returns (CancelTaskResponse);
+
+  /// 读取启动器设置：目录信息 + 当前出站代理（含"这个代理是从哪来的"）。
+  ///
+  /// 为什么需要 RPC 而不是只读 config.json：代理可能被 `-Daether.httpProxy` 或
+  /// `AETHER_HTTP_PROXY` 环境变量覆盖，只有 Core 自己知道最终生效的是哪一个。
+  rpc GetLauncherSettings(google.protobuf.Empty) returns (LauncherSettings);
+
+  /// 修改启动器设置（当前只支持出站代理）。校验通过才落盘，返回修改后的完整设置。
+  rpc UpdateLauncherSettings(UpdateLauncherSettingsRequest) returns (LauncherSettings);
+
+  /// 读取「新实例默认值」（隔离策略 / 内存 / 窗口 / 额外参数）。
+  rpc GetInstanceDefaults(google.protobuf.Empty) returns (InstanceDefaults);
+
+  /// 覆盖「新实例默认值」。**全量提交**：提交什么就是什么（越界值由 Core 收敛），
+  /// 返回生效后的值，避免界面与后端各说各话。
+  rpc UpdateInstanceDefaults(InstanceDefaults) returns (InstanceDefaults);
+
+  /// 列出已知的游戏目录（登记过的 + 当前生效的 + 平台默认），带版本数量与存在性。
+  rpc ListGameDirectories(google.protobuf.Empty) returns (GameDirectoryList);
+
+  /// 登记一个游戏目录（幂等）。路径必须是已存在的绝对目录。
+  rpc AddGameDirectory(AddGameDirectoryRequest) returns (GameDirectoryList);
+
+  /// 从清单移除一个游戏目录；当前生效目录不允许移除。
+  rpc RemoveGameDirectory(RemoveGameDirectoryRequest) returns (GameDirectoryList);
+
+  /// 探测本机其它启动器（HMCL / Prism / 官方），只读目录结构，供「导入现有游戏目录」用。
+  rpc DetectExternalLaunchers(google.protobuf.Empty) returns (ExternalLauncherReport);
+
+  /// 切换当前生效的游戏目录。
+  ///
+  /// **需要重启 Core 才真正生效**（GameDirectory 在启动时注入给所有服务）：
+  /// 返回 `restart_required=true`，界面据此提示并调用外壳的重启；有游戏在跑时直接拒绝。
+  rpc SetActiveGameDirectory(SetActiveGameDirectoryRequest) returns (GameDirectoryList);
+
+  /// 列出可一键安装的 Java 运行时（来源：Eclipse Temurin / Adoptium 官方 API）。
+  ///
+  /// 只返回「启动器装得动」的条目：官方包 + 官方 SHA256 + Windows/macOS/Linux 对应架构。
+  /// `installed=true` 表示本启动器已经装过同一 major（可以删掉重装，也可以直接用）。
+  rpc ListJavaCandidates(ListJavaCandidatesRequest) returns (ListJavaCandidatesResponse);
+
+  /// 下载并安装一个 Java 运行时（流式进度）。
+  ///
+  /// 安装位置固定在本启动器的配置目录 `jre/` 下，装完自动被 GetJavaEnv 扫描到；
+  /// 校验走官方 SHA256，**不跳过**。取消用 CancelTask(task_id)。
+  rpc InstallJavaRuntime(InstallJavaRuntimeRequest) returns (stream JavaInstallProgress);
+
+  /// 删除由本启动器安装的 Java 运行时。
+  ///
+  /// 只允许删配置目录 `jre/` 里的目录：系统装的 Java 一律拒绝（删了会把别的软件搞坏）。
+  rpc RemoveJavaRuntime(RemoveJavaRuntimeRequest) returns (RemoveJavaRuntimeResponse);
+
+  /// 优雅退出（Rust 关闭窗口时调用；随后若进程仍在，由 Job Object 兜底清理）。
+  rpc Shutdown(google.protobuf.Empty) returns (google.protobuf.Empty);
+}
+
+/// 可安装的 Java 候选（一个 major 一条）。
+message JavaCandidate {
+  /// 主版本号：8 / 11 / 17 / 21 / 25 …
+  int32 major_version = 1;
+  /// 官方发布名，例如 "jdk-21.0.5+11-LTS"。
+  string release_name = 2;
+  /// 发行方，固定 "Eclipse Temurin"（Adoptium）。
+  string vendor = 3;
+  /// "jdk" / "jre"。
+  string image_type = 4;
+  /// 包格式："zip" / "tar.gz"。
+  string archive_type = 5;
+  string os = 6;
+  string arch = 7;
+  string download_url = 8;
+  int64 size_bytes = 9;
+  /// 官方公布的 SHA256（小写十六进制，64 位）。
+  string checksum_sha256 = 10;
+  /// 适合哪些 Minecraft 版本（人话，直接展示）。
+  string suits = 11;
+  /// 本机是否已经装有同 major 的运行时（不区分来源）。
+  bool installed = 12;
+  /// 已安装时的可执行文件路径（installed=false 时为空）。
+  string installed_path = 13;
+  /// 是否由本启动器安装在配置目录里（true 才允许 RemoveJavaRuntime）。
+  bool managed = 14;
+  /// 已安装版本串，例如 "21.0.5"。
+  string installed_version = 15;
+}
+
+message ListJavaCandidatesRequest {
+  /// 忽略 5 分钟缓存，重新问一次官方 API。
+  bool force_refresh = 1;
+}
+
+message ListJavaCandidatesResponse {
+  repeated JavaCandidate candidates = 1;
+  /// 非致命说明，例如「官方 API 暂时不可达，下面是缓存结果」。
+  repeated string notices = 2;
+  /// 本次结果是否来自缓存。
+  bool from_cache = 3;
+  /// 查询耗时（毫秒），排查"为什么这么慢"用。
+  int64 elapsed_ms = 4;
+}
+
+message InstallJavaRuntimeRequest {
+  /// 客户端生成的幂等键（也是 CancelTask 的键）。
+  string task_id = 1;
+  /// 要装的主版本；与 download_url 二选一（都填时以 download_url 为准）。
+  int32 major_version = 2;
+  string download_url = 3;
+  /// 官方 SHA256；空则在下载前自己查一次（不安全，仅用于自建镜像排障）。
+  string checksum_sha256 = 4;
+  /// 包大小（-1 未知）。
+  int64 size_bytes = 5;
+  /// 解压后的目录名；空则由 release_name 推导。
+  string release_name = 6;
+}
+
+enum JavaInstallStage {
+  JAVA_INSTALL_STAGE_UNSPECIFIED = 0;
+  JAVA_INSTALL_STAGE_RESOLVING = 1;   // 问 API / 校验参数
+  JAVA_INSTALL_STAGE_DOWNLOADING = 2;
+  JAVA_INSTALL_STAGE_VERIFYING = 3;   // SHA256
+  JAVA_INSTALL_STAGE_EXTRACTING = 4;
+  JAVA_INSTALL_STAGE_PROBING = 5;     // 跑一次 java -version 确认可用
+  JAVA_INSTALL_STAGE_COMPLETED = 6;
+  JAVA_INSTALL_STAGE_FAILED = 7;
+  JAVA_INSTALL_STAGE_CANCELLED = 8;
+}
+
+/// Java 安装进度流信封（与 InstallProgress 同构，但不绑实例）。
+message JavaInstallProgress {
+  string task_id = 1;
+  /// 流内严格单调递增。
+  int64 sequence = 2;
+  int64 timestamp_ms = 3;
+  JavaInstallStage stage = 4;
+  /// 安装器自己算的进度：优先用于进度条。
+  double progress = 5;
+  /// 下载分支的字节进度（0 表示本条不是下载帧）。
+  FileTransferProgress transfer = 6;
+  /// 中文状态摘要。
+  string message = 7;
+  /// 完成后回填：安装根目录 / 可执行文件 / 版本串。
+  string installed_home = 8;
+  string installed_executable = 9;
+  string installed_version = 10;
+  /// 终止性错误。出现后流随即关闭。
+  ErrorDetail error = 11;
+}
+
+message RemoveJavaRuntimeRequest {
+  /// 传安装根目录或可执行文件路径均可；必须是配置目录 `jre/` 下的路径。
+  string path = 1;
+}
+
+message RemoveJavaRuntimeResponse {
+  bool removed = 1;
+  /// 拒绝原因（removed=false 时）。
+  string reason = 2;
+}
+
+/// 启动器设置（读视图）。
+message LauncherSettings {
+  string config_root = 1;
+  string game_directory = 2;
+  bool game_directory_is_default = 3;
+  /// 配置文件里存的值（空 = 没配过）。
+  string http_proxy = 4;
+  /// 实际生效的代理端点；空 = 直连。
+  string http_proxy_effective = 5;
+  /// 生效来源："system-property" / "env:AETHER_HTTP_PROXY" / … / "config" / "none"。
+  string http_proxy_source = 6;
+  /// 该来源显式写了 none/direct（而不是根本没配置）。
+  bool http_proxy_explicit_direct = 7;
+  /// 下载源策略的可读摘要（按用途逐条列出实际生效的源/镜像链），供设置页展示。
+  /// **当前只读**：镜像顺序由 Core 的候选回退决定，尚不支持用户自定义。
+  repeated string download_sources = 8;
+  /// CurseForge 是否已配置官方 Key（true = 官方优先、镜像回退；false = 只走免 Key 镜像）。
+  bool curseforge_official = 9;
+  /// 下载源明细（原始 host→镜像映射，逐条）。界面上默认折叠，
+  /// 只在用户主动"展开明细"时展示——几十条 URL 铺开会把设置页撑爆。
+  repeated string download_source_details = 10;
+}
+
+message UpdateLauncherSettingsRequest {
+  /// 新的代理值：空串 = 清除配置；none/direct/off/no = 显式直连；
+  /// 其余按 host:port / http://host:port / socks5://host:port 校验。
+  string http_proxy = 1;
+}
+
+/// 新实例默认值。全量提交语义（没有「只改一项」的增量语义）。
+message InstanceDefaults {
+  /// 内存（MB）：256～65536，越界由 Core 收敛。
+  int32 max_memory_mb = 1;
+  /// "isolated"（独立目录，推荐）/ "shared"（共用游戏根目录）。
+  string isolation = 2;
+  /// 窗口尺寸：320～7680。
+  int32 window_width = 3;
+  int32 window_height = 4;
+  /// 额外 JVM / 游戏参数（每项一条，启动时追加在自动生成的参数之后）。
+  repeated string extra_jvm_args = 5;
+  repeated string extra_game_args = 6;
+}
+
+/// 一个已知的游戏目录。
+message GameDirectoryEntry {
+  /// 规范化后的绝对路径。
+  string path = 1;
+  /// 当前生效（Core 正在用的那个）。
+  bool is_active = 2;
+  /// 平台默认位置（`%APPDATA%\.minecraft` 等），没有自定义配置时它就是生效目录。
+  bool is_platform_default = 3;
+  /// 目录当前是否存在（用户可能把移动硬盘拔了/手动删了）。
+  bool exists = 4;
+  /// 该目录下已安装版本数（`versions/<id>/<id>.json` 的个数）。
+  int32 version_count = 5;
+}
+
+message GameDirectoryList {
+  repeated GameDirectoryEntry directories = 1;
+  /// 生效目录的绝对路径。
+  string active_path = 2;
+  /// 切换到新目录后必须重启 Core 才生效（本 RPC 只改配置）。
+  bool restart_required = 3;
+}
+
+message AddGameDirectoryRequest {
+  string path = 1;
+}
+
+message RemoveGameDirectoryRequest {
+  string path = 1;
+}
+
+message ExternalLauncherReport {
+  repeated ExternalLauncher launchers = 1;
+}
+
+message ExternalLauncher {
+  /// "hmcl" / "prism" / "official"
+  string kind = 1;
+  /// 数据根目录（绝对路径）。
+  string root = 2;
+  bool exists = 3;
+  /// 由它管理的游戏目录（可一键加入我们的清单）。
+  repeated string game_directories = 4;
+  /// 发现的实例目录数（尽力而为；只数目录，不解析配置）。
+  int32 instance_count = 5;
+  /// 说明：讲清楚"我们读了什么、没读什么"。
+  string note = 6;
+}
+
+message SetActiveGameDirectoryRequest {
+  /// 传平台默认目录的路径即表示「改回平台默认」。
+  string path = 1;
+}
+
+message HealthResponse {
+  bool ready = 1;
+  string core_version = 2;
+  /// 协议版本，当前恒为 "v1"；Rust 侧可据此拒绝不兼容的 Core。
+  string protocol_version = 3;
+  int32 pid = 4;
+  /// **游戏目录**（即标准的 `.minecraft`）。UI 的「打开游戏目录」按钮用这个。
+  string data_root = 5;
+  int64 uptime_ms = 6;
+  /// 能力位，便于 UI 灰掉未实现的功能，例如 ["crash-engine","bmclapi","oauth"]。
+  repeated string capabilities = 7;
+  /// 是否成功取得数据目录独占锁（false 表示另有实例在跑）。
+  bool data_lock_acquired = 8;
+  /// **启动器配置目录**（config.json / 账号 / 日志 / 锁文件所在处），
+  /// 与游戏目录分离，对标 HMCL 的「启动器目录 vs 游戏文件夹」。
+  string config_root = 9;
+  /// 当前游戏目录是否为平台默认位置（用户在设置里改过则为 false）。
+  bool game_directory_is_default = 10;
+}
+
+message GetJavaEnvRequest {
+  /// 忽略缓存，强制全量重扫。
+  bool force_rescan = 1;
+  /// 是否扫描 Windows 注册表（非 Windows 平台忽略）。
+  bool include_registry_scan = 2;
+  /// 用户手动追加的搜索路径。
+  repeated string extra_search_paths = 3;
+  /// 只返回 major_version >= 此值的运行时（0 表示不过滤）。
+  int32 min_major_version = 4;
+  /// 为目标 MC 版本计算适配评分（空则不计算）。
+  string for_minecraft_version = 5;
+  /// 为目标加载器计算适配评分。
+  LoaderKind for_loader = 6;
+  /// 扫描总超时；超时的路径被跳过并记入 warnings，而不是整体失败。
+  int64 timeout_ms = 7;
+}
+
+message JavaRuntime {
+  /// java 可执行文件绝对路径（Windows 为 java.exe）。
+  string path = 1;
+  /// JAVA_HOME 等价目录。
+  string home = 2;
+  /// 发行商，例如 "Oracle" / "Eclipse Adoptium" / "Microsoft"。
+  string vendor = 3;
+  /// 完整版本串，例如 "21.0.10+8-LTS-217"。
+  string version_string = 4;
+  /// 主版本号，21 / 17 / 8。
+  int32 major_version = 5;
+  JavaArch arch = 6;
+  bool is_64bit = 7;
+  JavaDiscoverySource source = 8;
+  /// 适配评分 0~100：越适合当前目标 MC 版本/加载器分越高。
+  int32 suitability_score = 9;
+  /// 是否为服务端推荐项（GetJavaEnv 会把这个设为 recommended_index）。
+  bool is_recommended = 10;
+  /// 特性标记，可取值："openj9"、"jre_only"、"debug"、"ea"。
+  repeated string features = 11;
+  /// 探测该运行时的耗时（执行 `java -version` 的实测开销）。
+  int64 probe_duration_ms = 12;
+}
+
+message JavaEnvResponse {
+  repeated JavaRuntime runtimes = 1;
+  /// 推荐项在 runtimes 中的下标；无可用项时为 -1。
+  int32 recommended_index = 2;
+  int64 scan_duration_ms = 3;
+  /// true 表示本次结果来自缓存（未真正全盘扫描）。
+  bool scanned_from_cache = 4;
+  /// 扫描过程中的非致命问题，例如「路径 X 无读取权限，已跳过」。
+  repeated string warnings = 5;
+  /// 实际搜索过的目录，UI 的「排查」面板可展示，便于用户理解为何没找到。
+  repeated string scanned_locations = 6;
+}
+
+message SystemInfoResponse {
+  string os_name = 1;
+  string os_version = 2;
+  OsFamily os_family = 3;
+  JavaArch os_arch = 4;
+  int32 cpu_logical_cores = 5;
+  string cpu_model = 6;
+  int64 total_memory_bytes = 7;
+  int64 free_memory_bytes = 8;
+  repeated DiskInfo disks = 9;
+  string locale = 10;
+  /// 游戏目录（`.minecraft`）绝对路径。
+  string data_root = 11;
+  bool portable_mode = 12;
+  /// 启动器配置目录绝对路径。
+  string config_root = 13;
+  /// 游戏目录是否使用平台默认位置。
+  bool game_directory_is_default = 14;
+}
+
+message DiskInfo {
+  string mount_point = 1;
+  int64 total_bytes = 2;
+  int64 free_bytes = 3;
+}
+
+// =============================================================================
+//  InstanceService — 实例（版本）管理
+// =============================================================================
+
+service InstanceService {
+  rpc ListInstances(google.protobuf.Empty) returns (InstanceList);
+  rpc GetInstance(InstanceRef) returns (InstanceInfo);
+  rpc CreateInstance(CreateInstanceRequest) returns (InstanceInfo);
+  rpc UpdateInstance(UpdateInstanceRequest) returns (InstanceInfo);
+  rpc DeleteInstance(DeleteInstanceRequest) returns (DeleteInstanceResponse);
+  /// 克隆实例（生产环境常用：留一份纯净的备份）。
+  rpc CloneInstance(CloneInstanceRequest) returns (InstanceInfo);
+}
+
+message InstanceRef {
+  string instance_id = 1;
+}
+
+enum LoaderKind {
+  LOADER_KIND_UNSPECIFIED = 0;
+  LOADER_KIND_VANILLA = 1;
+  LOADER_KIND_FABRIC = 2;
+  LOADER_KIND_FORGE = 3;
+  LOADER_KIND_NEOFORGE = 4;
+  LOADER_KIND_QUILT = 5;
+  LOADER_KIND_LEGACY_FABRIC = 6;
+  LOADER_KIND_LITELOADER = 7;
+  LOADER_KIND_OPTIFINE = 8;
+  LOADER_KIND_CLEANROOM = 9;
+  /// Forbric：在**同一个实例**里同时加载 Fabric / Forge / NeoForge 三种 mod。
+  /// 它本身是加载器（不是 mod），由自带安装器生成 `MC版本-forbric` 版本目录，
+  /// 并刻意把自己标记为 Fabric 版本以便启动器识别。
+  LOADER_KIND_FORBRIC = 10;
+  /// Morrow：Rust 原生加载器。mod 用 Rust 编写、编译为原生代码，
+  /// 经 Panama FFI + Java Agent + Mixin 接入游戏，mod 以 `.mor` 包分发。
+  LOADER_KIND_MORROW = 11;
+}
+
+/// 加载器的安装方式分类，决定 UI 该走哪条安装流程。
+enum LoaderCategory {
+  LOADER_CATEGORY_UNSPECIFIED = 0;
+  /// 有稳定的元数据接口，可全自动安装（Fabric / Quilt / NeoForge …）
+  LOADER_CATEGORY_META_API = 1;
+  /// 需要运行官方安装器（Forge 部分版本、Forbric）
+  LOADER_CATEGORY_EXTERNAL_INSTALLER = 2;
+  /// 跨加载器兼容层：一次装好，同时承载多种加载器的 mod
+  LOADER_CATEGORY_CROSS_LOADER = 3;
+  /// 原生语言实现的加载器（Morrow）
+  LOADER_CATEGORY_NATIVE = 4;
+}
+
+/// 一个被收录的加载器。
+message LoaderDescriptor {
+  LoaderKind kind = 1;
+  /// 短标识，规则与前端都用它，例如 "fabric" / "forbric" / "morrow"
+  string id = 2;
+  string display_name = 3;
+  LoaderCategory category = 4;
+  string official_url = 5;
+  /// 中文安装说明（直接可展示）
+  string install_notes = 6;
+  /// 本启动器是否已实现自动安装
+  bool install_implemented = 7;
+  /// 已知限制 / 注意事项
+  repeated string caveats = 8;
+}
+
+message ListLoadersResponse {
+  repeated LoaderDescriptor loaders = 1;
+}
+
+enum InstanceIsolationMode {
+  INSTANCE_ISOLATION_MODE_UNSPECIFIED = 0;
+  /// 独立 .minecraft（mods/config/saves 全独立）—— 推荐默认。
+  INSTANCE_ISOLATION_MODE_ISOLATED = 1;
+  /// 共享全局 libraries/assets（老版本常见）。
+  INSTANCE_ISOLATION_MODE_SHARED = 2;
+}
+
+message InstanceInfo {
+  string instance_id = 1;
+  string name = 2;
+  /// 原版版本号，例如 "1.20.1"。
+  string game_version = 3;
+  LoaderKind loader = 4;
+  string loader_version = 5;
+  InstanceIsolationMode isolation = 6;
+  /// 该实例的 .minecraft 绝对路径。
+  string minecraft_dir = 7;
+  /// 空表示「自动选择」。
+  string java_path = 8;
+  int32 max_memory_mb = 9;
+  int32 min_memory_mb = 10;
+  int32 game_window_width = 11;
+  int32 game_window_height = 12;
+  /// 自定义图标配置路径；空表示自动发现/默认图标，不作为前端图片地址。
+  string icon_path = 13;
+  int64 created_at_ms = 14;
+  int64 last_played_at_ms = 15;
+  int64 total_play_time_ms = 16;
+  int32 mod_count = 17;
+  bool is_running = 18;
+  string notes = 19;
+  /// 额外 JVM 参数（用户自定义）。
+  repeated string extra_jvm_args = 20;
+  /// 额外游戏参数。
+  repeated string extra_game_args = 21;
+  /// 只读：Core 安全解码并缩至最大边 128 的 PNG，data:image/png;base64,...。
+  /// 自定义路径 → 版本目录 icon → 加载器默认 → grass；资源缺失时为空。
+  string icon_data_url = 22;
+  /// 只读：按加载器推断的默认图标键；原版/未知加载器为 grass。
+  string default_icon_key = 23;
+  /// 只读：该实例绑定的版本在当前生效的游戏目录里是否存在。
+  /// 切换游戏目录后，旧实例可能指向本目录没有的版本——界面据此提示，而不是让用户点启动才看到报错。
+  bool version_installed = 24;
+}
+
+message InstanceList {
+  repeated InstanceInfo instances = 1;
+  string default_instance_id = 2;
+}
+
+message CreateInstanceRequest {
+  string name = 1;
+  string game_version = 2;
+  LoaderKind loader = 3;
+  /// 空 = 自动选推荐版本。
+  string loader_version = 4;
+  InstanceIsolationMode isolation = 5;
+  string java_path = 6;
+  int32 max_memory_mb = 7;
+  string icon_path = 8;
+  /// 是否在创建时立即下载游戏文件（走 InstallGame 流）。
+  bool install_now = 9;
+}
+
+message UpdateInstanceRequest {
+  /// 提交完整实例配置；icon_path 空串明确清除，icon_data_url/default_icon_key 被忽略。
+  InstanceInfo instance = 1;
+}
+
+message DeleteInstanceRequest {
+  string instance_id = 1;
+  /// false 表示只从列表移除、保留磁盘文件。
+  bool delete_game_files = 2;
+}
+
+message DeleteInstanceResponse {
+  bool deleted = 1;
+  /// 若因游戏正在运行而未删除，这里给出原因。
+  string reason = 2;
+}
+
+message CloneInstanceRequest {
+  string source_instance_id = 1;
+  string new_name = 2;
+  bool copy_mods = 3;
+  bool copy_saves = 4;
+  bool copy_config = 5;
+}
+
+// =============================================================================
+//  InstallService — 原版 / 加载器 / 整合包安装（全部流式）
+// =============================================================================
+
+service InstallService {
+  /// 列出启动器收录的全部加载器（安装方式、支持状态、注意事项）。
+  rpc ListLoaders(google.protobuf.Empty) returns (ListLoadersResponse);
+
+  /// 列出可安装的原版游戏版本（来自官方 version_manifest，走 BMCLAPI 镜像优先）。
+  rpc ListGameVersions(ListGameVersionsRequest) returns (ListGameVersionsResponse);
+
+  /// 列出某 MC 版本可用的加载器版本。
+  rpc ListLoaderVersions(ListLoaderVersionsRequest) returns (ListLoaderVersionsResponse);
+
+  /// 安装加载器（Fabric/Forge/NeoForge/Quilt…），全程流式回传进度。
+  ///
+  /// 并发语义：
+  ///   · 同一 instance_id 同时只允许一个安装任务，冲突返回 ERROR_CODE_TASK_BUSY；
+  ///   · 相同 task_id 重放：运行中 → TASK_BUSY；已完成 → 直接回放 summary。
+  ///   · 客户端取消（gRPC cancel 或 CancelTask）后，服务端必须中止下载、
+  ///     关闭连接、清理 .part 文件，并终止由它派生的 installer 子进程。
+  rpc InstallLoader(LoaderRequest) returns (stream InstallProgress);
+
+  /// 安装原版游戏（client jar + libraries + assets）。
+  rpc InstallGame(InstallGameRequest) returns (stream InstallProgress);
+
+  /// 导入整合包（.mrpack / CurseForge zip）。
+  rpc InstallModpack(InstallModpackRequest) returns (stream InstallProgress);
+}
+
+message ListGameVersionsRequest {
+  /// false = 只要正式版（release），true = 同时包含快照（snapshot）与旧版（old_beta/old_alpha）。
+  bool include_snapshots = 1;
+  /// 返回条数上限；0 = 不限制（通常几百条）。
+  int32 limit = 2;
+}
+
+message GameVersionEntry {
+  string id = 1;
+  /// "release" | "snapshot" | "old_beta" | "old_alpha"
+  string type = 2;
+  int64 released_at_ms = 3;
+  /// 该版本在清单中的详情 URL（安装时由 Core 使用，前端透传即可）。
+  /// 失传版本没有官方元数据，此字段为空。
+  string url = 4;
+  /// 考古分级：空 = 非考古版本；否则为
+  /// "pre_classic" | "classic" | "indev" | "infdev" | "alpha" | "beta"。
+  string era = 5;
+  /// 考古分级的中文名（例如「先经典版」）；空表示非考古版本。
+  string era_label = 6;
+  /// true = 该版本的元数据与资源已失传：界面只展示介绍，安装入口必须禁用。
+  bool lost = 7;
+  /// 兼容层说明：失传原因、需要的 Java、资源布局（virtual / map_to_resources）等。
+  /// 空表示没有特别说明。
+  string notes = 8;
+  /// 该版本需要的 Java 主版本；0 = 未知（交给运行时判断）。
+  int32 java_major = 9;
+}
+
+message ListGameVersionsResponse {
+  repeated GameVersionEntry versions = 1;
+  /// 清单来源（例如 "bmclapi" / "mojang"），便于界面展示。
+  string fetched_from = 2;
+}
+
+message ListLoaderVersionsRequest {
+  string minecraft_version = 1;
+  LoaderKind loader = 2;
+  bool include_snapshots = 3;
+}
+
+message LoaderVersion {
+  string version = 1;
+  bool is_recommended = 2;
+  bool is_latest = 3;
+  int64 released_at_ms = 4;
+  string note = 5;
+}
+
+message ListLoaderVersionsResponse {
+  repeated LoaderVersion versions = 1;
+  string minecraft_version = 2;
+  LoaderKind loader = 3;
+  /// 该 MC 版本不支持此加载器时给出中文说明。
+  string unsupported_reason = 4;
+}
+
+/// 下载行为配置。安装/模组/原版共用。
+message DownloadOptions {
+  DownloadSource preferred_source = 1;
+  /// 主源失败时的降级顺序。
+  repeated DownloadSource fallback_sources = 2;
+  /// 单文件并发分块数与文件并发数上限，默认 8，允许 1~32。
+  int32 max_concurrency = 3;
+  /// 限速（字节/秒），0 = 不限速。
+  int64 max_bandwidth_bps = 4;
+  bool verify_checksum = 5;
+  bool resumable = 6;
+  int32 max_retries = 7;
+  /// preferred_source = CUSTOM 时的基地址。
+  string custom_base_url = 8;
+  int32 timeout_seconds = 9;
+}
+
+message LoaderRequest {
+  /// 客户端生成的幂等键 / 取消句柄。
+  string task_id = 1;
+  /// 装到已有实例（与 minecraft_version 至少提供一个）。
+  string instance_id = 2;
+  string minecraft_version = 3;
+  LoaderKind loader = 4;
+  /// 空 = 自动选推荐版本。
+  string loader_version = 5;
+  /// 运行 Forge/NeoForge installer 所需的 Java；空 = 自动挑选。
+  string java_path = 6;
+  /// 原版尚未安装时是否先自动安装原版。
+  bool install_game_first = 7;
+  DownloadOptions download = 8;
+  bool force_reinstall = 9;
+  /// 用于运行 installer 子进程的超时。
+  int64 installer_timeout_ms = 10;
+}
+
+message InstallGameRequest {
+  string task_id = 1;
+  string instance_id = 2;
+  string minecraft_version = 3;
+  DownloadOptions download = 4;
+  bool install_assets = 5;
+  bool install_natives = 6;
+}
+
+message InstallModpackRequest {
+  string task_id = 1;
+  oneof source {
+    /// 本地整合包文件路径。
+    string modpack_path = 2;
+    /// 在线整合包引用。
+    ModpackRef remote = 3;
+  }
+  /// 导入后的实例名（空 = 用整合包自带名）。
+  string instance_name = 4;
+  DownloadOptions download = 5;
+  /// 是否覆盖已存在的同名实例。
+  bool overwrite = 6;
+}
+
+message ModpackRef {
+  ContentSource source = 1;
+  string project_id = 2;
+  string version_id = 3;
+}
+
+enum InstallStage {
+  INSTALL_STAGE_UNSPECIFIED = 0;
+  INSTALL_STAGE_RESOLVING = 1;              // 解析版本 JSON / 元数据
+  INSTALL_STAGE_RESOLVING_DEPENDENCIES = 2; // 解析模组/库依赖
+  INSTALL_STAGE_DOWNLOADING = 3;
+  INSTALL_STAGE_VERIFYING = 4;              // SHA1 校验
+  INSTALL_STAGE_EXTRACTING_NATIVES = 5;
+  INSTALL_STAGE_RUNNING_INSTALLER = 6;      // 运行 Forge/NeoForge 官方安装器
+  INSTALL_STAGE_PATCHING = 7;               // 改写 version JSON / 合并库
+  INSTALL_STAGE_FINALIZING = 8;
+  INSTALL_STAGE_COMPLETED = 9;
+  INSTALL_STAGE_FAILED = 10;
+  INSTALL_STAGE_CANCELLED = 11;
+}
+
+/// 安装进度流信封。见文件头「流信封格式」约定。
+message InstallProgress {
+  string task_id = 1;
+  /// 流内严格单调递增，跨 payload 分支统一编号。
+  int64 sequence = 2;
+  int64 timestamp_ms = 3;
+  InstallStage stage = 4;
+  /// 当前阶段进度 0.0~1.0。
+  double stage_progress = 5;
+  /// 总进度 0.0~1.0（UI 主进度条用这个）。
+  double overall_progress = 6;
+  /// 中文状态摘要，例如「正在下载 第 12/48 个文件」。
+  string message = 7;
+
+  oneof payload {
+    FileTransferProgress transfer = 10;
+    InstallLogLine log = 11;
+    InstallSummary summary = 12;
+    /// 终止性错误。出现后流随即关闭。
+    ErrorDetail error = 13;
+  }
+}
+
+message FileTransferProgress {
+  string current_file = 1;
+  int64 bytes_received = 2;
+  /// -1 表示总大小未知（服务端未给 Content-Length）。
+  int64 bytes_total = 3;
+  int32 files_completed = 4;
+  int32 files_total = 5;
+  int64 bytes_per_second = 6;
+  /// -1 表示无法估算。
+  int64 eta_seconds = 7;
+  DownloadSource source = 8;
+  int32 active_connections = 9;
+  string current_file_url = 10;
+}
+
+message InstallLogLine {
+  LogLevel level = 1;
+  string text = 2;
+}
+
+message InstallSummary {
+  bool success = 1;
+  string instance_id = 2;
+  string installed_version_id = 3;
+  LoaderKind loader = 4;
+  string loader_version = 5;
+  int64 total_downloaded_bytes = 6;
+  int64 elapsed_ms = 7;
+  repeated string warnings = 8;
+}
+
+// =============================================================================
+//  GameService — 启动 / 日志流 / 控制台重连
+// =============================================================================
+
+service GameService {
+  /// 启动游戏，并持续回传状态与日志，直到游戏进程退出或客户端取消。
+  ///
+  /// 语义边界（重要）：
+  ///   · 本流以「游戏进程退出」或「客户端取消」为终点。
+  ///   · 客户端取消**不会**杀死游戏（用户只是关掉了控制台）。要杀游戏请调 StopGame。
+  ///   · 之后若要重新看日志，用 AttachConsole 重连。
+  ///   · 日志背压策略见文件头第 3 条（宁可丢日志，不可阻塞游戏）。
+  rpc LaunchGame(LaunchRequest) returns (stream LaunchLogResponse);
+
+  /// 重连控制台：补发历史行 + 续传实时日志。用于关闭再打开控制台视图。
+  rpc AttachConsole(AttachConsoleRequest) returns (stream LaunchLogResponse);
+
+  rpc StopGame(StopGameRequest) returns (StopGameResponse);
+  rpc GetRunState(InstanceRef) returns (RunState);
+  rpc ListRunningGames(google.protobuf.Empty) returns (RunningGames);
+}
+
+message LaunchRequest {
+  /// 客户端生成的幂等键。同一 instance_id 上已有运行中任务时，
+  /// 返回 ERROR_CODE_GAME_ALREADY_RUNNING（不静默排队）。
+  string task_id = 1;
+  InstanceRef instance = 2;
+  /// 空 = 用实例配置 / 自动挑选。
+  string java_path = 3;
+  /// 0 = 用实例配置。
+  int32 max_memory_mb = 4;
+  int32 min_memory_mb = 5;
+  repeated string extra_jvm_args = 6;
+  repeated string extra_game_args = 7;
+  WindowOptions window = 8;
+  /// 例如 "mc.hypixel.net:25565"，空则直接进主菜单。
+  string server_address = 9;
+  AccountRef account = 10;
+  /// false 时 Core 拉起游戏后立即返回 summary 并关闭流（不关心后续）。
+  bool stream_logs = 11;
+  /// 是否在流中附带日志（关掉可减少带宽，只收状态）。
+  bool include_logs = 12;
+  /// 首帧最多补发多少条历史日志（0 = 不补发）。
+  int32 backlog_lines = 13;
+}
+
+message WindowOptions {
+  int32 width = 1;
+  int32 height = 2;
+  /// proto3 optional：区分「未设置」与「显式 false」。
+  optional bool fullscreen = 3;
+  optional bool borderless = 4;
+  string title_suffix = 5;
+}
+
+message AccountRef {
+  string account_id = 1;
+}
+
+enum LogSource {
+  LOG_SOURCE_UNSPECIFIED = 0;
+  LOG_SOURCE_STDOUT = 1;
+  LOG_SOURCE_STDERR = 2;
+  /// 启动器自身输出（「正在构造启动参数…」）。
+  LOG_SOURCE_LAUNCHER = 3;
+}
+
+enum LogLevel {
+  LOG_LEVEL_UNSPECIFIED = 0;
+  LOG_LEVEL_TRACE = 1;
+  LOG_LEVEL_DEBUG = 2;
+  LOG_LEVEL_INFO = 3;
+  LOG_LEVEL_WARN = 4;
+  LOG_LEVEL_ERROR = 5;
+  LOG_LEVEL_DEBUG_GAME = 6; // Minecraft 自身的 [DEBUG] 行
+}
+
+enum LaunchPhase {
+  LAUNCH_PHASE_UNSPECIFIED = 0;
+  LAUNCH_PHASE_PREPARING = 1;       // 解析版本、拼参数
+  LAUNCH_PHASE_JVM_LAUNCHING = 2;   // 已 fork，等首行输出
+  LAUNCH_PHASE_MIXIN_LOADING = 3;
+  LAUNCH_PHASE_MODS_LOADING = 4;
+  LAUNCH_PHASE_GAME_WINDOW_OPENED = 5;
+  LAUNCH_PHASE_IN_GAME = 6;
+  LAUNCH_PHASE_EXITING = 7;
+}
+
+/// 启动流信封。
+message LaunchLogResponse {
+  string task_id = 1;
+  int64 sequence = 2;
+  int64 timestamp_ms = 3;
+
+  oneof payload {
+    LogChunk log = 10;
+    LaunchState state = 11;
+    GameExited exited = 12;
+    /// 崩溃时自动附带的诊断结果（省去 UI 再发一次 AnalyzeCrash）。
+    CrashHint crash_hint = 13;
+    /// 终止性错误（启动失败）。出现后流关闭。
+    ErrorDetail error = 14;
+  }
+}
+
+message LogChunk {
+  LogSource source = 1;
+  LogLevel level = 2;
+  /// 已按行切分，不含行尾换行符。
+  string text = 3;
+  /// true 表示本行因单行过长被截断。
+  bool truncated = 4;
+  /// 因下游背压而被丢弃的行数（>0 时 UI 应显示「已省略 N 行」）。
+  int64 dropped_lines = 5;
+}
+
+message LaunchState {
+  LaunchPhase phase = 1;
+  /// 中文状态描述，直接展示。
+  string message = 2;
+  /// 游戏进程 PID（fork 成功后才有效）。
+  int32 pid = 3;
+  int64 elapsed_ms = 4;
+}
+
+message GameExited {
+  int32 exit_code = 1;
+  int64 duration_ms = 2;
+  /// true = 判定为异常退出（非 0 或命中崩溃特征）。
+  bool crashed = 3;
+  string crash_report_path = 4;
+  string last_log_path = 5;
+}
+
+message CrashHint {
+  string crash_report_path = 1;
+  bool analysis_available = 2;
+  /// 是否已内联分析结果（false 时 UI 需另调 AnalyzeCrash）。
+  bool analysis_included = 3;
+  CrashAnalysisResponse analysis = 4;
+}
+
+message AttachConsoleRequest {
+  string instance_id = 1;
+  /// 补发多少条历史日志（默认 200）。
+  int32 max_backlog_lines = 2;
+  bool include_logs = 3;
+  bool include_state = 4;
+}
+
+message StopGameRequest {
+  string instance_id = 1;
+  /// true = 直接 kill；false = 先请求优雅退出。
+  bool force = 2;
+  int32 grace_seconds = 3;
+}
+
+message StopGameResponse {
+  bool stopped = 1;
+  int32 exit_code = 2;
+}
+
+message RunState {
+  string instance_id = 1;
+  bool running = 2;
+  int32 pid = 3;
+  LaunchPhase phase = 4;
+  int64 started_at_ms = 5;
+  string game_version = 6;
+  LoaderKind loader = 7;
+  string account_name = 8;
+  string task_id = 9;
+}
+
+message RunningGames {
+  repeated RunState games = 1;
+}
+
+// =============================================================================
+//  CrashService — 动态决策树崩溃诊断（核心特色）
+// =============================================================================
+
+service CrashService {
+  /// 分析崩溃日志，返回可解释的、带中文建议的诊断结论。
+  ///
+  /// 为什么是 unary 而不是 stream：
+  ///   · 算法本身是纯函数、无 IO 等待，8MB 日志实测 <300ms；
+  ///   · 结论是一个整体（primary + findings 排序），流式分片反而增加 UI 拼装复杂度；
+  ///   · 超大日志通过 max_log_bytes 截断 + 附上 analysis_complete=false 表达降级。
+  rpc AnalyzeCrash(CrashRequest) returns (CrashAnalysisResponse);
+}
+
+message CrashRequest {
+  /// 二选一：优先 log_path（避免 MB 级字符串跨进程拷贝）。
+  oneof log_source {
+    /// 原始日志文本。仅在无法给路径时使用。
+    string log_text = 1;
+    /// Core 可读的文件路径（stdout 落盘文件 / crash-reports/*.txt）。
+    string log_path = 2;
+  }
+
+  int32 exit_code = 3;
+  string instance_id = 4;
+  string minecraft_version = 5;
+  LoaderKind loader = 6;
+  string loader_version = 7;
+  /// 实例内已启用的模组清单 —— 决策树用它判断「某 mod 是否存在」。
+  repeated ModInfo mods = 8;
+  /// 启动器选用的 Java 版本串，用于判定 Java 版本类问题。
+  string java_version = 9;
+  /// 日志读取上限，默认 8MB，超出则截断。
+  int32 max_log_bytes = 10;
+  /// 显式指定 crash-report 文件路径（可提高定位精度）。
+  string crash_report_path = 11;
+  /// 是否回传命中的日志摘录（关闭可显著减小响应体积）。
+  bool include_evidence = 12;
+}
+
+message ModInfo {
+  string name = 1;
+  string file_name = 2;
+  string version = 3;
+  /// "fabric" / "forge" / ...
+  string loader = 4;
+  bool enabled = 5;
+}
+
+enum CrashCategory {
+  CRASH_CATEGORY_UNKNOWN = 0;
+  CRASH_CATEGORY_JAVA_VERSION = 1;
+  CRASH_CATEGORY_JAVA_ARCH = 2;
+  CRASH_CATEGORY_MEMORY = 3;
+  CRASH_CATEGORY_GRAPHICS = 4;
+  CRASH_CATEGORY_MOD_CONFLICT = 5;
+  CRASH_CATEGORY_MOD_MISSING_DEPENDENCY = 6;
+  CRASH_CATEGORY_MIXIN = 7;
+  CRASH_CATEGORY_INSTALL_CORRUPT = 8;
+  CRASH_CATEGORY_ACCOUNT = 9;
+  CRASH_CATEGORY_RESOURCE_PACK = 10;
+  CRASH_CATEGORY_NATIVE_LIB = 11;
+  CRASH_CATEGORY_MOD_DUPLICATE = 12;
+  CRASH_CATEGORY_FILE_CORRUPT = 13;
+  CRASH_CATEGORY_DRIVER = 14;
+  CRASH_CATEGORY_OTHER = 15;
+}
+
+enum AdviceSeverity {
+  ADVICE_SEVERITY_UNSPECIFIED = 0;
+  ADVICE_SEVERITY_INFO = 1;
+  ADVICE_SEVERITY_WARNING = 2;
+  ADVICE_SEVERITY_ERROR = 3;
+  ADVICE_SEVERITY_FATAL = 4;
+}
+
+/// 可执行建议 —— UI 据此渲染成按钮，而不只是给一段文字。
+enum SuggestedAction {
+  SUGGESTED_ACTION_UNSPECIFIED = 0;
+  SUGGESTED_ACTION_NONE = 1;
+  SUGGESTED_ACTION_INSTALL_JAVA = 2;
+  SUGGESTED_ACTION_CHANGE_JAVA = 3;
+  SUGGESTED_ACTION_INCREASE_MEMORY = 4;
+  SUGGESTED_ACTION_DECREASE_MEMORY = 5;
+  SUGGESTED_ACTION_REMOVE_MOD = 6;
+  SUGGESTED_ACTION_INSTALL_MOD = 7;
+  SUGGESTED_ACTION_UPDATE_MOD = 8;
+  SUGGESTED_ACTION_UPDATE_LOADER = 9;
+  SUGGESTED_ACTION_REINSTALL_GAME = 10;
+  SUGGESTED_ACTION_UPDATE_DRIVER = 11;
+  SUGGESTED_ACTION_DELETE_FILE = 12;
+  SUGGESTED_ACTION_OPEN_FOLDER = 13;
+  SUGGESTED_ACTION_SWITCH_GPU = 14;
+  SUGGESTED_ACTION_DISABLE_OPTIFINE = 15;
+  SUGGESTED_ACTION_VIEW_GUIDE = 16;
+}
+
+message Evidence {
+  LogSource source = 1;
+  int32 line_number = 2;
+  /// 命中的日志原文摘录（已脱敏）。
+  string excerpt = 3;
+  /// 命中的决策树条件表达式，用于自证与调试。
+  string pattern = 4;
+}
+
+message CrashFinding {
+  /// 决策树节点 ID，例如 "java-version-too-old"。用于统计与用户反馈归因。
+  string rule_id = 1;
+  CrashCategory category = 2;
+  AdviceSeverity severity = 3;
+  /// 结论标题，例如「Java 版本过低」。
+  string title = 4;
+  /// 中文建议全文，可直接展示。
+  string advice = 5;
+  /// 置信度 0.0~1.0。高置信度给结论，低置信度给排查方向。
+  double confidence = 6;
+  repeated Evidence evidence = 7;
+  repeated SuggestedAction actions = 8;
+  /// 关联到的模组名（决策树从堆栈特征推断而来）。
+  repeated string related_mods = 9;
+  /// 决策路径，例如 ["root","loader:fabric","java:too_old"]。可解释性核心。
+  repeated string decision_path = 10;
+}
+
+message CrashAnalysisResponse {
+  /// 主结论的 rule_id；无任何命中时为 "unknown"。
+  string primary_rule_id = 1;
+  /// 按 (severity, confidence) 降序排好的结论列表。
+  repeated CrashFinding findings = 2;
+  bool crashed = 3;
+  /// false 表示日志被截断（超过 max_log_bytes），结论可能不完整。
+  bool analysis_complete = 4;
+  /// 从堆栈中提取的关键词（已过滤 Minecraft/Java 自身包名），可作搜索线索。
+  repeated string keywords = 5;
+  /// crash-report 中 "Description:" 段落摘录。
+  string crash_report_excerpt = 6;
+  /// 汇总去重后的关联模组。
+  repeated string related_mods = 7;
+  int64 elapsed_ms = 8;
+  /// 决策树规则集版本，便于问题复现。
+  string engine_version = 9;
+}
+
+// =============================================================================
+//  AuthService — 微软正版 OAuth + 离线账号
+// =============================================================================
+
+service AuthService {
+  /// 微软登录。流式回传「请打开这个 URL」→「已在浏览器完成」→「账号信息」。
+  ///
+  /// 两种流：
+  ///   · BROWSER_LOOPBACK（默认，即需求里的「无缝弹出」）：Core 起回环监听，
+  ///     回传带 state/PKCE 的授权 URL，由 Rust 或 Core 拉起系统浏览器。
+  ///   · DEVICE_CODE：无浏览器环境兜底，回传 user_code 让用户去官网输入。
+  /// 客户端取消流 = 用户放弃登录，Core 必须关闭回环监听并清理。
+  rpc StartMicrosoftLogin(StartMicrosoftLoginRequest) returns (stream AuthEvent);
+
+  /// 提交浏览器回调（整段地址或只给 code），完成微软登录并保存账号。
+  ///
+  /// 前提：先调用过 StartMicrosoftLogin 且 flow = AUTH_FLOW_BROWSER_REDIRECT。
+  /// 令牌链（MS token → XBL → XSTS → login_with_xbox → profile）都在 Core 内完成，
+  /// 令牌**不回传**给前端，只返回不含令牌的 AuthAccount。
+  rpc CompleteMicrosoftLogin(CompleteMicrosoftLoginRequest) returns (AuthAccount);
+
+  rpc ListAccounts(google.protobuf.Empty) returns (ListAccountsResponse);
+  rpc AddOfflineAccount(AddOfflineAccountRequest) returns (AuthAccount);
+  rpc RemoveAccount(RemoveAccountRequest) returns (google.protobuf.Empty);
+  rpc RefreshAccount(RefreshAccountRequest) returns (AuthAccount);
+  rpc SetActiveAccount(SetActiveAccountRequest) returns (google.protobuf.Empty);
+
+  // ---- 外置认证（authlib-injector / Yggdrasil）----
+
+  /// 注册一个外置认证服务器。会探测其 meta 并记录显示名。
+  rpc AddExternalServer(AddExternalServerRequest) returns (ExternalServer);
+
+  /// 列出已注册的外置认证服务器（含连通性状态）。
+  rpc ListExternalServers(google.protobuf.Empty) returns (ListExternalServersResponse);
+
+  /// 移除外置认证服务器（不删除已登录的账号）。
+  rpc RemoveExternalServer(RemoveExternalServerRequest) returns (google.protobuf.Empty);
+
+  /// 在外置服务器上登录并保存账号（Yggdrasil authenticate）。
+  rpc AddExternalAccount(AddExternalAccountRequest) returns (AuthAccount);
+}
+
+/// 外置认证服务器（第三方皮肤站 / authlib-injector 兼容服务器）。
+message ExternalServer {
+  /// Core 内部 ID（由 api_root 派生，稳定）。
+  string server_id = 1;
+  /// 显示名（来自服务器 meta；取不到时回退为域名）。
+  string name = 2;
+  /// authlib-injector 的 API Root，例如 https://littleskin.cn/api/yggdrasil
+  string api_root = 3;
+  /// 注册页地址（来自 meta.links.register，可能为空）。
+  string register_url = 4;
+  /// 是否可连通。
+  bool reachable = 5;
+  /// 服务器实现名（例如 "authlib-injector"）。
+  string implementation = 6;
+  int64 last_checked_ms = 7;
+}
+
+message AddExternalServerRequest {
+  string api_root = 1;
+  /// 自定义显示名；空则由 meta 推导。
+  string name = 2;
+  /// 是否联网探测 meta（false 表示只登记不验证）。
+  bool validate = 3;
+}
+
+message ListExternalServersResponse {
+  repeated ExternalServer servers = 1;
+}
+
+message RemoveExternalServerRequest {
+  string server_id = 1;
+}
+
+message AddExternalAccountRequest {
+  /// 已注册的服务器 ID；与 api_root 二选一。
+  string server_id = 1;
+  /// 直接给 API Root（免注册服务器步骤）。
+  string api_root = 2;
+  string username = 3;
+  string password = 4;
+}
+
+enum AuthFlow {
+  AUTH_FLOW_UNSPECIFIED = 0;
+  AUTH_FLOW_BROWSER_LOOPBACK = 1;
+  AUTH_FLOW_DEVICE_CODE = 2;
+  /// 浏览器重定向 + 用户把回调 URL 粘回来（官方第一方 client id 只能这样）：
+  /// StartMicrosoftLogin 回传授权页地址，登录后由 CompleteMicrosoftLogin 提交回调 URL。
+  /// 不需要 Azure 应用注册，也不需要 ID@Xbox 白名单。
+  AUTH_FLOW_BROWSER_REDIRECT = 3;
+}
+
+enum AccountType {
+  ACCOUNT_TYPE_UNSPECIFIED = 0;
+  ACCOUNT_TYPE_MICROSOFT = 1;
+  ACCOUNT_TYPE_OFFLINE = 2;
+  ACCOUNT_TYPE_AUTHLIB_INJECTOR = 3;
+}
+
+message CompleteMicrosoftLoginRequest {
+  /// 用户从浏览器地址栏复制回来的整段 URL（含 code），或只给 code 本身。
+  string redirect_url = 1;
+}
+
+message StartMicrosoftLoginRequest {
+  AuthFlow flow = 1;
+  /// true = Core 自己调系统浏览器；false = 回传 URL 由 Rust 打开（推荐，
+  /// 因为 Tauri 侧 opener 插件在三大平台上行为更一致）。
+  bool auto_open_browser = 2;
+  /// 优先复用的账号（用于静默续期）。
+  string preferred_account_id = 3;
+  int64 timeout_seconds = 4;
+}
+
+message AuthEvent {
+  string task_id = 1;
+  int64 sequence = 2;
+
+  oneof payload {
+    BrowserLaunchRequest browser = 10;
+    DeviceCodePrompt device_code = 11;
+    AuthAccount account = 12;
+    ErrorDetail error = 13;
+  }
+}
+
+message BrowserLaunchRequest {
+  string url = 1;
+  string redirect_uri = 2;
+  int32 callback_port = 3;
+  /// 中文提示，例如「已在浏览器中打开微软登录页，完成后将自动返回」。
+  string message = 4;
+  int64 expires_in_seconds = 5;
+}
+
+message DeviceCodePrompt {
+  string user_code = 1;
+  string verification_uri = 2;
+  int64 expires_in_seconds = 3;
+}
+
+/// 对外暴露的账号视图。**不含任何令牌**（见协议头第 6 条）。
+message AuthAccount {
+  string account_id = 1;
+  string username = 2;
+  string uuid = 3;
+  AccountType type = 4;
+  /// "default" / "slim"
+  string skin_model = 5;
+  bool token_valid = 6;
+  /// 0 表示离线账号（无过期概念）。
+  int64 token_expires_at_ms = 7;
+  string avatar_url = 8;
+  bool is_active = 9;
+  /// 外置认证账号所属服务器 ID（离线/微软账号为空）。
+  string server_id = 10;
+  /// 外置认证服务器显示名，便于 UI 直接展示。
+  string server_name = 11;
+}
+
+message ListAccountsResponse {
+  repeated AuthAccount accounts = 1;
+  string active_account_id = 2;
+}
+
+message AddOfflineAccountRequest {
+  string username = 1;
+  /// 留空则按 HMCL 同款规则由用户名推导离线 UUID（保证存档互通）。
+  string uuid_override = 2;
+}
+
+message RemoveAccountRequest {
+  string account_id = 1;
+}
+
+message RefreshAccountRequest {
+  string account_id = 1;
+}
+
+message SetActiveAccountRequest {
+  string account_id = 1;
+}
+
+// =============================================================================
+//  ContentService — Modrinth / CurseForge 模组生态
+// =============================================================================
+
+service ContentService {
+  /// 搜索模组 / 整合包 / 资源包 / 光影。
+  rpc SearchMods(SearchModsRequest) returns (SearchModsResponse);
+
+  /// 列出某项目的可用版本（按 MC 版本 + 加载器过滤）。
+  rpc ListModVersions(ListModVersionsRequest) returns (ListModVersionsResponse);
+
+  /// 安装模组到实例，自动解析依赖。复用 InstallProgress 流信封，保持 UI 逻辑统一。
+  rpc InstallMod(InstallModRequest) returns (stream InstallProgress);
+
+  /// 把实例导出成 Modrinth .mrpack（模组与配置打包进 overrides/，不伪造下载地址）。
+  rpc ExportModpack(ExportModpackRequest) returns (ExportModpackResult);
+
+  /// 检查实例本地 mods 目录：缺前置 / 重复模组 / 跨加载器 / 无法识别的 jar。
+  /// 只读本地文件、不联网，因此可以在 UI 上随手点。
+  rpc ScanMods(ScanModsRequest) returns (ModScanReport);
+}
+
+message ScanModsRequest {
+  string instance_id = 1;
+}
+
+message ExportModpackRequest {
+  string instance_id = 1;
+  /// 导出目标文件（.mrpack）；目录不存在会自动创建。
+  string output_path = 2;
+  /// 整合包名（空 = 用实例名）。
+  string pack_name = 3;
+  /// 整合包版本号（空 = 1.0.0）。
+  string pack_version = 4;
+  /// 是否把存档（saves/）也打进去；默认 false（存档是私人东西）。
+  bool include_saves = 5;
+}
+
+message ExportModpackResult {
+  string path = 1;
+  int32 file_count = 2;
+  int64 bytes = 3;
+  repeated string warnings = 4;
+}
+
+/// 一个 jar 里读出来的模组信息。
+message ScannedMod {
+  string file_name = 1;
+  string mod_id = 2;
+  string name = 3;
+  string version = 4;
+  /// "fabric" / "quilt" / "forge" / "neoforge" / "unknown"
+  string loader_format = 5;
+  int64 size_bytes = 6;
+  bool recognised = 7;
+  /// 缺失的必需前置（已按 modId 去重）。
+  repeated string missing_dependencies = 8;
+}
+
+message ModIssue {
+  /// "FATAL" / "WARNING" / "INFO"
+  string severity = 1;
+  /// MISSING_DEPENDENCY / DUPLICATE_MOD / LOADER_MISMATCH / UNREADABLE_JAR / NO_MODS
+  string kind = 2;
+  string title = 3;
+  string detail = 4;
+  repeated string files = 5;
+}
+
+message ModScanReport {
+  string instance_id = 1;
+  int32 jar_count = 2;
+  int32 recognised_mods = 3;
+  repeated ScannedMod mods = 4;
+  repeated ModIssue issues = 5;
+  int64 elapsed_ms = 6;
+  /// 有 FATAL 级发现：这个实例大概率起不来。
+  bool has_fatal = 7;
+}
+
+enum ContentSource {
+  CONTENT_SOURCE_UNSPECIFIED = 0;
+  CONTENT_SOURCE_MODRINTH = 1;
+  CONTENT_SOURCE_CURSEFORGE = 2;
+}
+
+enum ModSortBy {
+  MOD_SORT_BY_UNSPECIFIED = 0;
+  MOD_SORT_BY_RELEVANCE = 1;
+  MOD_SORT_BY_DOWNLOADS = 2;
+  MOD_SORT_BY_FOLLOWS = 3;
+  MOD_SORT_BY_UPDATED = 4;
+  MOD_SORT_BY_NEWEST = 5;
+}
+
+/// 内容装到实例的哪个位置。
+///
+/// 决定落盘目录与后处理方式：
+///   · MOD          → mods/         （默认，会解析必需依赖）
+///   · RESOURCEPACK → resourcepacks/（资源包没有依赖概念）
+///   · SHADER       → shaderpacks/  （同上）
+enum ContentTarget {
+  CONTENT_TARGET_UNSPECIFIED = 0;
+  CONTENT_TARGET_MOD = 1;
+  CONTENT_TARGET_RESOURCEPACK = 2;
+  CONTENT_TARGET_SHADER = 3;
+}
+
+message SearchModsRequest {
+  string query = 1;
+  ContentSource source = 2;
+  string game_version = 3;
+  LoaderKind loader = 4;
+  repeated string categories = 5;
+  ModSortBy sort = 6;
+  int32 limit = 7;
+  int32 offset = 8;
+  /// "mod" / "modpack" / "resourcepack" / "shader"
+  string project_type = 9;
+}
+
+message ModProject {
+  string project_id = 1;
+  string slug = 2;
+  string title = 3;
+  string description = 4;
+  string icon_url = 5;
+  int64 download_count = 6;
+  int64 follower_count = 7;
+  ContentSource source = 8;
+  string latest_version_id = 9;
+  repeated string categories = 10;
+  string project_url = 11;
+  string license = 12;
+  /// 是否兼容当前筛选的 MC 版本/加载器。
+  bool compatible = 13;
+}
+
+message SearchModsResponse {
+  repeated ModProject projects = 1;
+  int32 total_hits = 2;
+  int32 offset = 3;
+  bool has_more = 4;
+  /// CurseForge 未配置 API Key 等情况下给出中文说明。
+  string notice = 5;
+}
+
+message ListModVersionsRequest {
+  ContentSource source = 1;
+  string project_id = 2;
+  string game_version = 3;
+  LoaderKind loader = 4;
+  int32 limit = 5;
+}
+
+message ModVersion {
+  string version_id = 1;
+  string name = 2;
+  string version_number = 3;
+  repeated string game_versions = 4;
+  repeated string loaders = 5;
+  int64 published_at_ms = 6;
+  int64 download_count = 7;
+  /// 文件列表（含 SHA1），供 Core 直接下载校验。
+  repeated ModFile files = 8;
+  /// 依赖声明。
+  repeated ModDependency dependencies = 9;
+}
+
+message ModFile {
+  string file_name = 1;
+  string url = 2;
+  int64 size_bytes = 3;
+  string sha1 = 4;
+  bool is_primary = 5;
+}
+
+message ModDependency {
+  string project_id = 1;
+  string version_id = 2;
+  /// 是否必需。
+  bool required = 3;
+}
+
+message ListModVersionsResponse {
+  repeated ModVersion versions = 1;
+}
+
+message InstallModRequest {
+  string task_id = 1;
+  string instance_id = 2;
+  ContentSource source = 3;
+  string project_id = 4;
+  /// 空 = 自动选与该实例 MC 版本/加载器兼容的最新版。
+  string version_id = 5;
+  bool resolve_dependencies = 6;
+  DownloadOptions download = 7;
+  /// 只解析并回传将要安装的清单，不实际写盘（预览模式）。
+  bool dry_run = 8;
+  /// 装到哪里。UNSPECIFIED 视为 MOD（保持旧客户端行为不变）。
+  ContentTarget target = 9;
+}

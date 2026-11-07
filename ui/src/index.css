@@ -1,0 +1,257 @@
+@import "tailwindcss";
+
+/* UI 令牌独立于运行时 --md-*；品牌蓝固定，深色中性色沿用现有主题。 */
+:root {
+  --ui-primary: #1A73E8;
+  --ui-primary-hover: #1765CC;
+  --ui-on-primary: #FFFFFF;
+  --ui-accent: var(--ui-primary);
+  --ui-primary-soft: #E8F0FE;
+  --ui-background: #F8F9FA;
+  --ui-card: #FFFFFF;
+  --ui-text: #202124;
+  --ui-text-secondary: #5F6368;
+  --ui-border: #DADCE0;
+  --ui-hover: #F1F3F4;
+  --ui-disabled-background: #F1F3F4;
+  --ui-disabled-text: #80868B;
+  --ui-error: #D93025;
+  --ui-error-soft: #FCE8E6;
+  --ui-warning: #B06000;
+  --ui-warning-soft: #FEF7E0;
+  --ui-success: #1E8E3E;
+  --ui-focus-ring: color-mix(in srgb, var(--ui-accent) 24%, transparent);
+  --ui-shadow-card: 0 1px 3px rgb(60 64 67 / 0.10), 0 1px 2px rgb(60 64 67 / 0.06);
+  --ui-shadow-hover: 0 3px 10px rgb(60 64 67 / 0.12);
+  --ui-radius-card: 16px;
+  --ui-radius-control: 12px;
+  --ui-space-1: 4px;
+  --ui-space-2: 8px;
+  --ui-space-3: 12px;
+  --ui-space-4: 16px;
+  --ui-space-6: 24px;
+  --ui-space-8: 32px;
+}
+
+:root[data-scheme="dark"] {
+  --ui-accent: #8AB4F8;
+  --ui-primary-soft: #1F304B;
+  --ui-background: var(--md-surface, #202124);
+  --ui-card: var(--md-surface-container-low, #292A2D);
+  --ui-text: var(--md-on-surface, #E8EAED);
+  --ui-text-secondary: var(--md-on-surface-variant, #BDC1C6);
+  --ui-border: var(--md-outline-variant, #5F6368);
+  --ui-hover: color-mix(in srgb, var(--ui-text) 8%, var(--ui-card));
+  --ui-disabled-background: color-mix(in srgb, var(--ui-text) 10%, var(--ui-card));
+  --ui-disabled-text: #9AA0A6;
+  --ui-error: #F28B82;
+  --ui-error-soft: #3C2425;
+  --ui-warning: #FDD663;
+  --ui-warning-soft: #3A3020;
+  --ui-success: #81C995;
+  --ui-shadow-card: 0 1px 3px rgb(0 0 0 / 0.24), 0 1px 2px rgb(0 0 0 / 0.16);
+  --ui-shadow-hover: 0 3px 10px rgb(0 0 0 / 0.28);
+}
+
+/* Tailwind 4 CSS-first；保留未迁移的 Material 角色映射。 */
+@theme {
+  --color-primary: var(--ui-primary);
+  --color-on-primary: var(--ui-on-primary);
+  --color-primary-container: var(--ui-primary-soft);
+  --color-on-primary-container: var(--ui-accent);
+  --color-ui-background: var(--ui-background);
+  --color-ui-card: var(--ui-card);
+  --color-ui-text: var(--ui-text);
+  --color-ui-text-secondary: var(--ui-text-secondary);
+  --color-ui-border: var(--ui-border);
+  --color-ui-accent: var(--ui-accent);
+  --color-ui-hover: var(--ui-hover);
+  --color-ui-error: var(--ui-error);
+  --color-ui-warning: var(--ui-warning);
+  --color-ui-success: var(--ui-success);
+
+  --color-secondary: var(--md-secondary);
+  --color-on-secondary: var(--md-on-secondary);
+  --color-secondary-container: var(--md-secondary-container);
+  --color-on-secondary-container: var(--md-on-secondary-container);
+
+  --color-tertiary: var(--md-tertiary);
+  --color-on-tertiary: var(--md-on-tertiary);
+  --color-tertiary-container: var(--md-tertiary-container);
+  --color-on-tertiary-container: var(--md-on-tertiary-container);
+
+  --color-error: var(--md-error);
+  --color-on-error: var(--md-on-error);
+  --color-error-container: var(--md-error-container);
+  --color-on-error-container: var(--md-on-error-container);
+
+  --color-surface: var(--md-surface);
+  --color-on-surface: var(--md-on-surface);
+  --color-on-surface-variant: var(--md-on-surface-variant);
+  --color-surface-container-lowest: var(--md-surface-container-lowest);
+  --color-surface-container-low: var(--md-surface-container-low);
+  --color-surface-container: var(--md-surface-container);
+  --color-surface-container-high: var(--md-surface-container-high);
+  --color-surface-container-highest: var(--md-surface-container-highest);
+
+  --color-outline: var(--md-outline);
+  --color-outline-variant: var(--md-outline-variant);
+
+  --color-inverse-surface: var(--md-inverse-surface);
+  --color-inverse-on-surface: var(--md-inverse-on-surface);
+
+  /* Google Material 品牌点缀色（固定值，不随主题种子变化）。
+     主页与外壳用它们表达状态与活泼感；语义：蓝=主操作，绿=就绪，
+     红=错误，黄/橘=极小面积的活力点缀。 */
+  --color-gblue: #1a73e8;
+  --color-gblue-hover: #1765cc;
+  --color-gblue-soft: #e8f0fe;
+  --color-gcyan: #00bcd4;
+  --color-gcyan-soft: #e0f7fa;
+  --color-ggreen: #1e8e3e;
+  --color-ggreen-soft: #e6f4ea;
+  --color-gred: #d93025;
+  --color-gred-soft: #fce8e6;
+  --color-gyellow: #f9ab00;
+  --color-gyellow-soft: #fef7e0;
+  --color-gorange: #e8710a;
+
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont,
+    "PingFang SC", "Microsoft YaHei UI", "Noto Sans SC", sans-serif;
+  --font-mono: "Cascadia Mono", "SF Mono", Consolas, "JetBrains Mono", monospace;
+
+  --radius-pill: 9999px;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    background-color: var(--ui-background);
+    color: var(--ui-text);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+
+  /* 允许选择文本的区域（日志、路径等）显式开启 */
+  .selectable {
+    user-select: text;
+  }
+}
+
+@layer utilities {
+  /* ==========================================================================
+     入场动画（全部收敛在 prefers-reduced-motion: no-preference 内）：
+     - 尊重系统"减少动态效果"设置；
+     - headless 截图可用 --force-prefers-reduced-motion 得到稳定画面。
+     动画一律只做"强调"，不做"可见性门卫"：元素的基础状态永远可见。
+     ========================================================================== */
+  @media (prefers-reduced-motion: no-preference) {
+    /* 页面进入：淡入 + 轻微上移。纯 CSS，避免动画库在 StrictMode 下把子树留在 opacity:0 */
+    .page-enter {
+      animation: page-enter 220ms cubic-bezier(0.2, 0, 0, 1) both;
+    }
+
+    @keyframes page-enter {
+      from {
+        opacity: 0;
+        transform: translateY(8px);
+      }
+      to {
+        opacity: 1;
+        transform: none;
+      }
+    }
+
+    /* 元素入场（淡入上移），带延迟变体 */
+    .anim-rise {
+      animation: rise-in 340ms cubic-bezier(0.2, 0, 0, 1) both;
+    }
+    .anim-rise-d1 {
+      animation: rise-in 340ms cubic-bezier(0.2, 0, 0, 1) 70ms both;
+    }
+    .anim-rise-d2 {
+      animation: rise-in 380ms cubic-bezier(0.2, 0, 0, 1) 140ms both;
+    }
+
+    @keyframes rise-in {
+      from {
+        opacity: 0;
+        transform: translateY(10px);
+      }
+      to {
+        opacity: 1;
+        transform: none;
+      }
+    }
+
+    /* 更新气泡：从右上角弹入，cubic-bezier(0.34,1.56,0.64,1) 即弹簧式回弹 */
+    .anim-bubble {
+      animation: bubble-in 460ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+    }
+
+    @keyframes bubble-in {
+      0% {
+        opacity: 0;
+        transform: translate(26px, -12px) scale(0.9);
+      }
+      60% {
+        opacity: 1;
+        transform: translate(-3px, 2px) scale(1.015);
+      }
+      100% {
+        opacity: 1;
+        transform: none;
+      }
+    }
+
+    /* 启动图标：父级 hover 时轻微摆动，暗示"准备起飞" */
+    .launch-icon {
+      display: inline-flex;
+    }
+    .group\/launch:hover .launch-icon {
+      animation: launch-wiggle 1.6s ease-in-out infinite;
+    }
+
+    @keyframes launch-wiggle {
+      0%,
+      100% {
+        transform: rotate(0deg);
+      }
+      30% {
+        transform: rotate(-14deg);
+      }
+      70% {
+        transform: rotate(14deg);
+      }
+    }
+  }
+
+  /* 让滚动条融入深色界面 */
+  .scrollbar-slim {
+    scrollbar-width: thin;
+  }
+  .scrollbar-slim::-webkit-scrollbar {
+    width: 10px;
+  }
+  .scrollbar-slim::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--md-on-surface) 18%, transparent);
+    border: 3px solid transparent;
+    background-clip: padding-box;
+    border-radius: 8px;
+  }
+  .scrollbar-slim::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in srgb, var(--md-on-surface) 30%, transparent);
+    background-clip: padding-box;
+  }
+
+  /* 数字等宽，避免滚动/动画时抖动 */
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}

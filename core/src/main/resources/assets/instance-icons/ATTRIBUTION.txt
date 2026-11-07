@@ -1,0 +1,9 @@
+Bundled image assets: grass.png, forge.png, fabric.png, neoforge.png, quilt.png, optifine.png, legacyfabric.png, cleanroom.png, command.png, craft_table.png, chicken.png.
+Source: local hmcl_reference/HMCL/src/main/resources/assets/img/ (HMCL project).
+Steve skin: local hmcl_reference/HMCLCore/src/main/resources/assets/img/skin/wide/steve.png, bundled under ../skins/steve.png.
+Files are copied without image modifications. No HMCL Java or JavaFX business source is copied.
+HMCL copyright declaration: Copyright (C) huangyuhui and contributors.
+Upstream license: GNU GPL version 3, with additional terms in upstream docs/README.md requiring reasonable identification of modified versions and preservation of displayed copyright declarations.
+The full unmodified GPLv3 text is provided in LICENSE.txt. Application code here independently implements projection and icon IO, under this project's own license.
+Minecraft and loader names and logos remain the property of their respective owners; use denotes compatibility, not endorsement or affiliation.
+Before redistributing this application, preserve these notices and verify the applicable rights for bundled third-party artwork.

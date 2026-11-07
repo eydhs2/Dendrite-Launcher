@@ -1,0 +1,743 @@
+{
+  "engineVersion": "1.0.0",
+  "notes": [
+    "决策树规则。修改本文件无需改代码，重启后生效。",
+    "每个 root 是一个独立的『问题族』：族之间互不剪枝，族内命中即剪枝。",
+    "advice 中可用 {g1} {g2} 或 {name} 引用正则的编号/命名捕获组。",
+    "规则来源于 Minecraft 生态中公开可见的崩溃日志特征（Mojang 运行时日志、Forge/Fabric/NeoForge 的加载器输出、Mixin 注入错误等）。",
+  ],
+  "roots": [
+
+    {
+      "id": "forge-primary-jar-module-conflict",
+      "when": { "allOf": [
+        { "contains": "java.lang.module.ResolutionException" },
+        { "regex": "Modules (?:minecraft and [^\\r\\n]+|[^\\r\\n]+ and minecraft) export package net\\.minecraft\\.[^\\r\\n]+ to module (?:forge|neoforge)" }
+      ] },
+      "finding": {
+        "category": "INSTALL_CORRUPT",
+        "severity": "FATAL",
+        "title": "原版与加载器补丁模块重复导出游戏包",
+        "advice": "请检查启动参数 ignoreList 是否排除了实际继承的原版游戏 jar，而不是仅排除加载器版本名；同时保留加载器要求的 client-extra 和模块路径。可更新启动器后重试。此异常不能仅凭 Java 版本偏新就归因于 Java 不兼容。",
+        "confidence": 0.98,
+        "actions": ["VIEW_GUIDE"]
+      }
+    },
+
+    {
+      "id": "java-class-version-mismatch",
+      "when": { "anyOf": [
+        { "contains": "UnsupportedClassVersionError" },
+        { "contains": "Unsupported class file major version" },
+        { "contains": "because module java.base does not export" },
+        { "contains": "NoSuchFieldException: ucp" },
+        { "contains": "ClassNotFoundException: jdk.nashorn" },
+        { "contains": "Unable to make protected final java.lang.Class java.lang.ClassLoader.defineClass" }
+      ] },
+      "children": [
+        {
+          "id": "java-too-old",
+          "when": { "regex": "compiled by a more recent version of the Java Runtime \\(class file version (\\d+)\\.0\\)[\\s\\S]{0,300}?(?:up to|recognizes class file versions up to) (\\d+)\\.0" },
+          "finding": {
+            "category": "JAVA_VERSION",
+            "severity": "FATAL",
+            "title": "Java 版本过低",
+            "advice": "日志里的 class 版本 {g1} 高于当前运行时的上限 {g2}：这个是「Java 太旧」，不是游戏崩溃。对照表：class 52=Java 8、55=Java 11、61=Java 17、65=Java 21。解决办法（任选其一）：① 到「启动器设置 → Java」或实例详情里，把该实例的 Java 改成 class {g1} 对应的版本；② 让启动器自动挑选（清空实例的 Java 路径即可）；③ 注意 Fabric/Quilt 在 1.18+ 需要 Java 17、NeoForge 21.x 需要 Java 21——如果版本 JSON 由别的启动器生成、把 javaVersion 写成 8，本启动器会自动抬到加载器要求的下限并在控制台打印原因。改完直接重试启动，不用重装游戏。",
+            "confidence": 0.98,
+            "actions": ["INSTALL_JAVA", "CHANGE_JAVA"]
+          }
+        },
+        {
+          "id": "java-too-new",
+          "when": { "anyOf": [
+            { "contains": "Unsupported class file major version" },
+            { "contains": "Unable to make protected final java.lang.Class java.lang.ClassLoader.defineClass" },
+            { "contains": "NoSuchFieldException: ucp" },
+            { "contains": "because module java.base does not export" },
+            { "contains": "ClassNotFoundException: jdk.nashorn" }
+          ] },
+          "finding": {
+            "category": "JAVA_VERSION",
+            "severity": "FATAL",
+            "title": "Java 版本过高",
+            "advice": "当前 Java 版本对这个游戏版本来说太新了，旧版 Forge / OptiFine / 老模组在 Java 17/21 上无法运行。请改用与游戏版本匹配的 Java（通常 1.16 及更早需要 Java 8，1.18~1.20.4 需要 Java 17）。",
+            "confidence": 0.9,
+            "actions": ["CHANGE_JAVA", "INSTALL_JAVA"]
+          }
+        },
+        {
+          "id": "java-class-version-generic",
+          "when": { "always": true },
+          "finding": {
+            "category": "JAVA_VERSION",
+            "severity": "FATAL",
+            "title": "Java 版本与游戏不匹配",
+            "advice": "游戏要求的 Java 版本与当前启动使用的 Java 不一致。请检查「设置 → Java 环境」中为该实例选择的 Java。",
+            "confidence": 0.75,
+            "actions": ["CHANGE_JAVA"]
+          }
+        }
+      ]
+    },
+
+    {
+      "id": "openj9-incompatible",
+      "when": { "anyOf": [
+        { "contains": "OpenJ9 is not supported" },
+        { "contains": "OpenJ9 is incompatible" },
+        { "contains": ".J9VMInternals." }
+      ] },
+      "finding": {
+        "category": "JAVA_VERSION",
+        "severity": "FATAL",
+        "title": "使用了不兼容的 OpenJ9 / IBM JVM",
+        "advice": "Minecraft 与 OpenJ9、IBM J9 虚拟机不兼容。请换成 HotSpot 系（Oracle / Temurin / Microsoft / Zulu 等）的 Java。",
+        "confidence": 0.95,
+        "actions": ["CHANGE_JAVA", "INSTALL_JAVA"]
+      }
+    },
+
+    {
+      "id": "jvm-32bit-heap",
+      "when": { "anyOf": [
+        { "regex": "Could not reserve enough space for (?:\\d+)KB object heap" },
+        { "contains": "The specified size exceeds the maximum representable size" },
+        { "contains": "Invalid maximum heap size" }
+      ] },
+      "finding": {
+        "category": "JAVA_ARCH",
+        "severity": "FATAL",
+        "title": "内存设置超出 32 位 Java 上限",
+        "advice": "当前用的是 32 位 Java，最大只能分配约 1.5GB 内存，无法满足该整合包。请安装 64 位 Java 并把内存调到 2048MB 以上。",
+        "confidence": 0.93,
+        "actions": ["INSTALL_JAVA", "CHANGE_JAVA", "INCREASE_MEMORY"]
+      }
+    },
+
+    {
+      "id": "out-of-memory",
+      "when": { "anyOf": [
+        { "contains": "java.lang.OutOfMemoryError" },
+        { "contains": "There is insufficient memory for the Java Runtime Environment to continue" },
+        { "contains": "The system is out of physical RAM or swap space" },
+        { "contains": "Out of Memory Error" }
+      ] },
+      "finding": {
+        "category": "MEMORY",
+        "severity": "FATAL",
+        "title": "内存不足",
+        "advice": "游戏运行中内存耗尽。请到实例设置里把「最大内存」调大（大型整合包建议 4096~6144MB），并关闭其它占用内存的程序。注意最大内存不要超过物理内存的 70%。",
+        "confidence": 0.96,
+        "actions": ["INCREASE_MEMORY", "VIEW_GUIDE"]
+      }
+    },
+
+    {
+      "id": "vm-too-small-heap",
+      "when": { "regex": "Error occurred during initialization of VM\\s+Too small (?:maximum|initial) heap" },
+      "finding": {
+        "category": "MEMORY",
+        "severity": "FATAL",
+        "title": "初始内存设置过小",
+        "advice": "启动参数里的最小内存太小，JVM 直接拒绝启动。请把最小内存调到 512MB 以上。",
+        "confidence": 0.95,
+        "actions": ["INCREASE_MEMORY"]
+      }
+    },
+
+    {
+      "id": "graphics-driver",
+      "when": { "anyOf": [
+        { "contains": "Pixel format not accelerated" },
+        { "contains": "Couldn't set pixel format" },
+        { "contains": "GLX: Failed to create context" },
+        { "contains": "The driver does not appear to support OpenGL" },
+        { "regex": "EXCEPTION_ACCESS_VIOLATION[\\s\\S]{0,400}# C {2}\\[(?:ig|atio|nvoglv)" }
+      ] },
+      "finding": {
+        "category": "GRAPHICS",
+        "severity": "FATAL",
+        "title": "显卡驱动不支持或已损坏",
+        "advice": "显卡驱动无法提供 Minecraft 需要的 OpenGL 上下文。请更新显卡驱动（NVIDIA / AMD / Intel 官网驱动，不要用系统自带通用驱动）；若是双显卡笔记本，请把 java 设置为使用独立显卡运行。",
+        "confidence": 0.85,
+        "actions": ["UPDATE_DRIVER", "SWITCH_GPU"]
+      }
+    },
+
+    {
+      "id": "gl-invalid-operation",
+      "when": { "regex": "1282: Invalid operation" },
+      "finding": {
+        "category": "GRAPHICS",
+        "severity": "WARNING",
+        "title": "渲染调用异常（GL_INVALID_OPERATION）",
+        "advice": "某个模组或光影进行了非法的 OpenGL 调用。建议先移除光影包，再逐个排查最近安装的渲染类模组（OptiFine / Sodium / Iris 等）。",
+        "confidence": 0.7,
+        "actions": ["REMOVE_MOD", "VIEW_GUIDE"]
+      }
+    },
+
+    {
+      "id": "macos-cocoa-port",
+      "when": { "contains": "Cocoa: Failed to find service port for display" },
+      "finding": {
+        "category": "GRAPHICS",
+        "severity": "FATAL",
+        "title": "macOS 图形服务异常",
+        "advice": "macOS 无法为游戏创建图形窗口。请重启系统后重试；若仍失败，请检查是否在远程桌面/无显示器环境下运行。",
+        "confidence": 0.85,
+        "actions": ["VIEW_GUIDE"]
+      }
+    },
+
+    {
+      "id": "mod-file-extracted",
+      "when": { "anyOf": [
+        { "contains": "The directories below appear to be extracted jar files" },
+        { "contains": "Extracted mod jars found" }
+      ] },
+      "finding": {
+        "category": "MOD_CONFLICT",
+        "severity": "FATAL",
+        "title": "模组被解压成了文件夹",
+        "advice": "mods 目录里存在被解压的模组文件夹。请把它们删除，只保留 .jar 文件——Forge/Fabric 不会加载解压后的文件夹。",
+        "confidence": 0.97,
+        "actions": ["OPEN_FOLDER", "DELETE_FILE"]
+      }
+    },
+
+    {
+      "id": "mod-duplicate",
+      "when": { "regex": "Found a duplicate mod (?<name>.*?) at " },
+      "finding": {
+        "category": "MOD_DUPLICATE",
+        "severity": "FATAL",
+        "title": "模组重复安装：{name}",
+        "advice": "模组「{name}」在 mods 目录里存在多个副本（常见于同时放了两个版本）。请只保留一个。",
+        "confidence": 0.96,
+        "actions": ["REMOVE_MOD", "OPEN_FOLDER"]
+      }
+    },
+
+    {
+      "id": "mod-duplicate-forge",
+      "when": { "contains": "Found duplicate mods:" },
+      "finding": {
+        "category": "MOD_DUPLICATE",
+        "severity": "FATAL",
+        "title": "存在重复的模组",
+        "advice": "mods 目录中有重复安装的模组（同一个模组的多个版本）。请打开 mods 文件夹，删除旧版本。",
+        "confidence": 0.9,
+        "actions": ["OPEN_FOLDER", "REMOVE_MOD"]
+      }
+    },
+
+    {
+      "id": "mod-missing-dependency",
+      "when": { "regex": "Could not find required mod: (?<source>.*?) requires (?<dest>.*)" },
+      "finding": {
+        "category": "MOD_MISSING_DEPENDENCY",
+        "severity": "FATAL",
+        "title": "缺少前置模组：{dest}",
+        "advice": "模组「{source}」需要前置「{dest}」，但 mods 目录里没有。请安装「{dest}」后重试。",
+        "confidence": 0.97,
+        "actions": ["INSTALL_MOD", "VIEW_GUIDE"],
+        "relatedModCapture": "source"
+      }
+    },
+
+    {
+      "id": "mod-missing-dependency-vanilla",
+      "when": { "regex": "Could not find required mod: (?<mod>.*?) requires \\{minecraft @ (?<version>.*?)\\}" },
+      "finding": {
+        "category": "MOD_MISSING_DEPENDENCY",
+        "severity": "FATAL",
+        "title": "模组版本与游戏版本不匹配",
+        "advice": "模组「{mod}」要求 Minecraft 版本 {version}，与当前实例的版本不一致。请下载适配当前版本的模组。",
+        "confidence": 0.95,
+        "actions": ["UPDATE_MOD", "VIEW_GUIDE"]
+      }
+    },
+
+    {
+      "id": "mod-missing-dependency-forge",
+      "when": { "contains": "Missing or unsupported mandatory dependencies:" },
+      "finding": {
+        "category": "MOD_MISSING_DEPENDENCY",
+        "severity": "FATAL",
+        "title": "Forge 模组缺少强制依赖",
+        "advice": "有 Forge 模组缺少它必需的前置模组。请查看下方日志中列出的依赖项并逐一安装。",
+        "confidence": 0.92,
+        "actions": ["INSTALL_MOD", "VIEW_GUIDE"]
+      }
+    },
+
+    {
+      "id": "mod-conflict",
+      "when": { "regex": "Found conflicting mods: (?<sourcemod>.*?) conflicts with (?<destmod>.*)" },
+      "finding": {
+        "category": "MOD_CONFLICT",
+        "severity": "FATAL",
+        "title": "模组冲突：{sourcemod} 与 {destmod}",
+        "advice": "这两个模组互相冲突，不能同时安装：「{sourcemod}」与「{destmod}」。请二选一，或寻找替代方案。",
+        "confidence": 0.96,
+        "actions": ["REMOVE_MOD", "VIEW_GUIDE"],
+        "relatedModCapture": "sourcemod"
+      }
+    },
+
+    {
+      "id": "mixin-failure",
+      "when": { "allOf": [
+        { "loaderNotIn": ["forbric"] },
+        { "anyOf": [
+          { "contains": "MixinApplyError" },
+          { "contains": "Mixin apply failed" },
+          { "contains": "Mixin prepare failed" },
+          { "contains": "mixin.injection.throwables." }
+        ] }
+      ] },
+      "children": [
+        {
+          "id": "mixin-apply-mod-failed",
+          "when": { "regex": "Mixin apply for mod (?<id>.*?) failed" },
+          "finding": {
+            "category": "MIXIN",
+            "severity": "FATAL",
+            "title": "模组 {id} 的 Mixin 注入失败",
+            "advice": "模组「{id}」试图修改游戏代码但失败了。通常是因为它与当前游戏版本或其它模组不兼容。请更新该模组，或移除它。",
+            "confidence": 0.9,
+            "actions": ["UPDATE_MOD", "REMOVE_MOD"],
+            "relatedModCapture": "id"
+          }
+        },
+        {
+          "id": "mixin-generic",
+          "when": { "always": true },
+          "finding": {
+            "category": "MIXIN",
+            "severity": "FATAL",
+            "title": "Mixin 注入失败",
+            "advice": "有模组通过 Mixin 修改游戏代码时失败。请检查日志中的「Mixin apply failed」条目定位具体模组，优先更新渲染/优化类模组。",
+            "confidence": 0.75,
+            "actions": ["REMOVE_MOD", "VIEW_GUIDE"]
+          }
+        }
+      ]
+    },
+
+    {
+      "id": "optifine-incompatible",
+      "when": { "anyOf": [
+        { "contains": "Invalid Services found OptiFine" },
+        { "contains": "ResolutionException: Module optifine reads another module named optifine" },
+        { "contains": "OptiFine is not compatible" }
+      ] },
+      "finding": {
+        "category": "MOD_CONFLICT",
+        "severity": "FATAL",
+        "title": "OptiFine 与当前加载器不兼容",
+        "advice": "OptiFine 与 NeoForge / 新版 Forge 不兼容，或同时安装了两次。请移除 OptiFine（改用 Sodium + Iris），或删除 mods 目录里重复的 OptiFine。",
+        "confidence": 0.93,
+        "actions": ["DISABLE_OPTIFINE", "REMOVE_MOD"]
+      }
+    },
+
+    {
+      "id": "mod-crash-loading",
+      "when": { "anyOf": [
+        { "contains": "LoaderExceptionModCrash" },
+        { "contains": "Could not execute entrypoint stage" }
+      ] },
+      "children": [
+        {
+          "id": "mod-crash-loading-forge",
+          "when": { "regex": "LoaderExceptionModCrash: Caught exception from (?<name>.*?) \\((?<id>.*?)\\)" },
+          "finding": {
+            "category": "MOD_CONFLICT",
+            "severity": "FATAL",
+            "title": "模组 {name} 加载时崩溃",
+            "advice": "模组「{name}」({id}) 在加载阶段抛出异常，游戏因此中止。请移除或更新该模组。",
+            "confidence": 0.95,
+            "actions": ["REMOVE_MOD", "UPDATE_MOD"],
+            "relatedModCapture": "name"
+          }
+        },
+        {
+          "id": "mod-crash-loading-fabric",
+          "when": { "regex": "provided by (?<id>[\\w\\-]+)(?:'|\")?!" },
+          "finding": {
+            "category": "MOD_CONFLICT",
+            "severity": "FATAL",
+            "title": "模组 {id} 初始化失败",
+            "advice": "模组「{id}」在入口点初始化时出错，游戏中止。请移除或更新该模组。",
+            "confidence": 0.93,
+            "actions": ["REMOVE_MOD", "UPDATE_MOD"],
+            "relatedModCapture": "id"
+          }
+        },
+        {
+          "id": "mod-crash-loading-generic",
+          "when": { "always": true },
+          "finding": {
+            "category": "MOD_CONFLICT",
+            "severity": "FATAL",
+            "title": "模组加载阶段崩溃",
+            "advice": "有模组在加载阶段崩溃。请查看日志中紧随其后的堆栈，定位具体模组并移除/更新它。",
+            "confidence": 0.75,
+            "actions": ["REMOVE_MOD", "OPEN_FOLDER"]
+          }
+        }
+      ]
+    },
+
+    {
+      "id": "forge-incomplete-install",
+      "when": { "anyOf": [
+        { "contains": "Cannot find launch target fmlclient" },
+        { "contains": "Could not find net/minecraft/client/Minecraft.class" },
+        { "regex": "java\\.io\\.UncheckedIOException[\\s\\S]{0,200}(?:fmlcore|forge)-[\\d.]+" }
+      ] },
+      "finding": {
+        "category": "INSTALL_CORRUPT",
+        "severity": "FATAL",
+        "title": "Forge 安装不完整",
+        "advice": "Forge 的库文件缺失或不完整，通常是安装过程中断网导致的。请在版本设置里重新安装 Forge（启动器会补齐缺失的库文件）。",
+        "confidence": 0.92,
+        "actions": ["REINSTALL_GAME", "UPDATE_LOADER"]
+      }
+    },
+
+    {
+      "id": "forge-duplicate-arg",
+      "when": { "contains": "MultipleArgumentsForOptionException" },
+      "finding": {
+        "category": "INSTALL_CORRUPT",
+        "severity": "FATAL",
+        "title": "Forge 被重复安装",
+        "advice": "启动参数里出现了重复的加载器参数，说明同一个实例装了两次 Forge。请删除该实例的版本配置并重新安装一次加载器。",
+        "confidence": 0.9,
+        "actions": ["REINSTALL_GAME"]
+      }
+    },
+
+    {
+      "id": "file-integrity",
+      "when": { "anyOf": [
+        { "regex": "SecurityException: SHA1 digest error for (?<file>.*)" },
+        { "contains": "signer information does not match signer information of other classes" }
+      ] },
+      "finding": {
+        "category": "FILE_CORRUPT",
+        "severity": "FATAL",
+        "title": "游戏核心文件被改动",
+        "advice": "游戏文件校验失败，可能是手动替换过 jar 或下载损坏。请使用「检查游戏完整性」功能修复。",
+        "confidence": 0.92,
+        "actions": ["REINSTALL_GAME"]
+      }
+    },
+
+    {
+      "id": "file-already-exists",
+      "when": { "regex": "FileAlreadyExistsException: (?<file>.*)" },
+      "finding": {
+        "category": "FILE_CORRUPT",
+        "severity": "WARNING",
+        "title": "文件已存在导致写入失败",
+        "advice": "启动器尝试写入文件时发现同名文件已存在。请尝试删除该文件后重试：{file}",
+        "confidence": 0.8,
+        "actions": ["DELETE_FILE", "OPEN_FOLDER"]
+      }
+    },
+
+    {
+      "id": "resourcepack-too-large",
+      "when": { "regex": "Maybe try a (?:lower resolution|lowerresolution) (?:resourcepack|texturepack)" },
+      "finding": {
+        "category": "RESOURCE_PACK",
+        "severity": "WARNING",
+        "title": "资源包分辨率过高",
+        "advice": "当前资源包分辨率超出显卡或内存承受能力。请换成较低分辨率的版本（如从 128x 换到 64x）。",
+        "confidence": 0.88,
+        "actions": ["OPEN_FOLDER", "VIEW_GUIDE"]
+      }
+    },
+
+    {
+      "id": "shaders-mod-conflict",
+      "when": { "contains": "Shaders Mod detected. Please remove it, OptiFine has built-in support for shaders" },
+      "finding": {
+        "category": "MOD_CONFLICT",
+        "severity": "FATAL",
+        "title": "光影模组与 OptiFine 冲突",
+        "advice": "同时安装了 Shaders Mod 和 OptiFine。OptiFine 自带光影支持，请删除 Shaders Mod。",
+        "confidence": 0.95,
+        "actions": ["REMOVE_MOD"]
+      }
+    },
+
+    {
+      "id": "native-library-missing",
+      "when": { "regex": "UnsatisfiedLinkError: Failed to locate library: (?<name>.*)" },
+      "finding": {
+        "category": "NATIVE_LIB",
+        "severity": "FATAL",
+        "title": "本地库缺失：{name}",
+        "advice": "游戏需要的本地库文件（{name}）没有找到，通常是版本安装不完整。请重新安装该版本以补齐 natives。",
+        "confidence": 0.9,
+        "actions": ["REINSTALL_GAME"]
+      }
+    },
+
+    {
+      "id": "too-many-mods",
+      "when": { "contains": "maximum id range exceeded" },
+      "finding": {
+        "category": "MOD_CONFLICT",
+        "severity": "FATAL",
+        "title": "模组数量超出方块/物品 ID 上限",
+        "advice": "安装的模组太多，超出了该游戏版本的 ID 上限。请减少模组数量，或使用 JEID 之类的扩展模组。",
+        "confidence": 0.9,
+        "actions": ["REMOVE_MOD"]
+      }
+    },
+
+    {
+      "id": "mod-invalid-name",
+      "when": { "contains": "Invalid module name: '' is not a Java identifier" },
+      "finding": {
+        "category": "MOD_CONFLICT",
+        "severity": "FATAL",
+        "title": "模组文件名不合法",
+        "advice": "mods 目录里有中文或特殊字符命名的 jar，Forge 无法为其生成模块名。请把该 jar 重命名为纯英文+数字的文件名。",
+        "confidence": 0.93,
+        "actions": ["OPEN_FOLDER", "DELETE_FILE"]
+      }
+    },
+
+    {
+      "id": "entrypoint-exception",
+      "when": { "regex": "java\\.lang\\.NoSuchMethodError: (?<member>.*)" },
+      "finding": {
+        "category": "INSTALL_CORRUPT",
+        "severity": "FATAL",
+        "title": "方法不存在：{member}",
+        "advice": "有代码调用了不存在的方法，几乎总是「模组与游戏版本不匹配」或「加载器版本过旧」。请更新加载器与相关模组到匹配当前游戏版本的版本。",
+        "confidence": 0.85,
+        "actions": ["UPDATE_LOADER", "UPDATE_MOD"]
+      }
+    },
+
+    {
+      "id": "class-not-found",
+      "when": { "regex": "java\\.lang\\.NoClassDefFoundError: (?<class>[\\w/$]+)" },
+      "finding": {
+        "category": "MOD_MISSING_DEPENDENCY",
+        "severity": "FATAL",
+        "title": "找不到类：{class}",
+        "advice": "缺少一个必需的类，通常是前置模组没装或加载器版本不匹配。请先确认所有前置模组齐全，再检查加载器版本。",
+        "confidence": 0.8,
+        "actions": ["INSTALL_MOD", "UPDATE_LOADER"]
+      }
+    },
+
+    {
+      "id": "entity-tick-crash",
+      "when": { "regex": "Entity Type: (?<type>.*?)[\\s\\S]{0,200}?Entity's Exact location: (?<location>.*)" },
+      "finding": {
+        "category": "OTHER",
+        "severity": "WARNING",
+        "title": "实体 {type} 导致崩溃",
+        "advice": "游戏在更新实体「{type}」时崩溃（位置 {location}）。这通常是某个实体相关的模组 bug，也可能是存档损坏。可以尝试用备份存档，或移除与实体相关的模组。",
+        "confidence": 0.8,
+        "actions": ["VIEW_GUIDE", "OPEN_FOLDER"]
+      }
+    },
+
+    {
+      "id": "forge-error-screen",
+      "when": { "contains": "An exception was thrown, the game will display an error screen and halt" },
+      "finding": {
+        "category": "MOD_CONFLICT",
+        "severity": "FATAL",
+        "title": "Forge 加载期抛出异常",
+        "advice": "Forge 在启动阶段抛出异常并中止。日志中紧随其后的堆栈通常指明了具体模组，请据此移除或更新对应模组。",
+        "confidence": 0.82,
+        "actions": ["REMOVE_MOD", "VIEW_GUIDE"]
+      }
+    },
+
+    {
+      "id": "debug-crash",
+      "when": { "contains": "Manually triggered debug crash" },
+      "finding": {
+        "category": "OTHER",
+        "severity": "INFO",
+        "title": "这是手动触发的调试崩溃",
+        "advice": "本次崩溃是通过 F3+C 手动触发的调试崩溃，不是真正的问题，可忽略。",
+        "confidence": 0.99,
+        "actions": ["NONE"]
+      }
+    },
+
+    {
+      "id": "forbric-sodium-without-fabric-api",
+      "when": { "allOf": [
+        { "loaderIn": ["forbric"] },
+        { "contains": "sodium" }
+      ] },
+      "finding": {
+        "category": "MOD_MISSING_DEPENDENCY",
+        "severity": "FATAL",
+        "title": "Forbric：NeoForge 版 Sodium 需要 Fabric API",
+        "advice": "这是 Forbric 的已知 bug，不是你安装的方式有问题：除非同时装了 Fabric API，否则 NeoForge 版的 Sodium 会在启动时崩溃，依赖它的模组（NeoForge 版 Iris、Sodium Extra 等）也一样。解决办法二选一：① 把 Fabric API 也放进 mods 文件夹；② 改用 Fabric 版的 Sodium 以及挂在它上面的模组（两者必须是同一加载器版本）。",
+        "confidence": 0.95,
+        "actions": ["INSTALL_MOD", "REMOVE_MOD", "VIEW_GUIDE"]
+      }
+    },
+
+    {
+      "id": "forbric-crash-analysis-available",
+      "when": { "allOf": [
+        { "loaderIn": ["forbric"] },
+        { "anyOf": [
+          { "contains": "crash-analysis.txt" },
+          { "contains": ".forbric-kernel" }
+        ] }
+      ] },
+      "finding": {
+        "category": "OTHER",
+        "severity": "WARNING",
+        "title": "Forbric 已生成嫌疑模组清单",
+        "advice": "Forbric 会把嫌疑最大的模组写入 mods 文件夹旁的 .forbric-kernel/crash-analysis.txt。请先打开它按清单移除模组再试；完整崩溃报告仍在 crash-reports/ 下。若要临时不加载某些模组，把它们写进 mods 旁的 forbric-disabled.txt（重启后可随时删掉那一行恢复）。",
+        "confidence": 0.9,
+        "actions": ["OPEN_FOLDER", "VIEW_GUIDE"]
+      }
+    },
+
+    {
+      "id": "forbric-mixin-require",
+      "when": { "allOf": [
+        { "loaderIn": ["forbric"] },
+        { "anyOf": [
+          { "contains": "MixinApplyError" },
+          { "contains": "Critical injection failure" },
+          { "contains": "Mixin apply failed" }
+        ] }
+      ] },
+      "finding": {
+        "category": "MIXIN",
+        "severity": "FATAL",
+        "title": "Forbric：某个模组强制要求 Mixin 注入成功",
+        "advice": "Forbric 会把模组的 mixin 配置放宽（required: false、defaultRequire: 0），目标缺失时默认「什么都不做」而不是报错。因此在这里仍看到 mixin 失败，说明该模组自己写了 require 声明。请移除或更新这个模组——它同时要求三种加载器合并后的代码必须与它预期的完全一致。",
+        "confidence": 0.85,
+        "actions": ["REMOVE_MOD", "UPDATE_MOD", "VIEW_GUIDE"]
+      }
+    },
+
+    {
+      "id": "forbric-cross-loader-bridge",
+      "when": { "allOf": [
+        { "loaderIn": ["forbric"] },
+        { "anyOf": [
+          { "contains": "ForbricBridge" },
+          { "contains": "forbric.bridge" },
+          { "contains": "cross-loader" },
+          { "contains": "InteractionError" }
+        ] }
+      ] },
+      "finding": {
+        "category": "MOD_CONFLICT",
+        "severity": "WARNING",
+        "title": "Forbric 的跨加载器衔接未完成的部分",
+        "advice": "Forbric 靠自己的衔接代码让不同加载器的模组互相传递物品、流体与能量，这部分尚未实现完整，因此某些跨加载器交互（例如用 Fabric 模组的方块参与 Forge 模组的合成）会失败。这不是配置错误。建议把相关模组换成同一加载器的版本，或暂时回避该交互。",
+        "confidence": 0.7,
+        "actions": ["VIEW_GUIDE", "REMOVE_MOD"]
+      }
+    },
+
+    {
+      "id": "morrow-java-too-old",
+      "when": { "allOf": [
+        { "loaderIn": ["morrow"] },
+        { "anyOf": [
+          { "contains": "UnsupportedClassVersionError" },
+          { "contains": "NoClassDefFoundError: java/lang/foreign" },
+          { "contains": "NoSuchMethodError: java.lang.foreign" },
+          { "contains": "java.lang.foreign is not available" }
+        ] }
+      ] },
+      "finding": {
+        "category": "JAVA_VERSION",
+        "severity": "FATAL",
+        "title": "Morrow 需要 Java 21 或更高版本",
+        "advice": "Morrow 通过 Panama FFM（java.lang.foreign）调用 Rust 原生代码，这是 Java 21 才正式提供的 API。当前 Java 版本过低，加载器无法启动。请在「Java 管理」里切换到 Java 21+ 的运行时。",
+        "confidence": 0.93,
+        "actions": ["CHANGE_JAVA", "INSTALL_JAVA"]
+      }
+    },
+
+    {
+      "id": "morrow-native-access",
+      "when": { "allOf": [
+        { "loaderIn": ["morrow"] },
+        { "anyOf": [
+          { "contains": "restricted method" },
+          { "contains": "enable-native-access" },
+          { "contains": "IllegalCallerException" },
+          { "contains": "WARNING: A restricted method in java.lang.foreign" }
+        ] }
+      ] },
+      "finding": {
+        "category": "JAVA_VERSION",
+        "severity": "WARNING",
+        "title": "需要允许原生访问（--enable-native-access）",
+        "advice": "Morrow 使用 java.lang.foreign 访问原生代码，Java 21 起该能力要求显式授权。请在实例的 JVM 参数里追加 -Djava.library.path 之外再加 --enable-native-access=ALL-UNNAMED；若仍失败，可临时加 --enable-preview。",
+        "confidence": 0.88,
+        "actions": ["VIEW_GUIDE"]
+      }
+    },
+
+    {
+      "id": "morrow-mod-panic",
+      "when": { "allOf": [
+        { "loaderIn": ["morrow"] },
+        { "anyOf": [
+          { "contains": "panicked at" },
+          { "contains": "MorrowError" },
+          { "contains": "mod_main" }
+        ] }
+      ] },
+      "finding": {
+        "category": "MOD_CONFLICT",
+        "severity": "WARNING",
+        "title": "Morrow 原生模组发生 panic",
+        "advice": "Morrow 会隔离单个模组的 Rust panic，游戏本身通常还能继续运行，但该模组的功能会失效。请到 .mor 模组的来源处更新它；若崩溃发生在启动阶段，可以先把它移出 mods 文件夹再试一次。",
+        "confidence": 0.8,
+        "actions": ["REMOVE_MOD", "UPDATE_MOD", "OPEN_FOLDER"]
+      }
+    },
+
+    {
+      "id": "morrow-wrong-platform-package",
+      "when": { "allOf": [
+        { "loaderIn": ["morrow"] },
+        { "anyOf": [
+          { "contains": "the system cannot load the specified module" },
+          { "regex": "\\.mor[\\s\\S]{0,160}?(?:platform|architecture|arch)" },
+          { "contains": "no suitable native library" }
+        ] }
+      ] },
+      "finding": {
+        "category": "NATIVE_LIB",
+        "severity": "FATAL",
+        "title": "Morrow 的 .mor 包与本机平台不匹配",
+        "advice": "Morrow 的模组包按操作系统与 CPU 架构分发。当前这份 .mor 不是为你的平台编译的，因此无法加载。请下载对应 Windows / macOS / Linux 与 x86_64 / aarch64 的版本。",
+        "confidence": 0.85,
+        "actions": ["REMOVE_MOD", "VIEW_GUIDE"]
+      }
+    }
+  ]
+}
+
+

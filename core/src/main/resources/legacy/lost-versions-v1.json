@@ -1,0 +1,42 @@
+{
+  "engineVersion": "legacy-v1",
+  "note": "失传条目：官方版本清单从未提供这些构建的版本 JSON 与客户端文件，因此启动器只能展示介绍，不能安装。notes 里的 {published} / {earliest} / {latest} 会在运行时用当前官方清单的真实统计替换，不写死数字。",
+  "entries": [
+    {
+      "id": "pre-classic-unpublished",
+      "era": "pre_classic",
+      "name": "Pre-Classic 未公开构建",
+      "notes": "官方清单只从 {earliest} 开始收录 Pre-Classic 构建（共 {published} 个）；更早的 RubyDung 构建没有任何公开的版本 JSON 或客户端文件，已失传。"
+    },
+    {
+      "id": "classic-missing",
+      "era": "classic",
+      "name": "Classic 其余构建",
+      "notes": "官方清单只收录了 {published} 个 Classic 构建（{earliest} ～ {latest}），0.0.2a 一类早期构建与其余补丁都没有官方元数据，已失传。"
+    },
+    {
+      "id": "indev-era",
+      "era": "indev",
+      "name": "Indev 全部构建（0.31 系列）",
+      "notes": "官方版本清单里连一个 in-* 条目都没有（{published} 个已收录构建）。官方 launchwrapper 1.6 里仍留有 IndevVanillaTweaker，说明当年做过兼容准备，但客户端与元数据从未公开，因此无法安装，只能标注为已失传。"
+    },
+    {
+      "id": "infdev-missing",
+      "era": "infdev",
+      "name": "Infdev 其余构建",
+      "notes": "官方清单只收录了 {published} 个 Infdev 构建（{earliest}），更早的 Infdev 构建没有官方元数据，已失传。"
+    },
+    {
+      "id": "alpha-missing",
+      "era": "alpha",
+      "name": "Alpha 早期构建",
+      "notes": "官方清单从 {earliest} 起收录，共 {published} 个 Alpha 构建；更早的内部构建没有公开元数据，已失传。"
+    },
+    {
+      "id": "beta-missing",
+      "era": "beta",
+      "name": "Beta 中途构建",
+      "notes": "官方清单收录了 {published} 个 Beta 构建（{earliest} ～ {latest}），其余中途构建与未发布版本没有官方元数据，已失传。"
+    }
+  ]
+}
