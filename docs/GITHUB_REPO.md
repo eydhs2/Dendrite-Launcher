@@ -81,7 +81,10 @@ ui/package.json                "version": "1.0.0-preview.1",
 同时把 `gradle.properties` 里"预发布后缀允许 alpha / beta / rc"的注释补上 `preview`，
 免得下次看注释的人以为 `preview` 不合法（校验任务本身只比对字符串，不限制后缀）。
 
-## 7. 首次上传前检查清单
+## 7. 首次上传前检查清单（2026-11-02 已完成，保留作为下次发版的清单）
+
+> 现状：origin 已配置，main 已推送，tag `v1.0.0-preview.1` 已推；工作树干净。
+
 
 - [ ] `dist/` 已在 `.gitignore`，**不要把安装包提交进仓库**；产物只放 Releases
 - [ ] 仓库里不含任何游戏本体文件（核对：`git ls-files | grep -Ei '\.jar$'` 只应出现构建产物或测试夹具）

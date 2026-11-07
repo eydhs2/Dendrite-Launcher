@@ -412,9 +412,13 @@ Rust 外壳（Tauri 2）──gRPC(tonic)──> Java 21 Core（无 UI）
 
 ## 8. 当前工作区状态（新会话先看这里）
 
-- **未提交**：`core/`、`ui/`、`proto/`、`scripts/` 与 `docs/` 全部仍是未跟踪内容；
-  `git status` 还有仓库原有的 tracked 修改与删除项（`launcher/` JavaFX 时代的旧文件）。
-  **用户会自己上传仓库**，不要自作主张提交或清理已有修改。
+- **git 已接入远端**：`origin = https://github.com/eydhs2/Aether-Launcher.git`，默认分支 **`main`**，
+  本轮已推送并把工作区提交干净（工作树为空）。提交历史：
+  `chore: 移除 JavaFX 版实现…` → `feat: gRPC Core + Tauri 外壳 + React 前端…` → `docs: 补齐…文档`，
+  并打了 tag `v1.0.0-preview.1`。
+  **不入库的东西**：`dist/`（发行产物只发 Releases）、`ui/shots/` 与 `ui/.screenshots/`（本地视觉回归截图）、
+  `.workbuddy-ai/`（其它工具的工作目录）、`ui/src-tauri/resources/core-all.jar`（打包生成）。
+  之后每轮收尾照旧：先本地验证全绿，再提交；**不要**把 `dist/` 或截图塞进仓库。
 - **本轮（1.0.0-preview.1）改了**：
   - **proto**：`CoreService` 新增 `ListJavaCandidates` / `InstallJavaRuntime`（流式）/ `RemoveJavaRuntime`
     与 `JavaCandidate` / `ListJavaCandidatesResponse` / `InstallJavaRuntimeRequest` /
@@ -507,7 +511,6 @@ Rust 外壳（Tauri 2）──gRPC(tonic)──> Java 21 Core（无 UI）
     `AUTH_FLOW_BROWSER_REDIRECT` 与 `CompleteMicrosoftLogin`；Rust 新增
     `start_microsoft_login` / `complete_microsoft_login` / `open_external_url`，`AccountDto` 补 `skinUrl`；
     UI 账户页新增微软登录向导与 `msa-*` 样式，`api.ts` / `dev-browser.ts` 同步。
-  **用户会自己上传仓库**，不要自作主张提交或清理已有修改。
 - **`dist/` 已 gitignore**。本轮已重新出包 `1.0.0-preview.1`（安装包 + 便携版 + `SHA256SUMS.txt`；
   具体大小与校验和见 `dist/` 与 `docs/RELEASE.md`）。旧版归档在 `dist/previous/`。
 - **版本号**：`1.0.0-preview.1`（四端一致，`:core:checkVersion` 校验）。
