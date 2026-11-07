@@ -17,6 +17,7 @@ bin/
 
 # 本地参考源码（HMCL 等上游仓库，不纳入版本控制）
 .reference/
+hmcl_reference/
 
 # 运行时数据
 xycraft-data/
@@ -32,3 +33,27 @@ desktop.ini
 
 # 冒烟验证截图
 .smoke/
+
+# 本地工具（protoc 等，不入版本库）
+.tools/
+
+# 前端（Tauri / React）
+ui/node_modules/
+ui/dist/
+ui/src-tauri/target/
+ui/src-tauri/gen/
+
+# 发行版打包产物（由 gradlew :core:stageCoreJar 生成）
+ui/src-tauri/resources/core-all.jar
+
+# 发行产物（构建生成，不纳入版本库）
+dist/
+
+# 其它工具留下的工作目录（与项目本身无关）
+.workbuddy-ai/
+
+# 本地产物与临时文件
+*.mrpack
+aether-*.log
+forge-installer.jar.log
+aether-neoforge-*-installer.jar.log

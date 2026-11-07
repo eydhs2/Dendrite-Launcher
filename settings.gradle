@@ -9,6 +9,12 @@ pluginManagement {
     }
 }
 
-rootProject.name = 'xycraft-launcher'
+rootProject.name = 'aether-launcher'
 
-include 'launcher'
+// 现行架构（Rust Tauri UI + Java 21 无头核心，gRPC 通信）
+include 'core'
+
+// legacy: JavaFX 单体实现，已冻结。
+// 目录保留用于逻辑移植参考（JvmMemoryPlanner / LauncherSettings / monet 色板等），
+// 但**不再纳入构建**，避免拖慢编译与产生无用产物。阶段 4 结束后整目录删除。
+// include 'launcher'
