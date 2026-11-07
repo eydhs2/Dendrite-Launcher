@@ -1,0 +1,551 @@
+# 交接文档（Handoff）
+
+> 用途：把当前进度、验证状态、剩余目标与踩过的坑一次性交给下一个会话。
+> **先读这一份，再读 `docs/ROADMAP.md`（里程碑）与 `docs/FEATURES.md`（功能现状）。**
+> 文档日期：2026-11-02（M4 收尾 + M5 UI 重做轮次）。工作区：`C:/Users/zyr/Desktop/Minecraft`。
+
+---
+
+## 1. 一句话状态
+
+**版本 `1.0.0-preview.1` 已出包**（`dist/`，安装包 + 便携版 + SHA256）。本轮做完了三件事：
+① **「游戏意外退出」排查面板**（弹窗 + 8 个可执行动作，见 FEATURES §3.1）；
+② **Java 并入设置 + Java 一键下载安装**（Adoptium 官方包 + SHA256 + 解压自检，FEATURES §1.1.1）；
+③ **资源下载页按内容平台重做**（左筛选 + 卡片网格 + 详情弹窗，**不含任何品牌元素**，见 DESIGN_TOKENS）。
+历史里程碑仍然有效：M1（Forge 47.4.28 / NeoForge 21.1.265 均 IN_GAME）、M1.5 考古、M2 微软登录（真实账号 E2E 仍待用户验）、
+M3 整合包补齐、M4 设置面（代理 / 令牌加密 / 新实例默认值 / 多游戏目录 / 导入其它启动器）。
+**M5 剩下的**：世界/数据包视图、独立游戏设置页、皮肤库、按页面代码分割（当前主包 489 kB）、无障碍收口。
+
+---
+
+## 2. 常用验证命令（验证范围见下方结果）
+
+```powershell
+# 环境：JDK 21 at C:\Program Files\Java\jdk-21.0.10（gradle.properties 已锁死）
+#       Rust 1.96 + MSVC、Node 24 / pnpm 11、Edge 155（用于 UI 自检）
+
+# 写盘测试使用独立临时配置/游戏目录；不要指向用户真实 .minecraft
+$testRoot = Join-Path $env:TEMP ("aether-tests-" + [guid]::NewGuid())
+New-Item -ItemType Directory -Path $testRoot | Out-Null
+$env:AETHER_HOME = Join-Path $testRoot "home"
+$env:AETHER_GAME_DIR = Join-Path $testRoot "minecraft"
+# 先清掉 AETHER_SMOKE 和专项冒烟遗留开关（见 DEVELOPMENT §3/§4）
+./gradlew.bat :core:build :core:checkVersion   # 编译 + 离线测试 + 四端版本一致
+./gradlew.bat :core:stageCoreJar               # fat jar → ui/src-tauri/resources/core-all.jar
+./gradlew.bat :core:smokeClient                # 默认新建临时目录；完整基础冒烟
+$env:AETHER_SMOKE_LAUNCH_FORGE="true"; ./gradlew.bat :core:smokeClient   # Forge 启动 + 原版 1.21.1 + NeoForge 安装/启动
+Remove-Item Env:AETHER_SMOKE_LAUNCH_FORGE -ErrorAction SilentlyContinue
+$env:AETHER_SMOKE="true"; ./gradlew.bat :core:test --tests "*CurseForgeClientTest*" --rerun-tasks
+Remove-Item Env:AETHER_SMOKE -ErrorAction SilentlyContinue
+
+# 受限网络（官方 maven / resources 需要代理）时先设：
+$env:AETHER_HTTP_PROXY = "http://127.0.0.1:7897"
+
+pnpm --dir ui build                            # tsc 严格模式 + vite → ui/dist
+cargo build --manifest-path ui/src-tauri/Cargo.toml   # 外壳（release 加 --release）
+
+# UI 断言式自检（**对生产构建跑**，见 §7 的第 9 条）
+node scripts/serve-dist.mjs ui/dist 4174       # 一个终端
+$env:SHOT_BASE="http://localhost:4174"; node scripts/ui-check.mjs   # 另一个终端
+
+pwsh -File scripts/build-release.ps1           # 出安装包 + 便携版 + SHA256（含测试与版本校验）
+```
+
+**本轮实测（2026-11-02，M4 收尾 + M5 UI 重做）**：
+
+| 验证 | 结果 |
+| --- | --- |
+| `:core:build :core:checkVersion` | **358 项 / 失败 0 / 跳过 18**（联网用例默认跳过）；版本四端一致 `1.0.0-preview.1` |
+| 本轮新增单测 | `AdoptiumClientTest` 9 项 + `JavaRuntimeInstallerTest` 9 项（真实 HTTP + 真实 zip，含 zip-slip 拒绝）全 PASS |
+| `JavaDownloadSmokeTest`（联网） | PASS：真实 Adoptium API 返回 5 条发布（Java 8/11/17/21/25），每条都取到 64 位官方 SHA256，耗时 4194 ms |
+| **真实 JDK 安装（联网，`AETHER_SMOKE_JAVA_DOWNLOAD=true`）** | **PASS**：配 `AETHER_HTTP_PROXY` 后完整安装 **Java 17 = jdk-17.0.21+9（182.3 MiB / 179 秒）**：SHA256 校验 → 解压 → `java -version` 自检 17.0.21 → JavaDiscovery 能扫到。**结论：先前"GitHub 资产域不可达"是本机网络问题，配代理即通，不要再把它写成产品缺陷** |
+| `pnpm --dir ui build` | 通过：主包 489.11 kB（gzip 176.79 kB）+ AGPL 独立切块 34.56 kB + CSS 99.24 kB |
+| 生产构建 UI 自检 | **全部 PASS（31 项）**：含本轮新增「Java 运行时」「内容浏览」「排查面板」三条断言 + 许可副本一致 + 零控制台报错 |
+| `cargo build` | 通过（proto 新 RPC 后重新生成 Rust 侧） |
+| **基础全量冒烟（配 `AETHER_HTTP_PROXY`）** | **全部 PASS**（21 分 05 秒）：握手 / 鉴权拒绝 / Java 探测 / 崩溃分析 / 原版 1.20.1 安装 + 启动 IN_GAME / Fabric / Quilt / 双源内容 / `.mrpack` / 设置读写 / 游戏目录 / **Forge 47.4.28 强制 SHA1 重装（35092 帧、518 秒、installer 退出码 0、版本 JSON 校验 PASS）**；Shutdown 后 Core 退出 |
+| **Forge 启动快速复核**（loader-only，43 秒） | **PASS**：`1.20.1-forge-47.4.28` 达到 IN_GAME（862 帧 / 失败 0），真实 GL 信息（Intel Arc 140T），退出/诊断/EOF 全部消费 |
+| 版本与出包 | `1.0.0-preview.1` 四处一致；`scripts/build-release.ps1` 全程通过（产物与 SHA256 见 §8） |
+
+历史（2026-11-01 轮次）实测仍可作为回归基线：Forge 47.4.28 / NeoForge 21.1.265 安装 + IN_GAME、
+考古版本 `c0.30_01c` 专项、整合包导出专项（2 文件 / 271735 字节）、CurseForge 联网 9 项。
+
+---
+
+## 3. 已实现能力与验证范围（不要重做已验部分）
+
+| 模块 | 状态 | 验证方式 |
+| --- | --- | --- |
+| gRPC 骨架（7 服务 / 39 RPC） | ✓ | 冒烟 + 握手 + 令牌鉴权拒绝（个别加载器的自动安装仍按设计返回 `UNIMPLEMENTED` 并说明原因） |
+| 出站代理（`download/NetworkPolicy`） | ✓ | `NetworkPolicyTest` 13 项离线 + **设置读写冒烟**（非法值被拒 / 合法值落盘 / 清空生效）+ 真实代理取 SHA1、装 NeoForge |
+| **微软正版登录（M2）** | ✓（实现）/ △（真实账号 E2E 待验） | `MicrosoftAuthClientTest` 离线 9 项 + 联网 3 项（授权页 200、设备码 400、无效码→invalid_grant）；**未用真实账号登录过** |
+| Java 环境探测（7 个运行时、适配评分） | ✓ | 冒烟 + 真机 |
+| 原版安装（client/libraries/natives，镜像回退） | ✓ | 冒烟第 9 步 |
+| Fabric / Quilt 安装（`MetaLoaderInstaller` 一套代码） | ✓ | 冒烟第 8/13 步 |
+| **Forge / NeoForge（官方 installer 无头模式）** | ✓ | Forge 47.4.28 强制 SHA1 重装 13532 帧 + 启动 IN_GAME；**NeoForge 21.1.265 安装 10112 帧 + 启动 IN_GAME（1680 帧 / 失败 0）** |
+| **考古版本（Pre-Classic / Classic / Infdev / Alpha / Beta）** | ✓ | `AETHER_SMOKE_ARCHAEOLOGY` 专项：`c0.30_01c` 安装 + 旧式资源布局 + Java 8 + 启动到 IN_GAME |
+| **失传条目（Indev 等官方从未公开的构建）** | ✓ | 版本列表标 `[已失传]` + 介绍；`InstallGame` 直接拒绝且给出可读原因 |
+| 启动链路（命令构造/进程/日志流/退出/崩溃诊断接入） | 已验 | 原版进主界面；Forge 修复后 IN_GAME；尾栈与阻塞消费者回归已补 |
+| 崩溃诊断（41 个根节点 / 13 分类） | 已验 | 新增 `forge-primary-jar-module-conflict`，真实栈正例与通用模块冲突反例，不误归因 Java |
+| 实例 CRUD（含克隆、隔离模式、图标） | ✓ | 单测 + UI |
+| 账号：离线 + 外置认证（authlib-injector） | ✓ | 单测 + UI |
+| 令牌加密落盘（`auth/TokenVault`） | ✓ | `TokenVaultTest` 6 项（真实文件：密文不含明文 / 重开可读 / 老明文升级 / 换密钥降级）+ `AccountTest` 13 项 |
+| 新实例默认值（`GetInstanceDefaults` / `UpdateInstanceDefaults`） | ✓ | `LauncherConfigDefaultsTest` 5 项 + `InstanceDefaultsWiringTest` 5 项（含"请求显式值压过默认值"）+ 冒烟越界收敛校验 + 生产 UI 断言 |
+| 下载源策略可视化（只读） | ✓ | 由 `MirrorRules` 真实规则表推导，生产 UI 断言列表非空（≥2 条） |
+| 多游戏目录管理 | ✓ | `GameDirectoryWiringTest` 7 项（清单/版本数/幂等/生效目录拒绝移除/切换需重启/有游戏在跑拒绝/切目录后实例报版本缺失）+ 冒烟 RPC 级校验 + 生产 UI 断言 |
+| **崩溃诊断可执行化** | ✓ | 动作变按钮并跳转到 Java 管理 / 实例管理 / 资源下载（中英文动作名都映射）；hover 有说明；判定路径与日志证据保留；自检「结论可执行」驱动示例样本 → 分析 → 点动作 → 验证换页 |
+| **服务条款页** | ✓ | `pages/Terms.tsx`（九节：非官方 / EULA / 第三方责任 / 令牌 / 隐私 / 无担保 / 底线 / AGPL），侧栏与关于页均有入口；本地记录同意时间；自检 2 项（无横向溢出 + 条款内容齐全） |
+| **加载器版本误报 0 个（已修）** | ✓ | Core 不再按稳定版过滤（Forge/NeoForge/Quilt 元数据无 stable 字段，会被全滤掉）；前端空数组不缓存 + 选择器「重新检测」；文档见 FEATURES §6.4 后的修复说明 |
+| **Forbric / Morrow 版本清单（GitHub Releases）** | ✓ 清单 / ✗ 安装 | `GitHubReleaseCatalogTest` 6 项（真实 API 结构：Morrow 从资产名抠 MC 版本并精确过滤、Forbric 资产不含 MC 版本故不过滤、预发布标注、坏 JSON 返回空）；说明见 FEATURES §6.5 |
+| **OptiFine 决策变更** | ✓ | 不再作为加载器安装，改为按 mod 使用（Forge 放 `mods/`、Fabric 需 OptiFabric）；`LoaderCatalogTest` 已改成断言新决策 |
+| **LiteLoader 安装器（代码就位，上游不可用）** | △ | `LiteLoaderInstallerTest` 7 项（真实清单结构：artefacts/snapshots 两种写法、URL 拼接、版本 JSON 契约、缺原版时给可读错误）；**联网实测官方镜像 md5 与清单不符**（`d9c3f8d0…` vs `8a7c21f3…`），故 `implemented=false`，不接受对不上校验的下载 |
+| 从其它启动器导入（只读目录结构） | ✓ | `ExternalLauncherDetectorTest` 6 项（HMCL/Prism 布局、残缺实例不算、根不存在）+ 生产 UI 断言（含"不导入账号与令牌"字样） |
+| 内容源：Modrinth + CurseForge（免 Key 镜像） | ✓ | 联网用例 + 冒烟第 11/12 步，双源 SHA1 交叉一致 |
+| 整合包：Modrinth `.mrpack`（本地 + 在线一键） | ✓ | 冒烟第 14 步（含路径穿越被挡） |
+| 整合包：**CurseForge zip**（本地） | ✓（解析与文件回查已验） | `CurseForgeModpackIndexTest` 9 项 + 联网回查 PASS；**整包端到端安装未跑**（需要真实整合包文件） |
+| 本地模组检查（`ModScanner`） | ✓ | `ModScannerTest` 8 项（真实 zip 造数据）+ 生产 UI 断言 |
+| **整合包导出（`ExportModpack` → `.mrpack`）** | ✓ | `ModpackExporterTest` 6 项（真实 zip）+ `AETHER_SMOKE_EXPORT` 端到端（2 文件 / 271735 字节 / sha1 对上）+ 生产 UI 断言 |
+| 材质包 / 光影安装（`ContentTarget`） | ✓ | 单测 + UI 接线 |
+| 发行工程（NSIS + 便携版 + 校验和 + 实装验证） | ✓ | `dist/`，安装后静默安装实测可跑 |
+| UI：伪 3D 头像（内层 + 配饰层）、实例图标、设置两列布局、账户入口唯一 | ✓ | `scripts/ui-check.mjs` 断言 |
+| UI：独立「关于」页（版本/运行环境/目录/隐私/技术构成/AGPL 全文/素材来源/免责） | ✓ | `?page=about` 4 项断言 + 侧栏入口唯一 + 许可副本一致性 |
+| **游戏意外退出排查面板**（本轮） | ✓ | Core 侧透传崩溃报告/日志路径 + 内联分析；Rust `to_launch_event` 新增 3 个字段；UI 8 个动作全部可执行（含 `reveal_path` 打开位置、就地 `scan_mods`）；自检「排查面板」断言全 PASS；dev 垫片 `?crash=1` 可复现 |
+| **Java 一键下载安装 + 并入设置**（本轮） | ✓ | `AdoptiumClient` + `JavaRuntimeInstaller`（9 + 9 项离线单测）+ 3 个 RPC + Rust 命令 + 设置→Java 页签；联网清单、官方 SHA256 与**真实 182 MiB JDK 安装（Java 17.0.21，含自检与扫描闭环）**均已实测通过 |
+| **资源下载页内容平台化**（本轮） | ✓ | 左筛选 + 卡片网格 + 详情弹窗 + 分页；自检「内容浏览」断言（两列布局、卡片均有图标/分类/数据、详情含版本与安装按钮、**无品牌元素**）PASS |
+
+---
+
+## 4. 剩余目标（= `docs/ROADMAP.md` 的里程碑）
+
+已有持久目标 `goal-14c406e8-fde8-421f-87d8-252dc5940c5c`（24 轮上限，历史记录为 disarmed）。
+**当前会话 goal 工具不可用，未查询最新状态、未 resume，不能声称恢复成功。**
+后续仅在工具可用时先 `get_goal` 核对，再按需 `update_goal action=resume`。
+
+### M1 · Forge / NeoForge（**已完成**：两条路径均实测 IN_GAME）
+
+- **Forge 47.4.28 / 1.20.1 已修复并实测 IN_GAME**。历史安装实测：installer 退出码 0，
+  `versions/1.20.1-forge-47.4.28/` JSON 正确，用时 404s。
+- 原因已由完整尾栈证实，不是 Java 21 的推测：
+  ```text
+  Exception in thread "main" java.lang.module.ResolutionException: Modules minecraft and _1._20._1 export package net.minecraft.obfuscate to module forge
+  ```
+  官方 `-DignoreList` 的 `${version_name}.jar` 指 Forge 子版本 ID，但实际 classpath primary jar 是
+  原版 `1.20.1.jar`，未排除时与补丁模块重复导出包。`LaunchCommandBuilder` 已按
+  BootstrapLauncher `>=0.1.17` 追加实际 primary jar 文件名；`<0.1.17` 则先按文件名匹配库，
+  再转完整路径，避免父目录关键字误排。继承参数保持父→子顺序；无下载元数据的
+  `client-extra` 等库按 `MavenCoords` 回退。`GameService` 自动选 Java 读合并后的 `javaVersion`，
+  不从 loader 目录名猜要求，跳过 too-old；`JavaSuitability` 已移除错误的 Java 21 崩溃注释。
+- 日志退出竞态已修复：`GameProcess` 等 stdout/stderr **共享 3 秒**读取预算，再给 dispatcher
+  **5 秒**有界排空；满队列仍丢旧行而不阻塞游戏。超时明确警告，已有真实尾栈与阻塞消费者回归。
+  崩溃树新增 `forge-primary-jar-module-conflict`（41 roots），真实栈命中，generic 模块冲突不命中，
+  不误归因 Java。
+- 冒烟启动流保存全量脱敏日志至 `<home>/smoke-<label>-game.log`（label 小写），
+  8 分钟独立 watchdog + 9 分钟 gRPC deadline；达到 IN_GAME 后主动 stop，继续消费
+  `exit` / 独立 `crash_hint` / EOF。主动 stop 后的非零退出不能当成早期 crash。
+- **NeoForge 清单回退已落地**：官方清单 DNS/连接超时；对照 HMCL
+  `NeoForgeRemoteVersion.java:148–168` 的 BMCL `/neoforge/list/1.21.1`，真实取得 260 项。
+  `ForgeInstaller` 增加该回退、预发布过滤、`mirrors.resolve` 下载候选、
+  `installer.jar.sha1` 40 位十六进制强制校验，以及真实下载来源标注。
+  本次验收锁定 **21.1.265**（该次清单的推荐版本；非永久最新值），支持环境变量显式指定。
+- **NeoForge 已突破（本轮）**：阻塞根因是**网络可达性**——官方 maven 的 `.sha1` 在直连下超时，
+  BMCL `.sha1` / `.sha256` 是 404。配置本地代理后 `neoforge-21.1.265-installer.jar.sha1`
+  正常返回 `25ce1d35d619ccfd3080076fa5758c18e11a9778`。
+  为此新增 `download/NetworkPolicy`（环境变量/系统属性/配置三级取值，回环直连），
+  并给官方 installer 子进程传 `-Dhttp(s).proxyHost/Port`（必须放在 `-jar` 之前）。
+  随后 installer 退出码 0、`neoforge-21.1.265` 落盘（安装 10112 帧），启动 1680 帧 / 失败 0 达 IN_GAME。
+  **结论：不能再把 NeoForge 写成"缺有效 SHA1、安装阻塞"**；受限网络要的是配代理，不是跳过校验。
+- **Forge 最新快速启动复核已通过**：`<临时 home>/smoke-forge-game.log` 保存 1457 帧
+  （日志 1451 帧），失败项 0，达到 IN_GAME，退出/独立诊断/EOF 全部消费，GetRunState=false。
+  **最新基础全量冒烟已通过**：包括原版 IN_GAME、双源内容、Quilt、`.mrpack` 与 Forge 47.4.28
+  强制 SHA1 重装（13532 帧 / installer 日志 13076 帧 / JSON 校验 PASS），Shutdown 后 Core 退出。
+  **扩展全量模式本轮已重跑并通过**（`AETHER_SMOKE_LAUNCH_FORGE=true`，见 §2 表格）；
+  其中 Forge 安装第一次因网络抖动失败、由新加的 installer 重试机制自动救回。
+- **`.mrpack` 的加载器补齐已接线（本轮）**：`ModpackIndex` 把 `forge` / `neoforge` 解析成 `loaderId`
+  （不再是 unsupported），`ModpackImporter` 对这两类调 `ForgeInstaller` 跑官方 installer，
+  Fabric / Quilt 仍走 `MetaLoaderInstaller`。为此 `ModpackImporter` 增加了可空 `JavaDiscovery`
+  参数（拿不到扫描结果时退回当前 JVM 的 java）。
+  **仍未做**：整合包没写加载器版本时的猜测、CurseForge 在线浏览（本地 zip 已支持）。
+
+### M2 · 微软正版登录（**已实现**；真实账号 E2E 待用户验证，P0）
+
+原先计划是「设备码 + 用户自备 Azure 应用 ID」。**实测证明这条路对个人启动器走不通**，
+现改为「官方第一方 client id + login.live.com 旧版授权端点」（参考 `CCBlueX/mc-authlib` 的
+AuthMethod 表与 dreta.dev 的说明，**只取协议事实，代码全自研**）：
+
+| 事实（有实测证据） | 结论 |
+| --- | --- |
+| `login.microsoftonline.com/consumers/oauth2/v2.0/devicecode` + 官方第一方 client id → **HTTP 400** | 官方 client id 不是 Azure AD 应用，设备码走不通 |
+| `login.live.com/oauth20_authorize.srf` + 同一 client id → **HTTP 200**（30684 字符登录页） | 旧版授权码可用 |
+| scope `service::user.auth.xboxlive.com::MBI_SSL` 下 XBL 收**原始** access token | 不能加 `d=` 前缀（新版 Azure 应用才需要） |
+
+落地实现：
+1. `auth/MicrosoftAuthClient.java`：`Method` 参数化（client id / redirect / scope / 是否需要 `d=` 前缀）、
+   授权页 URL 生成、**回调 URL 或裸 code 都能解析**、`access_denied` 单独识别、
+   令牌链（`oauth20_token.srf` → XBL → XSTS RETAIL → `login_with_xbox` → `profile`）、
+   `invalid_grant` / `invalid_client` / XSTS 2148916233·6235·6238 的中文映射。
+2. proto：新增 `AUTH_FLOW_BROWSER_REDIRECT` 与 `CompleteMicrosoftLogin`（unary）。
+   `StartMicrosoftLogin` 只回一帧 `browser{url,message}` 就结束——因为它没有回环端口可等。
+3. `Account` 新增 `refreshToken` / `skinUrl`；`Account.microsoft(...)` 按 UUID 派生 ID，
+   重复登录只更新同一条；`withMicrosoftTokens(...)` 保证**轮换后的 refresh token 不丢**。
+4. `AuthServiceImpl`：`completeMicrosoftLogin`（保存账号并设为当前）、`refreshAccount` 的微软分支、
+   `ensureMicrosoftTokenFresh`（启动前自动续期；续不出来退化离线身份并在控制台写明原因）。
+5. Rust：`start_microsoft_login` / `complete_microsoft_login` / `open_external_url`
+   （只接受 https、不经 shell，用 `rundll32 url.dll,FileProtocolHandler`）。
+6. UI：账户页「微软正版登录」向导（获取登录页 → 系统浏览器 → 粘贴整段网址 → 完成），
+   皮肤地址经 `AuthAccount.avatar_url` 喂给伪 3D 头像。
+
+**还没验的**：真实微软账号的端到端登录（没有测试账号）。已验证的是端点可达性、
+设备码被拒、无效授权码被拒并给出中文提示、逐字段单测（URL 参数/解析/轮换/错误映射）。
+
+**风险与遗留**（别忘）：① 该 client id 属于微软自家启动器，微软有权限流/封禁，能用≠被授权，
+长期发布应换自己的 Azure 应用（`Method` 已参数化，加一个常量即可）；
+② 令牌现在**加密**存 `accounts.json`（`auth/TokenVault`，密钥在同目录 `vault.key`）——
+   备份配置目录必须整份拷；只拷 `accounts.json` 会让令牌全部作废（账号还在，需重新登录）；
+③ 加密只防"文件被带走"，不防以当前用户身份运行的恶意程序（它同样能读 `vault.key`），
+   OS 凭据库（DPAPI / Keychain / libsecret）仍是 M4 待办。
+
+### M3 · 整合包补齐 + 本地内容管理（P1，**三件都已完成**；只剩 CurseForge 在线浏览）
+- ~~CurseForge 整合包~~ → **已完成本地 zip**：`CurseForgeModpackIndex` 解析 `manifest.json`，
+  `ModpackImporter.PackSpec` 把两种格式抹平，文件按 projectID+fileID 回查 `CurseForgeClient.file(...)`，
+  overrides 用 `manifest.overrides`。**仍未做**：CurseForge 在线浏览/一键导入。
+- ~~整合包导出~~ → **已完成**：`content/ModpackExporter` 把实例打成 `.mrpack`
+  （`modrinth.index.json` + `overrides/`），详情抽屉「导出整合包」→ 原生另存为 →
+  `ExportModpack` RPC。三条硬规矩：`files[]` 恒空（本地 jar 没有可信下载址，编一个只会导出"别人装不上"的包）、
+  日志与崩溃报告永不进包、存档默认不含。加载器版本从版本 JSON 的 `libraries` 反推
+  （Forge 坐标去掉 `1.20.1-` 前缀）。
+- ~~本地模组检查~~ → **已完成**：`content/ModScanner` 读 `fabric.mod.json` / `META-INF/mods.toml`
+  / `META-INF/neoforge.mods.toml`，报「缺前置 / 同模组多份 / 跨加载器 / 坏包」，
+  实例卡片「检查模组」出报告，可一键复制成纯文本去社区求助。
+
+### M4 · 设置面补齐（P1，**已完成**；只剩 HMCL 键值迁移与 provider 顺序两个非阻塞项）
+
+~~代理设置（HTTP/SOCKS）~~ → **已完成**：`GetLauncherSettings` / `UpdateLauncherSettings` +
+设置页「下载 → 出站代理」卡；Core 侧校验（非法值整笔拒绝且不落盘），界面同时显示
+实际生效端点与来源（启动参数 / 环境变量 / 本页配置）。
+~~令牌加密落盘~~ → **已完成**：`auth/TokenVault`（AES-256-GCM + 本机 `vault.key`）加密
+`accounts.json` 的三个令牌字段；老明文自动升级；密钥不可用退化明文、解不开时令牌作废
+但账号保留。**边界**：不防同用户恶意程序，OS 凭据库仍待做。
+~~全局默认隔离策略与游戏设置~~ → **已做（轻量版）**：`GetInstanceDefaults` /
+`UpdateInstanceDefaults` + 设置页「通用 → 新实例默认值」（内存 / 隔离 / 窗口 / 额外参数），
+只在创建实例那一刻生效；**仍缺多套命名预设**。
+~~下载源策略~~ → **已做（只读可视化）**；仍缺 provider 顺序自定义。
+~~从其它启动器导入~~ → **部分完成**：`DetectExternalLaunchers` 找出 HMCL / Prism / 官方的游戏目录并可一键加入清单；账号/主题/下载源键值不迁移。
+~~多游戏目录管理~~ → **已完成（轻量版）**：`ListGameDirectories` / `AddGameDirectory` / `RemoveGameDirectory` / `SetActiveGameDirectory` 四个 RPC + 设置页「通用 → 游戏目录」；切换由外壳自动重启 Core 生效，有游戏在跑时拒绝，旧实例标「版本缺失」。仍缺按目录分组的实例视图。
+~~Java 运行时（本轮补齐）~~ → **已完成**：新增 `ListJavaCandidates` / `InstallJavaRuntime` / `RemoveJavaRuntime`、
+`download/AdoptiumClient`、`java/JavaRuntimeInstaller`（SHA256 + zip-slip 防护 + 自检）与
+Rust `list_java_candidates` / `install_java_runtime` / `remove_java_runtime`；
+原「Java 管理」一级页面**并入 `设置 → Java`**（设置导航变三组四页签）。
+**本轮顺带新增**：Rust `reveal_path`（打开日志/崩溃报告位置，只接受已存在的绝对路径）。
+仍要做：HMCL 的账号/设置键值迁移（当前只导入游戏目录）、下载 provider 顺序自定义。
+
+### M5 · UI/UX 二次重构 + RC（P2，**进行中**：内容浏览 + Java 页 + 退出面板已完成）
+本轮已完成：
+- **资源下载页按内容平台重做**：左侧筛选（内容源 / 游戏版本 / 加载器 / 分类 / 排序 / 安装目标）
+  + 右侧卡片网格 + 「加载更多」分页 + 详情弹窗；**严禁品牌元素**（不借 logo / 品牌色 / slogan / 品牌图，
+  内容源只作事实标注），自检里有专门断言守这条红线；
+- **设置 → Java 页签**：概览 / 下载 Java / 已装运行时三张卡；
+- **游戏意外退出排查面板**：全局挂载、8 个可执行动作、偏好开关。
+
+仍要做：世界/数据包管理、独立游戏设置页、皮肤库；按页面代码分割（当前主包 489 kB）；
+无障碍与键盘操作收口；后续版本定 `1.0.0-rc.1` 并**实装验证**。
+
+---
+
+## 5. 架构与目录（30 秒版）
+
+```
+Rust 外壳（Tauri 2）──gRPC(tonic)──> Java 21 Core（无 UI）
+  拉起 Core 子进程                        7 个服务 / 51 RPC
+  解析 stdout 握手行                      文件锁单写者 / 虚拟线程
+```
+
+| 位置 | 作用 |
+| --- | --- |
+| `proto/launcher.proto` | **唯一协议源**，改完必须两侧重新生成 |
+| `core/src/main/java/org/aether/core/` | `grpc/`（7 个 ServiceImpl）、`download/`（含 `AdoptiumClient`）、`install/`、`launch/`、`crash/`、`auth/`、`instance/`、`content/`、`fs/`、`java/`（含 `JavaRuntimeInstaller`）、`smoke/` |
+| `ui/src/` | React + M3（迁移中）：`App.tsx`（标题栏/侧栏）、`pages/`（7 个一级页面 + 新建实例向导；`JavaSettings.tsx` 是设置页签、`ExitReport.tsx` 是全局排查面板）、`state/`、`ui.tsx`（基元）、`theme.tsx`（OKLCH 色板）、`nav.ts`（页面标识 + 跨页跳转）、`prefs.ts`（界面偏好）、`build-info.ts`（版本号取自 `package.json`） |
+| `ui/src-tauri/src/` | `lib.rs`（37 个命令）、`grpc_client.rs`、`core_process.rs` |
+| `scripts/` | `build-release.ps1`、`ui-check.mjs`、`screenshot.mjs`、`serve-dist.mjs` |
+| `dist/` | 发行产物（已 gitignore） |
+| `.reference/HMCL/` | HMCL 上游**完整克隆**（986 个 Java 文件，仅参考，gitignore） |
+| `docs/` | `FEATURES.md`（功能现状）、`PROTOCOL.md`（RPC 状态）、`ARCHITECTURE.md`、`DEVELOPMENT.md`、`RELEASE.md`、`ROADMAP.md`、本文件 |
+
+配置与游戏目录分离：配置 `%APPDATA%\AetherLauncher`（便携模式 `portable.txt` → `.\aether-data`），
+游戏目录默认 `%APPDATA%\.minecraft`，可用 `AETHER_GAME_DIR` 覆盖。
+
+---
+
+## 6. 环境变量一览
+
+| 变量 | 作用 |
+| --- | --- |
+| `AETHER_HOME` | 配置目录覆盖 |
+| `AETHER_GAME_DIR` | 游戏目录覆盖；写盘测试显式设临时目录，冒烟子 Core 自动指向隔离目录 |
+| `AETHER_CORE_TOKEN` / `AETHER_CORE_PORT` / `AETHER_CORE_JAR` | Core 令牌 / 端口 / jar 路径 |
+| `AETHER_PARENT_PID` | 父进程看门狗 |
+| `AETHER_CURSEFORGE_KEY` | CurseForge 官方 API Key（不填走免 Key 镜像） |
+| `AETHER_HTTP_PROXY` | 出站 HTTP/SOCKS 代理（如 `http://127.0.0.1:7897`）。同时作用于 Core 的 HttpClient 与官方 installer 子进程；回环地址永远直连。优先级：`-Daether.httpProxy` > 本变量 > `HTTPS_PROXY`/`HTTP_PROXY` > 配置 `httpProxy` |
+| `AETHER_SMOKE_ARCHAEOLOGY` / `AETHER_SMOKE_ARCHAEOLOGY_VERSION` | 考古版本专项：安装 + 启动远古版本（默认 `c0.30_01c`），必须显式设 `AETHER_SMOKE_DIR` |
+| `AETHER_SMOKE` | 开启联网测试用例 |
+| `AETHER_SMOKE_LAUNCH_FORGE` | 完整扩展模式：Forge 启动 + 原版 1.21.1 + NeoForge 21.1.x 安装/启动 |
+| `AETHER_SMOKE_DIR` | 复用已存在的 TEMP 独立子目录；所有复用模式校验符号链接/junction 不逃逸，未设默认新建 temp |
+| `AETHER_SMOKE_LOADER_ONLY` / `AETHER_SMOKE_VERSION_ID` | `true` + 已安装版本 ID，仅快速启动；必须显式设 `AETHER_SMOKE_DIR`，不查询/安装 |
+| `AETHER_SMOKE_NEOFORGE_ONLY` | `true` 时专项补装原版 1.21.1 并安装/启动 NeoForge，必须显式设 `AETHER_SMOKE_DIR`；与 loader-only 互斥 |
+| `AETHER_SMOKE_NEOFORGE_VERSION` | 显式锁定兼容清单中的 NeoForge 版本；本次验收锁 21.1.265，未设使用该次清单推荐项 |
+| `AETHER_SMOKE_JAVA_DOWNLOAD` | `true` 时 `JavaDownloadSmokeTest` **真的下一个 JDK 并安装**（需 `AETHER_SMOKE=true`；约 100–200 MiB，受限网络先配 `AETHER_HTTP_PROXY`） |
+| `AETHER_SMOKE_JAVA_MAJOR` | 上面真下载用例的目标主版本，默认 `17` |
+| `SHOT_BASE` / `SHOT_PORT` | UI 自检的目标地址 / CDP 端口 |
+
+---
+
+## 7. 别再踩的坑（全部是真实踩过的）
+
+1. **stdout 只能出现握手行**。Core 日志一律走 stderr（`logback.xml` 已配），否则 Rust 逐行解析会被污染。
+2. **JVM 参数 `-D` 必须在 `-jar` 之前**，写在 jar 后面会被当成 `main(String[])` 参数静默失效。
+3. **Core jar 定位按修改时间倒序**，不能按文件名（改名后 `build/libs` 里有旧 jar，会拿到少服务的版本）。
+4. **Windows 上别用 `java.exe` 拉子进程**：控制台子系统程序从 GUI 进程启动会弹黑框。
+   Core 侧用 Rust `CREATE_NO_WINDOW`；游戏与 installer 侧用 `javaw.exe`
+   （`LaunchCommandBuilder.preferWindowlessJava`，已 public）。
+5. **Forge installer 要求目标目录里有 `launcher_profiles.json`**，否则直接退出
+   （报 "you need to run the launcher first"）。`ForgeInstaller.ensureLauncherProfiles` 会自动补。
+6. **资源包/光影不按加载器过滤**：它们在内容平台上没有加载器分类，加 facet 会筛成空。
+7. **整合包路径必须过 `ModpackImporter.safeResolve`**：外部输入，`../` 能写到游戏目录外。
+8. **流信封**：`sequence` 严格递增；`error` 是终止性的；退出帧与崩溃提示帧**必须分两帧发**
+   （曾经同 oneOf 导致退出帧被静默吃掉）。
+9. **UI 自检对生产构建跑**：vite dev 的 HMR 在连续改多个模块后会让 Context 出现两份，
+   报出 `useStore 必须在 StoreProvider 内使用` 的**假错**。
+10. **头像不旋转**：固定等距视角；皮肤分内层（`(8,8)`）+ 配饰层（`(40,8)`）两次绘制，
+    配饰立方体膨胀 ~0.55 皮肤像素。
+11. **账户入口只保留标题栏左上角一个**（此前侧栏 + 主页重复）。
+12. **冒烟里 `hasNext()` 是阻塞的**：启动看门狗必须用独立线程主动 `StopGame`，
+    否则游戏进主界面后循环卡死（曾挂住十几分钟并漏下游戏进程）。
+13. **`FileLock` 单写者**：同一配置目录只能有一个 Core，第二个会明确失败——这是设计。
+14. **镜像/网络**：游戏资源 BMCLAPI 优先、官方回退；CurseForge 官方要 Key，默认走免 Key 镜像。
+15. **pnpm**：若 `pnpm install` 报代理错误，是用户全局 pnpm config 里的 proxy 指向了没开的代理。
+16. **Forge `ignoreList` 必须排除实际原版 jar**：`${version_name}.jar` 是子 ID，不能假定它就是
+    classpath 本体。BootstrapLauncher `>=0.1.17` 用文件名，旧版先按文件名匹配再转完整路径；
+    包导出冲突的真实尾栈已证实根因，不要再归咎 Java 21。
+17. **进程 exit 不等于管道 EOF**：先共享 3 秒等 stdout/stderr，再 5 秒排空 dispatcher，
+    否则最后的 `Exception` / `Caused by` 会丢。满队列继续丢旧行，超时必须明确警告，不能无限等消费者。
+18. **测试会受环境变量污染，Windows 子 JVM 编码也必须显式设定**：`GameDirectoryTest` 已显式注入
+    空环境测试配置分支，别把 shell 的 `AETHER_GAME_DIR` 当配置结果；联网/专项开关用完及时清掉。
+    `GameProcessTest` 子 JVM 同时设 `-Dfile.encoding=UTF-8`、`-Dstdout.encoding=UTF-8`、
+    `-Dstderr.encoding=UTF-8`，否则中文尾栈断言可能被系统编码破坏。
+19. **HTTP 请求 timeout 不等于整体调用预算**：两个内容 API 共用 `ContentHttp`，用虚拟线程
+    `FutureTask` 包住同步 `send`，覆盖 DNS 与响应体等待；默认 30 秒 + 100ms 收尾预算。
+    超时/中断取消任务；中断不继续尝试后端。不要只包 `sendAsync` 的返回 Future 来假定 DNS 已有界，
+    也不要把每次请求预算写成整个多后端调用总共只会等待 30 秒。
+20. **NeoForge 的 SHA1 问题是网络可达性，不是校验逻辑**：受限网络下官方 maven 的 `.sha1` 会超时、
+    BMCL 的 `.sha1`/`.sha256` 是 404。正确处置是配代理（`AETHER_HTTP_PROXY`）让官方端点可达，
+    **不是**跳过校验、也不是用下载字节自算哈希自证。另外官方 installer 用 `HttpURLConnection`，
+    必须把 `-Dhttp(s).proxyHost/Port` 传给子进程且放在 `-jar` 之前，否则它在同一网络里继续超时。
+21. **不要并发运行会重编译同一个 Core 输出目录的验证**：一次 `--rerun-tasks` 编译时另一个
+    Core 正在用散装 classes 启动，实测出现 MavenCoords ClassNotFoundException。先编译完再跑冒烟。
+    联网开关AETHER_SMOKE必须列为Gradle Test输入，否则可把离线SKIPPED缓存误算联网通过。
+22. **关于页的 AGPL 副本必须与仓库根 `LICENSE` 同步**：前端不能跨 Vite root 直接导入根
+    `LICENSE`（dev 下会被 `/@fs` 拦成 403），所以正文复制在
+    `ui/src/assets/licenses/AGPL-3.0.txt`；`scripts/ui-check.mjs` 会在跑浏览器检查前逐字比对两者，
+    改许可务必同步副本。版权与素材来源声明不得当"历史残留"删掉。
+23. **NeoForge 的 profile 不列 `net.neoforged:neoforge:<ver>`**：加载器本体由 FML 用
+    `--fml.neoForgeVersion` + `-DlibraryDirectory` 按约定定位，实际产物在
+    `libraries/net/neoforged/neoforge/<ver>/neoforge-<ver>-client.jar`。断言"libraries 必须含该坐标"
+    会误报；已改为校验继承原版 / mainClass / `--launchTarget` / 补丁产物存在。
+24. **考古版本的 natives 会被残留进程锁住**：上一轮冒烟被强杀时，仍在运行的远古版本游戏
+    持有 `lwjgl64.dll`，下一次安装会报 `解压 natives 失败`。先按命令行核对 PID 并结束，
+    再用干净临时目录重跑；不要把它当产品缺陷。
+25. **远古版本的资源必须按文件名铺开**：`pre-1.6` 索引是 `map_to_resources`，对象按 hash 存放，
+    游戏按原始文件名读。只下对象不铺树 = 能启动但没声音没语言。铺树路径必须过 `safeResolve`，
+    索引 key 来自网络，含 `..` 的一律拒绝。
+26. **远古版本不能用最新 Java**：官方 JSON 声明 `javaVersion=8`，旧式 LWJGL 2 + launchwrapper
+    只在 Java 8 上可靠；启动选择器对考古版本要求**恰好 8**，不要"越高越好"。
+27. **官方 installer 的下载器没有重试**：NeoForge / Forge 的 installer-tools 只要有一个库读超时
+    就直接 `These libraries failed to download. Try again.` 并退出 1。`ForgeInstaller` 现在对
+    **网络类失败**最多重跑 3 次（已下载的库会复用，几乎必然成功），确定性错误不重试。
+    实测扩展冒烟里 Forge 第 1 次失败、第 2 次成功（13712 帧）。
+28. **微软登录的两条"想当然"都被实测否定了**：① 用官方第一方 client id
+    （微软自家启动器那个 `0000…5328`，源码里已改为混淆存放）去打 Azure v2 设备码端点会 **HTTP 400**（它不是 Azure AD 应用），
+    所以只能走 `login.live.com` 旧版授权码；② 该 scope（`MBI_SSL`）下 Xbox Live 收**原始**
+    access token，**不能**加 `d=` 前缀（那是新版自建 Azure 应用才需要的）。
+    另外 refresh token **每次续期都会换新**，不落盘就等于下次强制重新登录；
+    还有 `oauth20_desktop.srf` 回调页的地址栏里带 `code=`，用户粘回来时要先判 `error=`，
+    否则会把 `access_denied` 当 code 去换令牌。
+29. **配了代理后 BMCLAPI 可能反而更慢**：实测代理下 `bmclapi2.bangbang93.com` 频繁
+    `connect timed out` / `handshake terminated`，候选回退到 `resources.download.minecraft.net`
+    才能完成。下载器已有的 per-host 熔断与候选回退是这条路径能跑完的关键，别把回退拆掉。
+30. **单测绝不能用 `GameDirectory.resolve(root, null)` 指路**：传 `null` 配置时它会忽略
+    传入的目录、直接回落到平台默认的 `%APPDATA%\.minecraft`。`ModpackExporterTest` 第一版
+    就是这样把 `versions/fabric-loader-0.15.7-1.20.1/` 和一整套假的
+    `options.txt / mods / saves/world/level.dat` 写进了**开发机真实的游戏目录**（已清理，
+    真实实例的 `1.20.1.jar` 未受影响）。正确写法是 `LauncherConfig.defaults()` +
+    `setGameDirectory(tmp)` 再 `GameDirectory.resolve(tmp.resolve("cfg"), config)`，
+    并额外断言 `game.root()` 落在临时目录内——环境里若残留 `AETHER_GAME_DIR`，
+    这道守卫会让测试立刻失败而不是静默污染。
+31. **令牌加密的代价要主动说清**：`accounts.json` 的令牌已用本机 `vault.key` 加密，
+    所以"只备份 accounts.json"会得到一堆解不开的令牌（表现：账号在、但要重新登录）。
+    密钥生成失败时**必须**退化为明文并告警，而不是拒绝登录——安全加固把用户挡在门外是最糟的失败模式。
+32. **别用 `$lines[0] + $lines[2..n]` 拆行编辑文件**：PowerShell 的字符串 + 数组会把数组用空格 join，    一次手滑就把 2381 行的 `ui/src-tauri/src/lib.rs` 折成**一行**（首字符是 `//!`，于是全文变成注释，
+    报错只说 `cannot find function run`）。恢复办法（已实操成功）：按语法边界重新插入换行
+    （`//` `//!` `///` `#[` `pub ` `fn ` `use ` `mod ` `impl ` `const ` `struct ` `enum ` `type `），
+    把被行注释吞掉的代码按"注释后第一处连续两个空格"拆回来，再修回被拆散的标题注释与文档代码块，
+    最后 `cargo fmt` 归位。**正确做法**：改大文件用 `edit` 工具的精确替换，或用
+    `[System.IO.File]::ReadAllLines/WriteAllLines` 逐行处理，不要做字符串与数组的拼接。
+33. **浏览器预览垫片缺 `transformCallback` 会整页报错**：`@tauri-apps/api` 的 `Channel` 构造时
+    会调 `window.__TAURI_INTERNALS__.transformCallback`，垫片只实现了 `invoke` 时，
+    一旦点到走 Channel 的路径（启动游戏 / 安装 / Java 下载）就抛
+    `TypeError: transformCallback is not a function`。**之前一直没暴露，是因为浏览器预览从没点过启动按钮**；
+    本轮自检要演示"意外退出"才踩出来。已补上，新写垫片命令时别再漏。
+34. **`AETHER_HOME` / `AETHER_GAME_DIR` 设成测试临时目录之外会让 5 个用例失败**：
+    `ModpackExporterTest` 有"游戏目录必须落在 `@TempDir` 内"的守卫（HANDOFF §7 第 30 条那道保险）。
+    跑 `:core:test` / `:core:build` 时**清掉这两个变量**即可；冒烟自己会建隔离目录。
+    这不是产品缺陷，别去改测试绕过它。
+35. **Adoptium 官方包在 GitHub 资产域，受限网络下必须配代理**：直连时 curl 60 秒只到 278 KB（API
+    `api.adoptium.net` 却正常）。**配 `AETHER_HTTP_PROXY` 后实测 182.3 MiB / 179 秒装完 Java 17**
+    （含 SHA256、解压、自检、扫描闭环），所以这是网络可达性问题，**不是产品缺陷**；
+    正确处置是配代理或换网络，**不是**跳过 SHA256。
+36. **下载缓存会残留 `.part.json`**：`ResumableDownloader` 的进度线程在落盘后仍会周期性写一次
+    `.part.json`，所以"删掉 zip"不等于缓存干净。安装完必须按文件名前缀收掉
+    `name` / `name.part` / `name.part.json`（`JavaRuntimeInstaller.deleteCacheArtifacts` 就是这么做的）。
+37. **UI 自检里的"数量断言"要跟着功能一起改**：设置页导航改成三组四页签后，
+    `SETTINGS_CHECK` 里的 2/3 必须同步成 3/4，否则红。加页签/加一级入口时先想清楚
+    "这条断言在守什么"，别直接删断言。
+
+---
+
+## 8. 当前工作区状态（新会话先看这里）
+
+- **未提交**：`core/`、`ui/`、`proto/`、`scripts/` 与 `docs/` 全部仍是未跟踪内容；
+  `git status` 还有仓库原有的 tracked 修改与删除项（`launcher/` JavaFX 时代的旧文件）。
+  **用户会自己上传仓库**，不要自作主张提交或清理已有修改。
+- **本轮（1.0.0-preview.1）改了**：
+  - **proto**：`CoreService` 新增 `ListJavaCandidates` / `InstallJavaRuntime`（流式）/ `RemoveJavaRuntime`
+    与 `JavaCandidate` / `ListJavaCandidatesResponse` / `InstallJavaRuntimeRequest` /
+    `JavaInstallStage` / `JavaInstallProgress` / `RemoveJavaRuntime*`；`LaunchLogResponse` **没动**。
+  - **Core**：新增 `download/AdoptiumClient`（清单 + 官方 SHA256，带 5 分钟缓存与整体超时预算）、
+    `java/JavaRuntimeInstaller`（下载 3 次重试 + SHA256 + zip-slip 防护 + 拍平 + `java -version` 自检，
+    测试可注入 `Prober`）；`JavaDiscovery.invalidateCache()`；`CoreServiceImpl` 实现三个新 RPC
+    （虚拟线程 + `CancelTask` 旗标）。测试新增 `AdoptiumClientTest`(9) / `JavaRuntimeInstallerTest`(9) /
+    `JavaDownloadSmokeTest`（联网，含可选真下载）。
+  - **Rust**：`grpc_client` 三个新方法；`lib.rs` 新增 `list_java_candidates` / `install_java_runtime`
+    （Channel 流）/ `remove_java_runtime` / `reveal_path`；`LaunchEventDto` 新增
+    `crashReportPath` / `lastLogPath` / `analysis`（三处初始化同步）；崩溃分析 DTO 加 `Clone` 并抽出
+    `to_analysis_dto` 供 `analyze_crash` 与 `launch_game` 共用。
+  - **UI**：`nav.ts` 重写（`navigate()` / `onNavigate()` / `PageId` 去掉 `java`）；
+    `App.tsx`（设置页签提到 Shell、挂 `ExitReportGate`）；新增 `pages/ExitReport.tsx`（排查面板）、
+    `pages/JavaSettings.tsx`（设置→Java）、`crash-actions.ts`（动作映射，Crash 页与弹窗共用）、
+    `prefs.ts`（界面偏好）；删 `pages/JavaManagement.tsx`；`Download.tsx` 整体重做（内容平台式浏览）；
+    `Settings.tsx`（三组四页签 + 「游戏意外退出」开关）；`state/launch.tsx`（退出详情 + `stopRequested`
+    + `markExitReportShown`）；`api.ts` / `dev-browser.ts` / `styles.css` / `DESIGN_TOKENS.md` 同步。
+  - **自检**：`scripts/ui-check.mjs` 新增「内容浏览」「Java 运行时」「排查面板」三条断言，
+    并更新设置页数量断言（2/3 → 3/4）。
+  - **版本**：四端改 `1.0.0-preview.1`（`gradle.properties` 注释里补上 `preview` 后缀说明）。
+- **历史轮次（M1 闭环 + 考古版本）的改动**（仍有效，别回退）：
+  - Core 新增 `download/NetworkPolicy`、`legacy/{LegacyEra,LegacyCatalog,LegacyAssets}`、
+    `resources/legacy/lost-versions-v1.json`；改 `VanillaInstaller`（旧式资源布局 + 失传拒绝）、
+    `LaunchCommandBuilder`（旧式资源目录 + 启动期自愈）、`GameServiceImpl`（考古版本强制 Java 8）、
+    `GameProcess`（远古版本阶段识别）、`JavaSuitability`（考古 id → Java 8）、
+    `InstallServiceImpl`（`GameVersionEntry` 新字段 + 失传条目）、`CoreMain`（代理注入）、
+    `LauncherConfig`（`httpProxy`）、`ForgeInstaller`（installer 子进程代理参数）；
+  - `proto/launcher.proto` 给 `GameVersionEntry` **只加字段**（5～9），两侧重新生成；
+  - Rust `lib.rs` 的 `GameVersionDto` 透传新字段；UI `Download.tsx` 增加「考古版本」视图、
+    分级徽标与 `[已失传]` 行，`api.ts` / `styles.css` / `dev-browser.ts` 同步；
+  - **M3 批**：`ModpackIndex` 识别 forge/neoforge；`ModpackImporter` 走 `ForgeInstaller`
+    并新增可空 `JavaDiscovery`；新增 `content/ModScanner`（缺前置 / 重复 / 跨加载器 / 坏包）
+    \+ proto `ScanMods`、Rust `scan_mods`、实例页「检查模组」报告（可复制纯文本）。
+  - **CurseForge 整合包（本轮）**：新增 `content/CurseForgeModpackIndex`（`manifest.json` 解析、
+    加载器 id 四种写法、`targetPath` 只取文件名）；`ModpackImporter` 增加 `PackSpec` 把两种格式
+    抹平成同一份规格，`readCurseForge` 按 projectID+fileID 回查 `CurseForgeClient.file(...)`；
+    overrides 目录改用 `manifest.overrides`；UI 不再拦 `.zip`。
+    联网验证过免 Key 镜像能回查真实文件（文件名/CDN 地址/SHA1/大小都拿到）。
+  - 测试新增 `NetworkPolicyTest`、`LegacyCatalogTest`、`LegacyAssetsTest`、`GamePhaseDetectTest`、
+    `GameVersionEntriesTest`、`ForgeInstallerRetryTest`、`InstallerChecksumSmokeTest`（联网）、
+    `MicrosoftAuthClientTest`（含 3 项联网）、`ModpackExporterTest`（真实 zip，6 项）；
+    冒烟新增 `AETHER_SMOKE_ARCHAEOLOGY` 与 `AETHER_SMOKE_EXPORT` 两个专项。
+  - **整合包导出（M3 收尾，本轮）**：新增 `content/ModpackExporter`（`indexJson` 只吐
+    `formatVersion=1` + `game` + 空 `files[]`；`overrides/` 装 mods/config/resourcepacks/
+    shaderpacks/defaultconfigs/scripts + `options.txt` 等白名单文件；`MAX_FILE_BYTES=64 MiB`
+    单文件上限；日志/崩溃报告永不进包、存档默认不含）；proto `ExportModpack*`、
+    `ContentServiceImpl.exportModpack`、Rust `export_modpack`（带原生另存为对话框与
+    Windows 非法文件名清理）、`api.ts` `exportModpack`、实例详情抽屉「导出整合包」对话框。
+  - **代理设置入口（M4 首项，本轮）**：`NetworkPolicy` 增加 `Resolution`（生效端点 + 来源 +
+    是否显式直连）与 `validate(...)`；proto `GetLauncherSettings` / `UpdateLauncherSettings`
+    与 `LauncherSettings` 消息；`CoreServiceImpl` 实现（先校验后 `LauncherConfig.save`，
+    再 `NetworkPolicy.configure`）；Rust `get_launcher_settings` / `update_launcher_settings`；
+    UI 设置页「下载 → 出站代理」卡（`proxy-editor` / `setting-error` 样式）。
+    冒烟客户端新增 `runLauncherSettingsCase`（每种模式都跑，离线毫秒级）。
+  - **令牌加密（M4，本轮）**：新增 `auth/TokenVault`（AES-256-GCM、96 位随机 IV、
+    本机 `vault.key`、POSIX 600、解不开就作废令牌但不丢账号）；`AccountStore` 在磁盘边界
+    加解密三个令牌字段，`Account` 本身仍是"拿着可用明文令牌"的语义，上层零改动；
+    测试新增 `TokenVaultTest`（6 项，含老明文自动升级与换密钥降级）。
+  - **新实例默认值（M4，本轮）**：`LauncherConfig` 增加 `defaultIsolation` / 窗口尺寸 /
+    额外参数与 `instanceDefaults()` 收敛逻辑（内存 256～65536、窗口 320～7680）；
+    proto `GetInstanceDefaults` / `UpdateInstanceDefaults` + `InstanceDefaults` 消息（全量提交、
+    返回生效值）；`InstanceServiceImpl` 用默认值补齐 `CreateInstance` 未指定的字段；
+    `CoreMain` 注入 `LauncherConfig`；Rust `get_instance_defaults` / `update_instance_defaults`；
+    UI 设置页「通用 → 新实例默认值」卡 + 创建实例对话框用默认值预填。
+  - **多游戏目录（M4，本轮）**：`LauncherConfig` 增加 `gameDirectories` 清单与
+    `addGameDirectory` / `removeGameDirectory` / `normalizeGameDirectory`（幂等、去重、生效目录不可移除）；
+    proto 四个 RPC + `GameDirectoryEntry` / `GameDirectoryList`（含 `exists` / `version_count` /
+    `restart_required`）；`CoreServiceImpl` 实现清单与切换（**先改配置指针、再登记旧目录**，
+    顺序反了会让用户切不回去——踩过）；`GameServiceImpl.hasRunningGames()` 供切换前校验；
+    `InstanceInfo.version_installed`（字段 24）让切目录后的旧实例显示「版本缺失」；
+    Rust 新增 `list/add/remove/set_active_game_directory`、`restart_core`、`pick_folder`，
+    切换命令把「改配置 → 重启 Core → 取新清单」串成一次调用；UI 设置页「通用 → 游戏目录」卡。
+  - **从其它启动器导入（M4 收尾，本轮）**：新增 `fs/ExternalLauncherDetector`（按公开目录约定
+    找 HMCL `instances/<名>/.minecraft`、Prism `instances/<名>/minecraft`、官方 `.minecraft`，
+    **不解析任何启动器的配置与令牌**）；proto `DetectExternalLaunchers` + `ExternalLauncherReport`
+    / `ExternalLauncher`；Rust `detect_external_launchers`；UI 设置页「通用 → 游戏目录」下的
+    「从其它启动器导入」区块（每个目录一个「加入清单」按钮，复用 `AddGameDirectory`）。
+  - **下载源策略可视化（M4，本轮）**：`LauncherSettings` 新增 `download_sources` /
+    `curseforge_official`，内容由 `MirrorRules` 的真实规则表与 CF Key 状态推导；
+    设置页「下载 → 下载源策略」改成只读列表（界面写明"只读、镜像顺序由回退决定"）。
+  - **同时修掉一个真实 UI 缺陷**：对话框动作按钮里没有 `onClick` 的那些
+    （「关闭 / 取消 / 知道了」）点了**不会关窗**——旧实现只在有 `onClick` 时才 `close()`。
+    现在一律关闭，并允许 `onClick` 返回 `false` 表示「校验没过，留在原地」。
+  - **微软登录（M2）**：新增 `auth/MicrosoftAuthClient`；改 `Account`（+`refreshToken`/`skinUrl`/
+    `microsoft(...)`/`withMicrosoftTokens(...)`）、`AccountStore` 随记录序列化、`AuthServiceImpl`
+    （`startMicrosoftLogin` / `completeMicrosoftLogin` / `refreshAccount` 微软分支 /
+    `ensureMicrosoftTokenFresh`）、`GameServiceImpl`（启动前自动续期）；proto 新增
+    `AUTH_FLOW_BROWSER_REDIRECT` 与 `CompleteMicrosoftLogin`；Rust 新增
+    `start_microsoft_login` / `complete_microsoft_login` / `open_external_url`，`AccountDto` 补 `skinUrl`；
+    UI 账户页新增微软登录向导与 `msa-*` 样式，`api.ts` / `dev-browser.ts` 同步。
+  **用户会自己上传仓库**，不要自作主张提交或清理已有修改。
+- **`dist/` 已 gitignore**。本轮已重新出包 `1.0.0-preview.1`（安装包 + 便携版 + `SHA256SUMS.txt`；
+  具体大小与校验和见 `dist/` 与 `docs/RELEASE.md`）。旧版归档在 `dist/previous/`。
+- **版本号**：`1.0.0-preview.1`（四端一致，`:core:checkVersion` 校验）。
+- **冒烟当前结论（本轮，配代理后完整跑通）**：**基础全量冒烟全部 PASS**（21 分 05 秒）——
+  原版 1.20.1 / Fabric / Quilt / 双源内容 / `.mrpack` / **Forge 47.4.28 强制 SHA1 重装
+  （35092 帧安装器日志 34166 帧、518 秒、退出码 0、JSON 校验 PASS）**，Shutdown 后 Core 退出；
+  另有 **Forge 启动快速复核 PASS**（862 帧 / 失败 0 / IN_GAME / 43 秒，日志 `smoke-*` 全量脱敏）。
+  未跑扩展模式（`AETHER_SMOKE_LAUNCH_FORGE`）与原版 1.21.1 / NeoForge 专项；
+  它们的历史证据（NeoForge 21.1.265：安装 10112 帧 + 启动 1680 帧 IN_GAME）仍有效。
+  **教训**：无代理时 Forge 段会 3×1200 秒超时白等近 3 小时——跑完整冒烟前先确认代理可用。
+- **快速复核**：见 `docs/DEVELOPMENT.md §4.1`，复用 TEMP 安全目录中的已安装版本，
+  不重新查清单或安装；游戏全量脱敏日志在该目录的 `smoke-<label>-game.log`。
+  本轮可复用目录：`%TEMP%\aether-core-smoke18176613860675775780`（含 1.20.1 / Fabric / Quilt / Forge 版本）。
+- 接手时只检查与当前测试有关的残留 `java.exe` / `javaw.exe`，核对命令行、PID 与所属目录后
+  才决定是否停止；不要宽泛匹配并强杀用户游戏或其它任务。
+
+---
+
+## 9. 建议的接手顺序
+
+1. 先读本文与 `docs/ROADMAP.md`：**M1 / M1.5（考古）/ M2（微软登录）/ M3（整合包补齐 + 本地内容管理）/
+   M4（设置面，含 Java 运行时安装）已完成**；M5 进行中（内容浏览 + Java 页 + 退出面板已重做）。
+   下一步是 M5 剩余的视图（世界/数据包、游戏设置页、皮肤库）与代码分割，然后定 `1.0.0-rc.1`。
+2. 检查测试相关残留进程与环境开关；跑 `./gradlew.bat :core:build :core:checkVersion`，
+   记录最近统计，不沿用旧总数。**注意：不要设 `AETHER_HOME` / `AETHER_GAME_DIR` 指向测试临时目录之外**
+   （会让 `ModpackExporterTest` 等 5 个用例按设计失败，见 §7 第 34 条）。
+3. 网络受限时先设 `AETHER_HTTP_PROXY`（例如 `http://127.0.0.1:7897`），
+   否则官方 maven / `resources.download.minecraft.net` / GitHub 资产域会超时；
+   不要用"跳过校验"来绕过（理由见 §7 第 20 条、第 35 条）。
+   **跑 `:core:smokeClient` 前务必先确认代理可用**——Forge 段每轮 3 次 × 1200 秒超时，
+   网络不通会白等近 3 小时（2026-11-02 实测）。
+4. 复验顺序建议：`JavaDownloadSmokeTest`（联网，清单 + 官方 SHA256）→ `InstallerChecksumSmokeTest`
+   （联网，只验 SHA1 + installer 下载）→ NeoForge 专项 → 考古版本专项 → 基础全量冒烟 → 扩展冒烟
+   （`AETHER_SMOKE_LAUNCH_FORGE`）。
+5. 微软登录还需要一次**真实账号**的端到端验证（本项目没有测试账号）：登录 → 启动游戏显示正版皮肤
+   → 断网/改系统时间验证 refresh 续期。验完再把 §3 表格里的 △ 改成 ✓。
+6. 每个里程碑收尾都要跑：`:core:build` → `pnpm --dir ui build` → `cargo build` →
+   （改 UI 时）生产 UI 自检 → 相关冒烟 → 文档同步；发布时重新出包并实装，本轮不提交。
+7. 只改 UI 的轮次至少要跑 `pnpm --dir ui build` + `node scripts/serve-dist.mjs ui/dist 4174` +
+   `SHOT_BASE=… node scripts/ui-check.mjs`，并核对 `dist/assets/index-*.js`
+   体积没有异常增长（本轮 489.11 kB，AGPL 正文单独切块）。
