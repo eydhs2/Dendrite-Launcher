@@ -455,7 +455,7 @@ function MicrosoftLoginWizard({ onSuccess }: { onSuccess: (account: Account) => 
           <Icon name="key" size={17} />
           <span>
             还没有配置 Azure 应用 ID。微软已经拦停「借别家启动器 client id + 手动粘贴授权码」的旧做法，
-            所以现在必须用你自己的应用（免费注册，约 10 分钟）。
+            所以现在必须用你自己的应用；而自建应用又要 Xbox 开发者计划获批才能登录 Minecraft。
           </span>
         </div>
         <ol className="msa-steps">
@@ -464,16 +464,21 @@ function MicrosoftLoginWizard({ onSuccess }: { onSuccess: (account: Account) => 
             「应用注册」→「新注册」。
           </li>
           <li>
-            支持的账户类型选 <strong>「仅此组织目录中的账户」的最后一个：仅个人 Microsoft 账户</strong>
+            支持的账户类型选最后一个：<strong>仅个人 Microsoft 账户</strong>
             （选错会拿不到 Xbox 身份）。
           </li>
           <li>
-            重定向 URI 选平台 <strong>「移动和桌面应用程序」</strong>，填
+            重定向 URI 平台选 <strong>「移动和桌面应用程序」</strong>，填
             <code className="selectable"> http://localhost </code>。
           </li>
           <li>
-            到「身份验证」页把 <strong>「允许公共客户端流」</strong> 勾上（不勾会回
+            「身份验证」页把 <strong>「允许公共客户端流」</strong> 勾上（不勾会回
             AADSTS7000218）。
+          </li>
+          <li>
+            <strong>申请 Xbox 开发者计划（ID@Xbox）并通过</strong> —— 这一步才决定
+            <code>XboxLive.signin</code> 能不能用；没获批时登录会止步于
+            <code> 403 Invalid app registration</code>。
           </li>
           <li>把「应用程序(客户端) ID」这串 GUID 填到 设置 → 账户。</li>
         </ol>
@@ -481,7 +486,19 @@ function MicrosoftLoginWizard({ onSuccess }: { onSuccess: (account: Account) => 
           <Button icon="settings" onClick={() => navigate({ page: "settings", tab: "accounts" })}>
             去设置里填写
           </Button>
+          <Button
+            variant="tonal"
+            icon="external"
+            onClick={() =>
+              void openExternalUrl("https://developer.microsoft.com/games/publish").catch(() => {})
+            }
+          >
+            Xbox 开发者计划
+          </Button>
         </div>
+        <p className="muted">
+          在获批之前，离线账户与外置认证（LittleSkin 等）照常可用 —— 只是没有正版皮肤。
+        </p>
       </div>
     );
   }
@@ -570,6 +587,27 @@ function MicrosoftLoginWizard({ onSuccess }: { onSuccess: (account: Account) => 
         <div className="banner banner-error">
           <Icon name="error" size={17} />
           <span>{error}</span>
+        </div>
+      )}
+
+      {phase === "failed" && /Xbox 开发者|app registration|应用 ID 不被微软|未被批准/i.test(error) && (
+        <div className="row-actions">
+          <Button
+            variant="tonal"
+            icon="external"
+            onClick={() =>
+              void openExternalUrl("https://developer.microsoft.com/games/publish").catch(() => {})
+            }
+          >
+            去看 Xbox 开发者计划
+          </Button>
+          <Button
+            variant="tonal"
+            icon="external"
+            onClick={() => void openExternalUrl("https://aka.ms/AppRegInfo").catch(() => {})}
+          >
+            应用注册说明
+          </Button>
         </div>
       )}
 

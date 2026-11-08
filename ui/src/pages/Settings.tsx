@@ -17,6 +17,7 @@ import {
   getInstanceDefaults,
   getLauncherSettings,
   listGameDirectories,
+  openExternalUrl,
   pickFile,
   pickFolder,
   removeGameDirectory,
@@ -1243,36 +1244,79 @@ function AccountSettings() {
           className="chip chip-action"
           onClick={() => setShowGuide((value) => !value)}
         >
-          {showGuide ? "收起注册步骤" : "怎么注册一个？（免费，约 10 分钟）"}
+          {showGuide ? "收起注册步骤" : "怎么注册一个？（免费，但有两个前提）"}
         </button>
 
         {showGuide && (
-          <ol className="msa-steps">
-            <li>
-              打开 <code className="selectable">portal.azure.com</code>，进
-              「Microsoft Entra ID」→「应用注册」→「新注册」。
-            </li>
-            <li>
-              支持的账户类型选最后一个：
-              <strong>「仅个人 Microsoft 账户」</strong>
-              （选成"组织目录"会拿不到 Xbox 身份）。
-            </li>
-            <li>
-              重定向 URI 平台选 <strong>「移动和桌面应用程序」</strong>，值填
-              <code className="selectable"> http://localhost </code>。
-            </li>
-            <li>
-              「身份验证」页勾上 <strong>「允许公共客户端流」</strong>，否则会回
-              AADSTS7000218。
-            </li>
-            <li>复制「应用程序(客户端) ID」填到上面的输入框，保存后去账户页登录。</li>
-          </ol>
+          <>
+            <div className="banner banner-warning">
+              <Icon name="warning" size={17} />
+              <span>
+                <strong>第二条前提不是随便能过的</strong>：Minecraft 服务只承认在
+                <strong> Xbox 开发者计划（ID@Xbox）</strong>里获批的应用。自己注册的 Azure 应用即使配置全对，
+                登录到最后一步也会被拒（<code>403 Invalid app registration</code>）。
+                这一条我们无法代劳，也绕不过去。
+              </span>
+            </div>
+            <ol className="msa-steps">
+              <li>
+                打开 <code className="selectable">portal.azure.com</code>，进
+                「Microsoft Entra ID」→「应用注册」→「新注册」。
+              </li>
+              <li>
+                支持的账户类型选最后一个：<strong>「仅个人 Microsoft 账户」</strong>
+                （选成"组织目录"会拿不到 Xbox 身份）。
+              </li>
+              <li>
+                重定向 URI 平台选 <strong>「移动和桌面应用程序」</strong>，值填
+                <code className="selectable"> http://localhost </code>。
+              </li>
+              <li>
+                「身份验证」页勾上 <strong>「允许公共客户端流」</strong>，否则会回
+                AADSTS7000218。
+              </li>
+              <li>
+                复制「应用程序(客户端) ID」填到上面的输入框。
+              </li>
+              <li>
+                <strong>申请 Xbox 开发者计划并通过</strong>（这一步才是真正的门槛）：到
+                「Xbox 开发者计划」注册，签署 NDA、准备一个可用于提交的游戏条目，获批后
+                <code>XboxLive.signin</code> 才会对你的应用生效。
+              </li>
+            </ol>
+            <div className="row-actions">
+              <Button
+                variant="tonal"
+                icon="external"
+                onClick={() => void openExternalUrl("https://developer.microsoft.com/games/publish")}
+              >
+                Xbox 开发者计划
+              </Button>
+              <Button
+                variant="tonal"
+                icon="external"
+                onClick={() => void openExternalUrl("https://aka.ms/AppRegInfo")}
+              >
+                应用注册说明（AppRegInfo）
+              </Button>
+              <Button
+                variant="tonal"
+                icon="external"
+                onClick={() => void openExternalUrl("https://portal.azure.com")}
+              >
+                Azure 门户
+              </Button>
+            </div>
+          </>
         )}
 
         <p className="muted">
           旧的「借官方启动器 client id + 手动粘贴授权码」方案已被微软拦停（授权后会停在
           「你已进入一个通常不会显示的页面」警告页），所以现在只支持自建应用的标准 OAuth。
           也支持环境变量 <code>AETHER_MS_CLIENT_ID</code>，优先级低于这里的配置。
+          <br />
+          <strong>在 Xbox 开发者计划获批之前</strong>，请用下面的「离线账户」或「外置认证服务器」
+          （LittleSkin 等）—— 存档与联机都不受影响，只是没有正版皮肤。
         </p>
       </Card>
     </div>

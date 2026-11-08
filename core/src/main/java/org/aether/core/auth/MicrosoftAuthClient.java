@@ -738,6 +738,16 @@ public final class MicrosoftAuthClient {
             }
             return json;
         }
+        // Minecraft 服务对「未被批准的 Azure 应用」直接回 403 + 一段纯文本，
+        // 既不是 JSON 也没有 OAuth error 字段。用户填的 client id 本身没错，
+        // 缺的是 Xbox 开发者计划对 `XboxLive.signin` 的授权，必须单独翻译。
+        if (looksLikeUnapprovedApp(response.statusCode(), response.body())) {
+            throw new AuthException("app_registration_denied",
+                    "微软拒绝了这个应用 ID：Minecraft 服务不承认它（403 Invalid app registration）。"
+                            + "这不是填错了 ID —— 自建 Azure 应用要访问 Minecraft 登录，"
+                            + "必须先加入 Xbox 开发者计划（ID@Xbox）并通过审核，"
+                            + "之后 XboxLive.signin 权限才会生效。详见 设置 → 账户 里的说明。");
+        }
         // OAuth 错误体：{"error":"invalid_grant","error_description":"..."}
         String oauthError = json == null ? null : optional(json, "error");
         if (oauthError != null && "invalid_grant".equalsIgnoreCase(oauthError)) {
@@ -755,6 +765,24 @@ public final class MicrosoftAuthClient {
         throw new AuthException("http_" + response.statusCode(),
                 fallbackMessage + "（HTTP " + response.statusCode()
                         + (description == null || description.isBlank() ? "" : "，" + decode(description)) + "）");
+    }
+
+    /**
+     * 响应是不是「应用未被批准访问 Minecraft 服务」。
+     *
+     * <p>识别两类证据：HTTP 403，或响应体里出现 Minecraft 服务那把钥匙
+     * （{@code Invalid app registration} / {@code aka.ms/AppRegInfo}）。
+     * 只有前者没有后者时不敢一律当"未批准"——403 也可能是令牌过期。
+     */
+    static boolean looksLikeUnapprovedApp(int status, String body) {
+        if (body == null) {
+            return false;
+        }
+        String lower = body.toLowerCase(java.util.Locale.ROOT);
+        boolean marker = lower.contains("invalid app registration")
+                || lower.contains("appreginfo")
+                || lower.contains("app registration");
+        return marker && (status == 403 || status == 401);
     }
 
     /** XSTS 常见错误码的中文解释。 */

@@ -434,6 +434,17 @@ Rust 外壳（Tauri 2）──gRPC(tonic)──> Java 21 Core（无 UI）
 42. **`--force` 重跑联网测试前先确认代理活着**：本轮 `AETHER_SMOKE=true --tests "*LoaderInstall*"`
     因为代理（127.0.0.1:7897）中途被关，5 项全部 `ConnectException`。看到 `ConnectException` 先测端口，
     不要以为是代码回归。
+43. **自建 Azure 应用要用 `XboxLive.signin`，必须先过 Xbox 开发者计划**（本轮查证）：
+    配置全对（公共客户端流 / 重定向 / 个人账户）也照样被 Minecraft 服务拒成
+    `403 Invalid app registration`。微软 Q&A 的官方口径是"注册 Xbox 开发者计划（ID@Xbox）后才能用"，
+    而 ID@Xbox 明确说不处理第三方启动器这类请求。**所以这条路不是纯技术问题**：
+    代码可以写完整，但能否登录取决于用户是否获批。界面必须写清（设置 → 账户 的指引现在 6 步，
+    第 6 步就是申请计划），并把 403 那串英文翻成"你的应用还没被批准"
+    （`MicrosoftAuthClient.looksLikeUnapprovedApp`）。获批前产品要引导用户走离线账户 / 外置认证，
+    别让微软登录成为唯一路径。证据：
+    [Q&A 5768276](https://learn.microsoft.com/en-us/answers/questions/5768276/how-to-get-xboxlive-signin-permission-for-azure-ap)、
+    [Q&A 5971906](https://learn.microsoft.com/en-us/answers/questions/5971906/xboxlive-signin-minecraft-services-access-for-an-i)。
+
 ---
 
 ## 8. 当前工作区状态（新会话先看这里）

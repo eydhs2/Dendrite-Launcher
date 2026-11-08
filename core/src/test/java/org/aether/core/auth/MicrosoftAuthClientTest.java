@@ -86,6 +86,41 @@ class MicrosoftAuthClientTest {
     }
 
     @Test
+    void unapprovedAppRegistrationIsRecognised() {
+        // Minecraft 服务对未获批应用的真实响应（纯文本，不是 JSON）
+        String body = "{\"error\":\"Invalid app registration, see https://aka.ms/AppRegInfo\"}";
+        assertTrue(MicrosoftAuthClient.looksLikeUnapprovedApp(403, body));
+        assertTrue(MicrosoftAuthClient.looksLikeUnapprovedApp(401, "Invalid app registration"));
+        // 只是令牌过期 / 一般 403，不能误判成"应用未获批"
+        assertFalse(MicrosoftAuthClient.looksLikeUnapprovedApp(403, "{\"error\":\"invalid_grant\"}"));
+        assertFalse(MicrosoftAuthClient.looksLikeUnapprovedApp(200, "Invalid app registration"));
+        assertFalse(MicrosoftAuthClient.looksLikeUnapprovedApp(403, null));
+    }
+
+    @Test
+    void modernFlowUsesPkceAndItsOwnEndpoints() {
+        // 自建应用的标准 OAuth：v2.0 端点 + S256 challenge + XboxLive.signin scope
+        MicrosoftAuthClient.Method method =
+                MicrosoftAuthClient.Method.modern("00000000-1111-2222-3333-444444444444",
+                        "http://localhost:51234/aether/callback");
+        String verifier = MicrosoftAuthClient.newCodeVerifier();
+        assertTrue(verifier.length() >= 43 && verifier.length() <= 128, "verifier 长度不合规：" + verifier.length());
+        String challenge = MicrosoftAuthClient.codeChallengeOf(verifier);
+        assertEquals(43, challenge.length(), "S256 challenge 应是 43 字符 base64url");
+        assertFalse(challenge.contains("="), "challenge 必须去掉 base64 填充");
+
+        String url = new MicrosoftAuthClient().authorizeUrlModern(
+                method, method.redirectUri(), "st-1", challenge);
+        assertTrue(url.startsWith(MicrosoftAuthClient.MODERN_AUTHORIZE_URL + "?"), url);
+        Map<String, String> params = MicrosoftAuthClient.parseQueryLike(url);
+        assertEquals(method.clientId(), params.get("client_id"));
+        assertEquals("http://localhost:51234/aether/callback", params.get("redirect_uri"));
+        assertEquals(challenge, params.get("code_challenge"));
+        assertEquals("S256", params.get("code_challenge_method"));
+        assertEquals("XboxLive.signin offline_access", params.get("scope"));
+        assertTrue(method.prefixedTicket(), "v2.0 令牌给 XBL 时必须带 d= 前缀");
+    }
+    @Test
     void normalisesMicrosoftUuid() {
         assertEquals("069a79f4-44e9-4726-a5be-fca90e38aaf5",
                 MicrosoftAuthClient.normalizeUuid("069a79f444e94726a5befca90e38aaf5"));

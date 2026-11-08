@@ -354,6 +354,21 @@ exit / 独立 crash_hint / EOF。主动 stop 后非零退出不应被当作早�
 | 错误可读 | AADSTS700016（应用不在个人账户目录）/ 7000218（没开公共客户端流）/ 65001（未同意）/ 50020（账号类型不符）等都有中文解释；XSTS 2148916233·6235·6238 照旧翻译 |
 | 安全边界 | 令牌只在 Core 内；回调只监听回环地址、校验 `state`、用完即关；`CompleteMicrosoftLogin` 保留但直接回"该流程已停用" |
 
+### 5.0.1 准入现实：为什么"填个 client id"还不够
+
+这是本项目最容易被低估的一道墙，写清楚以免下次又白折腾：
+
+| 事实 | 证据 |
+| --- | --- |
+| 自建 Azure 应用即使**配置全对**（公共客户端流 ✓ / 重定向 ✓ / 多租户+个人账户 ✓），调用 `login_with_xbox` 仍会被 Minecraft 服务拒成 `403 Invalid app registration` | Microsoft Q&A [5768276](https://learn.microsoft.com/en-us/answers/questions/5768276/how-to-get-xboxlive-signin-permission-for-azure-ap)（2026-02，提问者的配置清单与本项目完全一致） |
+| 官方回答：需要**注册 Xbox 开发者计划**（[developer.microsoft.com/games/publish](https://developer.microsoft.com/games/publish)），独立开发者通常走 **ID@Xbox**；加入后才能用 `XboxLive.signin` | 同上被采纳的回答 |
+| ID@Xbox 的支持邮箱明确表示**不管第三方启动器**这类请求，且申请要提交一个"可用于提交的游戏" | Microsoft Q&A [5971906](https://learn.microsoft.com/en-us/answers/questions/5971906/xboxlive-signin-minecraft-services-access-for-an-i)（2026-08） |
+| 旧方案（借官方启动器 client id + 手动粘授权码）也会被拦：授权后停在「你已进入一个通常不会显示的页面 / 决不要分享此 URL」 | 本项目 2026-11 实测 |
+| 旧方案里"用官方 client id 打 Azure v2 设备码端点"返回 400（它不是 Azure AD 应用） | 本项目实测（`MicrosoftAuthClientTest.realDeviceCodeEndpointRejectsOfficialClientId`） |
+
+**因此本项目的定位**：微软登录的**代码路径完整可用**，但能否真的登进去取决于用户自己有没有获批的 Azure 应用。
+在获批之前，界面必须明确写"需要 Xbox 开发者计划"，并引导用户走离线账户 / 外置认证；
+登录撞墙时把 `403 Invalid app registration` 翻译成"你的应用还没被批准"，而不是抛一个 HTTP 码。
 **注册步骤（界面里有同一份）**：Azure 门户 → Microsoft Entra ID → 应用注册 → 新注册；
 账户类型选「仅个人 Microsoft 账户」；重定向 URI 平台选「移动和桌面应用程序」填 `http://localhost`；
 「身份验证」里勾上「允许公共客户端流」；把「应用程序(客户端) ID」填进 设置 → 账户。
