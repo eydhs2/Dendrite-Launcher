@@ -293,6 +293,27 @@ function LaunchCenter() {
 
       <div className="home-bottom">
         {session && <PhaseStepper sessionId={session.phase} running={running} crashed={session.crashed} />}
+        {/* 启动失败 ≠ 崩溃：环境问题（Java / 参数 / 库缺失）只在这里提示，不弹崩溃面板 */}
+        {session?.launchFailed && (
+          <div className="banner banner-warning home-crash-banner">
+            <Icon name="error" size={17} />
+            <span>
+              启动失败（卡在{" "}
+              <code>{session.failurePhase ? PHASE_LABELS[session.failurePhase] ?? session.failurePhase : "启动阶段"}</code>
+              ，退出码 {session.exitCode ?? "—"}）
+            </span>
+            <Button variant="text" icon="terminal" onClick={() => setConsoleOpen(true)}>
+              看日志
+            </Button>
+            <Button
+              variant="text"
+              icon="coffee"
+              onClick={() => navigate({ page: "settings", tab: "java" })}
+            >
+              检查 Java
+            </Button>
+          </div>
+        )}
         {session?.crashed && session.crashRuleId && (
           <div className="banner banner-warning home-crash-banner">
             <Icon name="warning" size={17} />
@@ -545,8 +566,12 @@ function GameConsole({ instanceId, onClose }: { instanceId: string; onClose: () 
           游戏日志
           {session?.running && <Badge tone="success">运行中</Badge>}
           {!session?.running && session?.exitCode !== null && session && (
-            <Badge tone={session.crashed ? "error" : "default"}>
-              已退出 · code {session.exitCode}
+            <Badge tone={session.crashed ? "error" : session.launchFailed ? "warning" : "default"}>
+              {session.crashed
+                ? `崩溃退出 · code ${session.exitCode}`
+                : session.launchFailed
+                  ? `启动失败 · code ${session.exitCode}`
+                  : `已退出 · code ${session.exitCode}`}
             </Badge>
           )}
         </span>

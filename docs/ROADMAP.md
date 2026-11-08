@@ -14,14 +14,14 @@ CurseForge zip 导入 + `.mrpack` 导出）、本地模组检查、材质/光影
 **M1.5 考古兼容层**（Pre-Classic～Beta）、**M2 微软正版登录**（免 Azure 注册）、
 **M3 整合包补齐 + 本地内容管理**（仅剩 CurseForge 在线浏览）、**M4 设置面补齐**（含 Java 运行时时装）
 均已完成；**M5 进行中**：资源下载页已按内容平台重做（严禁品牌元素）、Java 已并入设置。
-版本已提到 `1.0.0-preview.1` 并跑完出包脚本。
+版本已提到 `1.0.0-preview.2` 并跑完出包脚本。
 
 | 差距 | 影响 | 状态 |
 | --- | --- | --- |
 | Forge / NeoForge 安装与启动验收 | 两条路径都已实测 IN_GAME；installer SHA1 需可访问官方 maven（受限网络配 `AETHER_HTTP_PROXY`） | **已完成** |
 | 考古版本（Pre-Classic/Classic/Indev/Infdev/Alpha/Beta） | 官方清单里的远古版本可装可启动；Indev 与部分构建官方从未公开 → 标注[已失传] | **已完成** |
 | 出站代理 | 所有 HttpClient 与 installer 子进程统一走代理；设置页已可编辑并回显生效来源 | **已完成（能力 + 入口）** |
-| 微软登录 | **已实现**：官方第一方 client id + `login.live.com` 旧版授权端点，无需 Azure 注册/Xbox 白名单；端点级联网验证已过，真实账号 E2E 待用户验证 | 已完成（P0） |
+| 微软登录 | **已重做**：旧「借官方启动器 client id + 手动粘授权码」被微软拦停，改为自建 Azure 应用的标准 OAuth（PKCE 本机回调 / 设备码双通道）；真实账号 E2E 待用户提供 client id 后验证 | 已完成（代码）/ △ 待真人验证 |
 | Java 运行时自动下载 | **已完成**：官方 Adoptium 清单 + SHA256 校验 + 解压自检；配代理后实测装完 Java 17（182.3 MiB / 179 秒，含自检与扫描闭环） | **已完成** |
 | CurseForge 整合包（zip + manifest.json） | **本地 zip 已支持**（按 projectID+fileID 回查文件）；在线浏览仍只接 Modrinth | 部分完成 |
 | 整合包导出（实例 → `.mrpack`） | 端到端冒烟通过（2 文件 / 271735 字节，sha1 与 zip 内容逐项校对）；`files[]` 恒空，不伪造下载地址 | **已完成** |

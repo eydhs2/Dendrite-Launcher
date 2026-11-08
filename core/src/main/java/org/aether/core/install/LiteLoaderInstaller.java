@@ -36,8 +36,17 @@ import java.util.Locale;
  *       {@code mainClass = launchwrapper.Launch}、{@code --tweakClass <tweakClass>}。</li>
  * </ol>
  *
- * <p>已知边界：LiteLoader 已停更，官方清单只覆盖 1.5.2～1.12.2；1.13+ 没有任何版本，
- * 这里会直接返回空列表而不是硬造一个。
+ * <p>已知边界（2026-11 逐条实测）：
+ * <ul>
+ *   <li>官方清单 {@code dl.liteloader.com/versions/versions.json} 可用（HTTP 200，49KB），
+ *       只覆盖 1.5.2～1.12.2；1.13+ 没有任何版本，这里直接返回空列表而不是硬造一个。</li>
+ *   <li>{@code repo.mumfrey.com} 两个路径都 404；{@code dl.liteloader.com/repo/} 通，
+ *       但那上面的 jar 与清单 md5 **不是同一份文件**（见 {@link #candidateUrls}）。</li>
+ *   <li>真正可用的是 {@code dl.liteloader.com/versions/} 这条路径：1.10.2 / 1.12 /
+ *       1.12.2 / 1.7.10 下载后 md5 与清单完全一致。</li>
+ *   <li>只有 SNAPSHOT 的版本（如 1.8.9）镜像上的字节与清单 md5 不符，安装会被**拒绝**
+ *       ——宁可装不上，也不装一份对不上账的 jar。</li>
+ * </ul>
  */
 public final class LiteLoaderInstaller {
 
@@ -185,30 +194,72 @@ public final class LiteLoaderInstaller {
         String md5 = artefact.has("md5") ? artefact.get("md5").getAsString() : "";
         String build = artefact.has("build") ? artefact.get("build").getAsString() : "";
         return new Option(mcVersion, version, build, tweakClass, List.copyOf(libraries),
-                mavenJarUrl(repoUrl, version, file), file, md5);
+                mavenJarUrl(repoUrl, file), file, md5);
     }
 
-    /** 拼 maven 风格 jar 地址：{@code <repo>com/mumfrey/liteloader/<version>/<file>}。 */
-    static String mavenJarUrl(String repoUrl, String version, String fileName) {
+    /** 拼 maven 风格 jar 地址：{@code <repo>com/mumfrey/liteloader/<目录>/<file>}。 */
+    static String mavenJarUrl(String repoUrl, String fileName) {
         String base = repoUrl.endsWith("/") ? repoUrl : repoUrl + "/";
-        return base + "com/mumfrey/liteloader/" + version + "/" + fileName;
+        return base + "com/mumfrey/liteloader/" + artifactDirectory(fileName) + "/" + fileName;
     }
 
     /**
-     * 同一 artefact 的候选下载地址（按优先级）。
+     * 制品在 maven 里的目录名——**必须从文件名里抠，不能用清单的 {@code version} 字段**。
      *
-     * <p>为什么要多个：实测 {@code dl.liteloader.com/repo} 上的
-     * {@code liteloader-1.10.2.jar} 与官方清单给的 md5 **不一致**（清单 md5
-     * {@code 8a7c21f3…}，实下载 {@code d9c3f8d0…}），说明镜像被重建过或清单过期。
-     * 这里挨个试，只有 md5 对得上的才被接受——绝不接受"校验对不上但先装上再说"。
+     * <p>实测反例：1.7.10 的清单写 {@code version=1.7.10_04}、{@code file=liteloader-1.7.10.jar}，
+     * 而仓库里只有 {@code .../liteloader/1.7.10/liteloader-1.7.10.jar}
+     * （用 {@code 1.7.10_04} 拼出来的地址是 404）。文件名与目录名一致才是这里的真规则。
      */
-    static List<String> candidateUrls(String repoUrl, String version, String fileName) {
+    static String artifactDirectory(String fileName) {
+        if (fileName == null) {
+            return "";
+        }
+        String name = fileName.trim();
+        if (name.startsWith("liteloader-")) {
+            name = name.substring("liteloader-".length());
+        }
+        if (name.toLowerCase(Locale.ROOT).endsWith(".jar")) {
+            name = name.substring(0, name.length() - 4);
+        }
+        return name;
+    }
+
+    /**
+     * 同一 artefact 的候选下载地址（按"实测可信度"排序，首个优先）。
+     *
+     * <p>2026-11 实测结论（决定了这个顺序）：
+     * <ul>
+     *   <li>{@code https://dl.liteloader.com/versions/com/mumfrey/liteloader/<目录>/<文件>} ——
+     *       字节与官方清单 md5 **一致**（1.10.2、1.12、1.12.2、1.7.10 逐个核对过），首选；</li>
+     *   <li>{@code http://dl.liteloader.com/repo/...}（清单里 {@code repo.url} 默认值）——
+     *       同样存在，但**是另一份文件**：1.10.2 实测 743,668 字节 / md5 {@code d9c3f8d0…}，
+     *       与清单的 {@code 8a7c21f3…} 不符，所以排在后面且会被校验挡掉；</li>
+     *   <li>{@code repo.mumfrey.com}（清单里 snapshots 的 {@code repo.url}）—— 实测 404，
+     *       只作为历史候选留着，避免换网络后漏掉。</li>
+     * </ul>
+     * 排序不是"哪个先返回就用哪个"：每个候选下载后都必须通过清单 md5 校验才会被采用。
+     */
+    static List<String> candidateUrls(String manifestRepoUrl, String fileName) {
         java.util.LinkedHashSet<String> urls = new java.util.LinkedHashSet<>();
-        urls.add(mavenJarUrl(repoUrl, version, fileName));
-        urls.add(mavenJarUrl("http://dl.liteloader.com/repo/", version, fileName));
-        urls.add(mavenJarUrl("https://repo.mumfrey.com/repository/releases/", version, fileName));
-        urls.add(mavenJarUrl("http://repo.mumfrey.com/repository/releases/", version, fileName));
+        urls.add(mavenJarUrl("https://dl.liteloader.com/versions/", fileName));
+        urls.add(mavenJarUrl("http://dl.liteloader.com/versions/", fileName));
+        if (manifestRepoUrl != null && !manifestRepoUrl.isBlank()) {
+            urls.add(mavenJarUrl(manifestRepoUrl, fileName));
+        }
+        urls.add(mavenJarUrl("http://dl.liteloader.com/repo/", fileName));
+        urls.add(mavenJarUrl("https://repo.mumfrey.com/repository/releases/", fileName));
+        urls.add(mavenJarUrl("http://repo.mumfrey.com/content/repositories/releases/", fileName));
+        urls.add(mavenJarUrl("http://repo.mumfrey.com/content/repositories/snapshots/", fileName));
         return List.copyOf(urls);
+    }
+
+    /** 从 {@code <repo>com/mumfrey/liteloader/<目录>/<文件>} 反推 repo 前缀；取不到返回空串。 */
+    static String repoBaseOf(String jarUrl) {
+        if (jarUrl == null) {
+            return "";
+        }
+        int index = jarUrl.indexOf("/com/mumfrey/liteloader/");
+        return index < 0 ? "" : jarUrl.substring(0, index + 1);
     }
 
     // ------------------------------------------------------------------
@@ -240,8 +291,7 @@ public final class LiteLoaderInstaller {
         long bytes = 0;
         String acceptedUrl = "";
         List<String> mismatches = new ArrayList<>();
-        for (String url : candidateUrls(option.jarUrl().substring(0, option.jarUrl().lastIndexOf('/') + 1),
-                option.version(), option.fileName())) {
+        for (String url : candidateUrls(repoBaseOf(option.jarUrl()), option.fileName())) {
             log.accept("下载 LiteLoader " + option.version() + "：" + url);
             Path attempt = jar.resolveSibling(option.fileName() + ".part");
             try {

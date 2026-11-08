@@ -16,9 +16,15 @@ import org.aether.proto.v1.AddExternalAccountRequest;
 import org.aether.proto.v1.AddExternalServerRequest;
 import org.aether.proto.v1.AddOfflineAccountRequest;
 import org.aether.proto.v1.AuthAccount;
+import org.aether.proto.v1.AuthEvent;
+import org.aether.proto.v1.AuthFlow;
+import org.aether.proto.v1.AuthProgress;
 import org.aether.proto.v1.AuthServiceGrpc;
 import org.aether.proto.v1.BrowserLaunchRequest;
 import org.aether.proto.v1.CompleteMicrosoftLoginRequest;
+import org.aether.proto.v1.DeviceCodePrompt;
+import org.aether.proto.v1.ErrorCode;
+import org.aether.proto.v1.ErrorDetail;
 import org.aether.proto.v1.ExternalServer;
 import org.aether.proto.v1.ListAccountsResponse;
 import org.aether.proto.v1.ListExternalServersResponse;
@@ -141,13 +147,7 @@ public final class AuthServiceImpl extends AuthServiceGrpc.AuthServiceImplBase {
             if (account.isMicrosoft()) {
                 // 微软账号：用 refresh token 走一遍完整令牌链（refresh token 会轮换）
                 try {
-                    MicrosoftAuthClient.Result result = microsoft.refresh(
-                            MicrosoftAuthClient.OFFICIAL_PC, account.refreshToken());
-                    Account refreshed = account.withMicrosoftTokens(result.accessToken(),
-                            result.refreshToken(), result.skinUrl(), result.skinModel(),
-                            result.expiresAtMs());
-                    store.put(refreshed);
-                    LOG.info("微软账号令牌已刷新：{}", refreshed.username());
+                    Account refreshed = refreshMicrosoftAccount(account);
                     observer.onNext(toProto(refreshed, store.activeAccountId()));
                     observer.onCompleted();
                 } catch (MicrosoftAuthClient.AuthException e) {
@@ -310,6 +310,7 @@ public final class AuthServiceImpl extends AuthServiceGrpc.AuthServiceImplBase {
                     "default",
                     0,
                     "",
+                    "",
                     "");
 
             store.put(account);
@@ -333,79 +334,332 @@ public final class AuthServiceImpl extends AuthServiceGrpc.AuthServiceImplBase {
     // ------------------------------------------------------------------
 
     // ------------------------------------------------------------------
-    //  微软正版登录（官方第一方 client id，无需 Azure 注册 / Xbox 白名单）
+    //  微软正版登录（自建 Azure 应用 + 标准 OAuth 2.0）
+    //
+    //  为什么不再用「官方启动器 client id + login.live.com + 手动粘 code」：
+    //  那条路 2026 年被微软拦了——授权完成后浏览器会停在
+    //  「你已进入一个通常不会显示的页面 / 绝不要分享此 URL」的警告页，
+    //  拿不到可用的 code。现在只用自建 Azure 公共客户端的标准流程：
+    //   · 授权码 + PKCE，本机 loopback 收回调（无需任何粘贴）；
+    //   · 设备码，无浏览器环境兜底。
+    //  client id 必须由用户自己注册（设置页可填，或环境变量 AETHER_MS_CLIENT_ID）。
     // ------------------------------------------------------------------
 
+    /** 本机回调监听的地址：必须用 localhost 域，Azure 才认。 */
+    private static final String CALLBACK_PATH = "/aether/callback";
+
+    private volatile java.util.function.Supplier<String> microsoftClientIdSupplier = () -> "";
+
+    /** 由 CoreMain 注入：从配置/环境变量读取 Azure 应用 client id。 */
+    public void onMicrosoftClientId(java.util.function.Supplier<String> supplier) {
+        if (supplier != null) {
+            this.microsoftClientIdSupplier = supplier;
+        }
+    }
+
+    /** 本次登录实际要用的 client id：请求覆盖 > 配置/环境变量。 */
+    private String resolveClientId(String override) {
+        if (override != null && !override.isBlank()) {
+            return override.trim();
+        }
+        String configured = microsoftClientIdSupplier.get();
+        return configured == null ? "" : configured.trim();
+    }
+
     /**
-     * 第一步：把授权页地址交给前端（由 Rust 侧打开系统浏览器）。
+     * 第一步：启动登录流。
      *
-     * <p>为什么不做「回环监听自动回调」：官方第一方 client id 只允许
-     * {@code https://login.live.com/oauth20_desktop.srf} 这个桌面回调，
-     * 我们无权给它注册 {@code http://127.0.0.1:<port>}。所以流程是
-     * 「打开页面 → 用户登录 → 复制地址栏 URL → CompleteMicrosoftLogin」。
-     * 协议里不假装它是全自动的。
+     * <p>流式语义：先给一帧「打开这个页面 / 去输这个码」，然后 Core 自己等回调或轮询，
+     * 成功推 {@code account}，失败推 {@code error}。客户端取消流 = 用户放弃，Core 关监听。
      */
     @Override
     public void startMicrosoftLogin(StartMicrosoftLoginRequest request,
                                     StreamObserver<AuthEvent> observer) {
-        try {
-            String taskId = "msa-login-" + Long.toHexString(System.nanoTime());
-            long timeoutSeconds = request.getTimeoutSeconds() > 0
-                    ? request.getTimeoutSeconds() : 600;
-            String url = microsoft.authorizeUrl(MicrosoftAuthClient.OFFICIAL_PC, taskId);
-            LOG.info("微软登录：已生成授权页（client id {}，flow {}）",
-                    MicrosoftAuthClient.OFFICIAL_PC.clientId(), request.getFlow());
+        String taskId = "msa-login-" + Long.toHexString(System.nanoTime());
+        String clientId = resolveClientId(request.getClientId());
+        if (clientId.isBlank()) {
+            observer.onError(Status.FAILED_PRECONDITION
+                    .withDescription("还没有配置微软登录用的 Azure 应用 ID。"
+                            + "请到「设置 → 账户」填进去（或设环境变量 AETHER_MS_CLIENT_ID），"
+                            + "还没注册的话界面里有一步步的注册指引。")
+                    .asRuntimeException());
+            return;
+        }
+        long timeoutSeconds = request.getTimeoutSeconds() > 0 ? request.getTimeoutSeconds() : 300;
+        AuthFlow flow = request.getFlow();
 
+        // 取消时用来打断等待
+        java.util.concurrent.atomic.AtomicBoolean cancelled = new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.concurrent.atomic.AtomicReference<com.sun.net.httpserver.HttpServer> serverRef =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        if (observer instanceof io.grpc.stub.ServerCallStreamObserver<AuthEvent> server) {
+            server.setOnCancelHandler(() -> {
+                cancelled.set(true);
+                com.sun.net.httpserver.HttpServer http = serverRef.get();
+                if (http != null) {
+                    http.stop(0);
+                }
+            });
+        }
+
+        Thread.ofVirtual().name("aether-msa-login-", 0).start(() -> {
+            java.util.concurrent.atomic.AtomicLong sequence = new java.util.concurrent.atomic.AtomicLong();
+            try {
+                if (flow == AuthFlow.AUTH_FLOW_DEVICE_CODE) {
+                    runDeviceCodeFlow(taskId, clientId, timeoutSeconds, cancelled, sequence, observer);
+                } else {
+                    runLoopbackFlow(taskId, clientId, timeoutSeconds, cancelled, sequence, observer, serverRef);
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                emitAuthError(observer, sequence, taskId, "登录被中断");
+                observer.onCompleted();
+            } catch (MicrosoftAuthClient.AuthException e) {
+                LOG.warn("微软登录失败：{}（{}）", e.getMessage(), e.code());
+                emitAuthError(observer, sequence, taskId, e.getMessage());
+                observer.onCompleted();
+            } catch (RuntimeException e) {
+                LOG.error("微软登录异常", e);
+                emitAuthError(observer, sequence, taskId, "微软登录失败：" + e.getMessage());
+                observer.onCompleted();
+            } finally {
+                com.sun.net.httpserver.HttpServer http = serverRef.getAndSet(null);
+                if (http != null) {
+                    http.stop(0);
+                }
+            }
+        });
+    }
+
+    /** 授权码 + PKCE：起本机回环监听，浏览器授权后自动回到这里。 */
+    private void runLoopbackFlow(String taskId, String clientId, long timeoutSeconds,
+                                 java.util.concurrent.atomic.AtomicBoolean cancelled,
+                                 java.util.concurrent.atomic.AtomicLong sequence,
+                                 StreamObserver<AuthEvent> observer,
+                                 java.util.concurrent.atomic.AtomicReference<com.sun.net.httpserver.HttpServer> serverRef)
+            throws MicrosoftAuthClient.AuthException {
+
+        com.sun.net.httpserver.HttpServer http;
+        try {
+            http = com.sun.net.httpserver.HttpServer.create(
+                    new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 0), 0);
+        } catch (java.io.IOException e) {
+            throw new MicrosoftAuthClient.AuthException("loopback",
+                    "无法在本机开启回调端口（可能被杀软拦截）：" + e.getMessage(), e);
+        }
+        serverRef.set(http);
+        int port = http.getAddress().getPort();
+        String redirectUri = "http://localhost:" + port + CALLBACK_PATH;
+
+        String state = MicrosoftAuthClient.newCodeVerifier();
+        String verifier = MicrosoftAuthClient.newCodeVerifier();
+        String challenge = MicrosoftAuthClient.codeChallengeOf(verifier);
+
+        java.util.concurrent.CompletableFuture<String> codeFuture = new java.util.concurrent.CompletableFuture<>();
+        http.createContext(CALLBACK_PATH, exchange -> {
+            try {
+                java.util.Map<String, String> params = MicrosoftAuthClient.parseQueryLike(
+                        String.valueOf(exchange.getRequestURI().getRawQuery()));
+                String error = params.get("error");
+                String receivedState = params.get("state");
+                String code = params.get("code");
+                String body;
+                if (error != null && !error.isBlank()) {
+                    String description = params.getOrDefault("error_description", "");
+                    codeFuture.completeExceptionally(new MicrosoftAuthClient.AuthException(
+                            "oauth_" + error,
+                            "你在授权页拒绝了本次登录（" + error
+                                    + (description.isBlank() ? "" : "：" + description) + "）"));
+                    body = "<h3>登录未完成</h3><p>你在授权页面取消了登录，可以回到启动器重试。</p>";
+                } else if (receivedState == null || !receivedState.equals(state)) {
+                    codeFuture.completeExceptionally(new MicrosoftAuthClient.AuthException(
+                            "state_mismatch", "回调中的 state 与请求不匹配，已拒绝这次回调（防 CSRF）。"));
+                    body = "<h3>登录未完成</h3><p>回调校验失败，请回到启动器重试。</p>";
+                } else if (code == null || code.isBlank()) {
+                    codeFuture.completeExceptionally(new MicrosoftAuthClient.AuthException(
+                            "no_code", "回调里没有授权码，请重新登录。"));
+                    body = "<h3>登录未完成</h3><p>没有拿到授权码，请回到启动器重试。</p>";
+                } else {
+                    codeFuture.complete(code);
+                    body = "<h3>登录完成</h3><p>可以关闭这个页面，回到 Aether Launcher。</p>";
+                }
+                byte[] bytes = ("<!doctype html><meta charset=\"utf-8\">"
+                        + "<title>Aether Launcher</title>"
+                        + "<body style=\"font-family:system-ui;padding:40px;color:#222\">"
+                        + body + "</body>").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().add("Content-Type", "text/html; charset=utf-8");
+                exchange.sendResponseHeaders(200, bytes.length);
+                try (java.io.OutputStream out = exchange.getResponseBody()) {
+                    out.write(bytes);
+                }
+            } catch (RuntimeException | java.io.IOException e) {
+                LOG.debug("回调处理失败：{}", e.toString());
+            }
+        });
+        http.start();
+
+        String approveUrl = microsoft.authorizeUrlModern(
+                MicrosoftAuthClient.Method.modern(clientId, redirectUri), redirectUri, state, challenge);
+        LOG.info("微软登录（loopback）：已起回调端口 {}，等待浏览器授权", port);
+        emitAuthBrowser(observer, sequence, taskId, approveUrl, redirectUri, port, timeoutSeconds);
+
+        String code;
+        try {
+            code = codeFuture.get(timeoutSeconds, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (java.util.concurrent.TimeoutException e) {
+            throw new MicrosoftAuthClient.AuthException("timeout",
+                    "等了 " + timeoutSeconds + " 秒还没完成授权。可以重试，或在登录方式里改用「设备码」。");
+        } catch (java.util.concurrent.ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof MicrosoftAuthClient.AuthException auth) {
+                throw auth;
+            }
+            throw new MicrosoftAuthClient.AuthException("callback_failed",
+                    "回调处理失败：" + (cause == null ? "未知原因" : cause.getMessage()));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new MicrosoftAuthClient.AuthException("interrupted", "登录被中断");
+        } finally {
+            http.stop(0);
+            serverRef.set(null);
+        }
+        if (cancelled.get()) {
+            return;
+        }
+
+        emitAuthProgress(observer, sequence, taskId, "exchanging", "授权成功，正在换取令牌…");
+        MicrosoftAuthClient.Result result = microsoft.loginWithCodeModern(
+                MicrosoftAuthClient.Method.modern(clientId, redirectUri), redirectUri, code, verifier);
+        finishMicrosoftLogin(observer, sequence, taskId, result, clientId);
+    }
+
+    /** 设备码：用户在浏览器里输一次码，Core 轮询直到完成。 */
+    private void runDeviceCodeFlow(String taskId, String clientId, long timeoutSeconds,
+                                   java.util.concurrent.atomic.AtomicBoolean cancelled,
+                                   java.util.concurrent.atomic.AtomicLong sequence,
+                                   StreamObserver<AuthEvent> observer)
+            throws MicrosoftAuthClient.AuthException, InterruptedException {
+
+        MicrosoftAuthClient.Method method = MicrosoftAuthClient.Method.modern(clientId, "http://localhost");
+        MicrosoftAuthClient.DeviceCode device = microsoft.requestDeviceCode(method);
+        LOG.info("微软登录（设备码）：user_code={} uri={}", device.userCode(), device.verificationUri());
+        observer.onNext(AuthEvent.newBuilder()
+                .setTaskId(taskId)
+                .setSequence(sequence.incrementAndGet())
+                .setDeviceCode(DeviceCodePrompt.newBuilder()
+                        .setUserCode(device.userCode())
+                        .setVerificationUri(device.verificationUri())
+                        .setExpiresInSeconds(device.expiresIn())
+                        .setIntervalSeconds(device.intervalSeconds())
+                        .setMessage(device.message().isBlank()
+                                ? "在浏览器里打开上面的地址，输入这个码即可完成登录。"
+                                : device.message())
+                        .build())
+                .build());
+
+        long deadline = System.currentTimeMillis() + Math.min(timeoutSeconds, device.expiresIn()) * 1000L;
+        long interval = Math.max(2, device.intervalSeconds());
+        MicrosoftAuthClient.Result result = null;
+        while (System.currentTimeMillis() < deadline) {
+            if (cancelled.get()) {
+                return;
+            }
+            Thread.sleep(interval * 1000L);
+            try {
+                result = microsoft.pollDeviceCodeOnce(method, device.deviceCode());
+                break;
+            } catch (MicrosoftAuthClient.PendingException pending) {
+                // 用户还没输完码：继续等，不打扰界面
+                continue;
+            }
+        }
+        if (result == null) {
+            throw new MicrosoftAuthClient.AuthException("device_timeout",
+                    "设备码已过期，请重新获取一次。");
+        }
+        emitAuthProgress(observer, sequence, taskId, "exchanging", "授权成功，正在换取令牌…");
+        finishMicrosoftLogin(observer, sequence, taskId, result, clientId);
+    }
+
+    /** 登录收尾：保存账号、设为当前、推 account 帧。 */
+    private void finishMicrosoftLogin(StreamObserver<AuthEvent> observer,
+                                      java.util.concurrent.atomic.AtomicLong sequence,
+                                      String taskId,
+                                      MicrosoftAuthClient.Result result,
+                                      String clientId) {
+        Account account = Account.microsoft(result.username(), result.uuid(),
+                result.accessToken(), result.refreshToken(), result.skinUrl(),
+                result.skinModel(), result.expiresAtMs(), clientId);
+        store.put(account);
+        store.setActive(account.id());
+        LOG.info("微软登录成功并已保存：{}（{}）", account.username(), account.uuid());
+        observer.onNext(AuthEvent.newBuilder()
+                .setTaskId(taskId)
+                .setSequence(sequence.incrementAndGet())
+                .setAccount(toProto(account, store.activeAccountId()))
+                .build());
+        observer.onCompleted();
+    }
+
+    private void emitAuthBrowser(StreamObserver<AuthEvent> observer,
+                                 java.util.concurrent.atomic.AtomicLong sequence,
+                                 String taskId, String url, String redirectUri, int port, long expiresSeconds) {
+        observer.onNext(AuthEvent.newBuilder()
+                .setTaskId(taskId)
+                .setSequence(sequence.incrementAndGet())
+                .setBrowser(BrowserLaunchRequest.newBuilder()
+                        .setUrl(url)
+                        .setRedirectUri(redirectUri)
+                        .setCallbackPort(port)
+                        .setExpiresInSeconds(expiresSeconds)
+                        .setMessage("已在浏览器中打开微软登录页：登录完成后会自动返回，不用复制任何东西。")
+                        .build())
+                .build());
+    }
+
+    private void emitAuthProgress(StreamObserver<AuthEvent> observer,
+                                  java.util.concurrent.atomic.AtomicLong sequence,
+                                  String taskId, String stage, String message) {
+        observer.onNext(AuthEvent.newBuilder()
+                .setTaskId(taskId)
+                .setSequence(sequence.incrementAndGet())
+                .setProgress(AuthProgress.newBuilder().setStage(stage).setMessage(message).build())
+                .build());
+    }
+
+    private void emitAuthError(StreamObserver<AuthEvent> observer,
+                               java.util.concurrent.atomic.AtomicLong sequence,
+                               String taskId, String message) {
+        try {
             observer.onNext(AuthEvent.newBuilder()
                     .setTaskId(taskId)
-                    .setSequence(1)
-                    .setBrowser(BrowserLaunchRequest.newBuilder()
-                            .setUrl(url)
-                            .setRedirectUri(MicrosoftAuthClient.OFFICIAL_PC.redirectUri())
-                            // 没有本地回调端口：完成登录靠前端把回调 URL 提交回来
-                            .setCallbackPort(0)
-                            .setExpiresInSeconds(timeoutSeconds)
-                            .setMessage("已在浏览器中打开微软登录页：登录完成后，"
-                                    + "把浏览器地址栏里的**整段网址**（含 code=…）复制回启动器即可。")
+                    .setSequence(sequence.incrementAndGet())
+                    .setError(ErrorDetail.newBuilder()
+                            .setCode(ErrorCode.ERROR_CODE_AUTH_FAILED)
+                            .setMessage(message == null ? "微软登录失败" : message)
+                            .setRetryable(true)
+                            .setTaskId(taskId)
                             .build())
                     .build());
-            observer.onCompleted();
         } catch (RuntimeException e) {
-            LOG.warn("微软登录：生成授权页失败", e);
-            observer.onError(internal("微软登录失败", e));
+            LOG.debug("推送登录错误帧失败（客户端可能已断开）：{}", e.toString());
         }
     }
 
     /**
-     * 第二步：接收回调 URL / 授权码，跑完令牌链并保存账号。
+     * 旧方案的「粘贴回调地址」入口。
      *
-     * <p>令牌只落 Core：账号存 refresh token 与 access token，对外只回不含令牌的
-     * {@code AuthAccount}。refresh token 每次续期都会轮换，所以这里也一并写回。
+     * <p>保留只是为了给老版本界面一个明确答复：**该流程已被微软停用**，
+     * 现在必须用自建 Azure 应用（见 {@link #startMicrosoftLogin}）。
      */
     @Override
     public void completeMicrosoftLogin(CompleteMicrosoftLoginRequest request,
                                        StreamObserver<AuthAccount> observer) {
-        try {
-            String code = MicrosoftAuthClient.extractCode(request.getRedirectUrl());
-            MicrosoftAuthClient.Result result = microsoft.loginWithCode(
-                    MicrosoftAuthClient.OFFICIAL_PC, code);
-
-            Account account = Account.microsoft(result.username(), result.uuid(),
-                    result.accessToken(), result.refreshToken(), result.skinUrl(),
-                    result.skinModel(), result.expiresAtMs());
-            store.put(account);
-            store.setActive(account.id());
-            LOG.info("微软登录成功并已保存：{}（{}）", account.username(), account.uuid());
-
-            observer.onNext(toProto(account, store.activeAccountId()));
-            observer.onCompleted();
-        } catch (MicrosoftAuthClient.AuthException e) {
-            LOG.warn("微软登录失败：{}（code={}）", e.getMessage(), e.code());
-            observer.onError(Status.UNAUTHENTICATED
-                    .withDescription(e.getMessage()).asRuntimeException());
-        } catch (RuntimeException e) {
-            observer.onError(internal("微软登录失败", e));
-        }
+        observer.onError(Status.UNIMPLEMENTED
+                .withDescription("「粘贴回调地址」的旧登录流程已被微软停用（授权后会停在警告页）。"
+                        + "请在账户页用新的微软登录（本机自动回调或设备码）；"
+                        + "如果没有 Azure 应用 ID，页面里有注册指引。")
+                .asRuntimeException());
     }
 
     /**
@@ -419,18 +673,31 @@ public final class AuthServiceImpl extends AuthServiceGrpc.AuthServiceImplBase {
             return account;
         }
         try {
-            MicrosoftAuthClient.Result result = microsoft.refresh(
-                    MicrosoftAuthClient.OFFICIAL_PC, account.refreshToken());
-            Account updated = account.withMicrosoftTokens(result.accessToken(),
-                    result.refreshToken(), result.skinUrl(), result.skinModel(),
-                    result.expiresAtMs());
-            store.put(updated);
-            LOG.info("微软令牌已续期：{}", updated.username());
-            return updated;
+            return refreshMicrosoftAccount(account);
         } catch (MicrosoftAuthClient.AuthException e) {
             LOG.warn("微软令牌续期失败（需要重新登录）：{}", e.getMessage());
             return account.withTokens("", "", 0);
         }
+    }
+
+    /** 微软续期：refresh token 绑 client id，必须用当初登录时的那个。 */
+    private Account refreshMicrosoftAccount(Account account) throws MicrosoftAuthClient.AuthException {
+        String clientId = account.msClientId().isBlank()
+                ? resolveClientId("")
+                : account.msClientId();
+        if (clientId.isBlank()) {
+            throw new MicrosoftAuthClient.AuthException("legacy_account",
+                    "这个账号是用已停用的旧方案登录的，没有可用的应用 ID，"
+                            + "请重新用微软账号登录一次（会走标准 OAuth）。");
+        }
+        MicrosoftAuthClient.Result result = microsoft.refreshModern(
+                MicrosoftAuthClient.Method.modern(clientId, "http://localhost"), account.refreshToken());
+        Account updated = account.withMicrosoftTokens(result.accessToken(),
+                result.refreshToken(), result.skinUrl(), result.skinModel(), result.expiresAtMs())
+                .withMicrosoftClientId(clientId);
+        store.put(updated);
+        LOG.info("微软令牌已续期：{}", updated.username());
+        return updated;
     }
 
     /** 供启动流程取用：当前账号 + 注入 authlib-injector 所需参数。 */

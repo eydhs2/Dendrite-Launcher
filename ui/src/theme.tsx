@@ -413,10 +413,20 @@ export const FONT_OPTIONS: { id: string; label: string; value: string }[] = [
   },
 ];
 
+/**
+ * 默认外观：**深色 + 内容平台式排版**。
+ *
+ * 为什么默认深色：这个启动器的主场景是"开游戏前扫一眼、开游戏后挂着"，
+ * 深色在长时间停留和游戏窗口切换时不刺眼；浅色仍可在设置里切回，
+ * 所以不是把浅色砍掉，只是换了出厂值。
+ *
+ * 种子色换成"青柠玻璃"（teal 系）而不是默认蓝：内容平台那一类界面的主色
+ * 通常更中性，蓝色留给"主操作按钮"，避免整页都是蓝。
+ */
 export const DEFAULT_APPEARANCE: Appearance = {
-  scheme: "light",
+  scheme: "dark",
   colorSource: "preset",
-  seed: SEED_PRESETS[0].seed,
+  seed: SEED_PRESETS.find((preset) => preset.id === "teal")?.seed ?? SEED_PRESETS[0].seed,
   backgroundType: "none",
   builtinBackground: BUILTIN_BACKGROUNDS[0].id,
   customBackgroundPath: "",

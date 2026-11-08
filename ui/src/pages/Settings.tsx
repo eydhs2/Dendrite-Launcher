@@ -77,6 +77,7 @@ const NAV_GROUPS: { title: string; tabs: TabDef[] }[] = [
     tabs: [
       { id: "general", label: "通用", icon: "settings", hint: "核心状态、目录与提醒" },
       { id: "download", label: "下载", icon: "download", hint: "镜像、代理与内容源" },
+      { id: "accounts", label: "账户", icon: "key", hint: "微软登录应用 ID" },
     ],
   },
   {
@@ -152,6 +153,7 @@ export default function Settings({
             </>
           )}
           {tab === "java" && <JavaSettings />}
+          {tab === "accounts" && <AccountSettings />}
         </div>
       </div>
     </div>
@@ -1043,7 +1045,11 @@ function NetworkSettings() {
     setSaving(true);
     setError("");
     try {
-      const next = await updateLauncherSettings(value);
+      // 整笔提交：client id 传当前值，否则会被 Core 当成"清空"
+      const next = await updateLauncherSettings({
+        httpProxy: value,
+        microsoftClientId: settings?.microsoftClientId ?? "",
+      });
       setSettings(next);
       setDraft(next.httpProxy);
       notify(value.trim() === "" ? "已清除代理配置" : "代理设置已保存");
@@ -1127,6 +1133,148 @@ function Kv({ label, value, mono }: { label: string; value: string; mono?: boole
     <div className="kv-row">
       <span className="kv-label">{label}</span>
       <span className={`kv-value${mono ? " mono selectable" : ""}`}>{value}</span>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+//  账户 · 微软登录（自建 Azure 应用）
+// ---------------------------------------------------------------------------
+
+/**
+ * 微软登录的 Azure 应用 ID。
+ *
+ * 为什么要用户自己注册：微软已经拦停「借别家启动器 client id + 手动粘贴授权码」
+ * 的旧做法（授权后会停在警告页）。标准 OAuth 需要应用自己的 client id，
+ * 把别人的 id 内置进产品既不稳定也不合规。所以这里给一个可填的框 + 注册指引，
+ * 并在没配置时明确说明"微软登录暂时不可用"，而不是让用户点了才发现登不上。
+ */
+function AccountSettings() {
+  const notify = useSnackbar();
+  const [settings, setSettings] = useState<LauncherSettings | null>(null);
+  const [draft, setDraft] = useState("");
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    void getLauncherSettings()
+      .then((value) => {
+        if (!alive) return;
+        setSettings(value);
+        setDraft(value.microsoftClientId);
+      })
+      .catch((reason) => {
+        if (alive) setError(String(reason));
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const save = async () => {
+    setSaving(true);
+    setError("");
+    try {
+      // 整笔提交：代理传当前值，避免只改 client id 把代理清掉
+      const next = await updateLauncherSettings({
+        httpProxy: settings?.httpProxy ?? "",
+        microsoftClientId: draft.trim(),
+      });
+      setSettings(next);
+      setDraft(next.microsoftClientId);
+      notify(
+        next.microsoftClientConfigured
+          ? "Azure 应用 ID 已保存，现在可以在账户页登录微软账号"
+          : "已清除 Azure 应用 ID",
+      );
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const configured = settings?.microsoftClientConfigured ?? false;
+
+  return (
+    <div className="settings-grid">
+      <Card className="span-2">
+        <CardTitle icon="key">微软正版登录（Azure 应用 ID）</CardTitle>
+        <SettingRow
+          label="应用程序(客户端) ID"
+          description="在 Azure 门户注册的公共客户端应用；形如 xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+        >
+          <div className="proxy-editor">
+            <TextField
+              label=""
+              value={draft}
+              placeholder="00000000-0000-0000-0000-000000000000"
+              onChange={(event) => setDraft(event.target.value)}
+              icon="key"
+            />
+            <Button icon="check" loading={saving} onClick={() => void save()}>
+              保存
+            </Button>
+          </div>
+        </SettingRow>
+
+        <div className="kv-table">
+          <Kv
+            label="状态"
+            value={
+              configured
+                ? `已配置（来源 ${settings?.microsoftClientSource ?? "—"}）`
+                : "未配置：微软登录在账户页会显示配置指引"
+            }
+          />
+        </div>
+
+        {error && (
+          <div className="banner banner-error">
+            <Icon name="error" size={17} />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <button
+          type="button"
+          className="chip chip-action"
+          onClick={() => setShowGuide((value) => !value)}
+        >
+          {showGuide ? "收起注册步骤" : "怎么注册一个？（免费，约 10 分钟）"}
+        </button>
+
+        {showGuide && (
+          <ol className="msa-steps">
+            <li>
+              打开 <code className="selectable">portal.azure.com</code>，进
+              「Microsoft Entra ID」→「应用注册」→「新注册」。
+            </li>
+            <li>
+              支持的账户类型选最后一个：
+              <strong>「仅个人 Microsoft 账户」</strong>
+              （选成"组织目录"会拿不到 Xbox 身份）。
+            </li>
+            <li>
+              重定向 URI 平台选 <strong>「移动和桌面应用程序」</strong>，值填
+              <code className="selectable"> http://localhost </code>。
+            </li>
+            <li>
+              「身份验证」页勾上 <strong>「允许公共客户端流」</strong>，否则会回
+              AADSTS7000218。
+            </li>
+            <li>复制「应用程序(客户端) ID」填到上面的输入框，保存后去账户页登录。</li>
+          </ol>
+        )}
+
+        <p className="muted">
+          旧的「借官方启动器 client id + 手动粘贴授权码」方案已被微软拦停（授权后会停在
+          「你已进入一个通常不会显示的页面」警告页），所以现在只支持自建应用的标准 OAuth。
+          也支持环境变量 <code>AETHER_MS_CLIENT_ID</code>，优先级低于这里的配置。
+        </p>
+      </Card>
     </div>
   );
 }

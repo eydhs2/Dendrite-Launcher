@@ -3,12 +3,15 @@
  *
  * 「Java 管理」曾经是独立一级页面，现在并入设置（`设置 → Java`）：
  * 一个"运行时"页签挨着"下载/通用"更容易被想起来，也少了一个一级入口。
+ * 「安装」也是独立页面（`?page=install`）：装游戏要选版本、选加载器、看进度，
+ * 塞进对话框里既挤又容易误关。
  * 为了不让各处跳转各写一套（并因此漏掉页签），统一走 {@link navigate}。
  */
 export type PageId =
   | "home"
   | "instances"
   | "download"
+  | "install"
   | "accounts"
   | "settings"
   | "crash"
@@ -16,7 +19,7 @@ export type PageId =
   | "terms";
 
 /** 设置页内部页签（跨页跳转可以直指某一个）。 */
-export type SettingsTabId = "personalization" | "general" | "download" | "java";
+export type SettingsTabId = "personalization" | "general" | "download" | "java" | "accounts";
 
 export interface NavigateTarget {
   page: PageId;
@@ -51,6 +54,7 @@ export const PAGE_TITLES: Record<PageId, string> = {
   home: "主页",
   instances: "实例管理",
   download: "资源下载",
+  install: "安装游戏",
   accounts: "账户",
   settings: "启动器设置",
   crash: "崩溃诊断",

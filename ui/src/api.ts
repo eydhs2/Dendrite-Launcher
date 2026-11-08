@@ -255,6 +255,12 @@ export interface LaunchEvent {
   lastLogPath?: string | null;
   /** 随崩溃一起推下来的分析结果（crashHint 帧带，省一次 AnalyzeCrash） */
   analysis?: CrashAnalysis | null;
+  /** 游戏侧代码是否真的跑起来过（进过 Mixin / 模组加载阶段） */
+  reachedGameplay?: boolean | null;
+  /** true = 启动阶段就失败（环境问题，不是崩溃） */
+  launchFailed?: boolean | null;
+  /** 停住的最远阶段名，例如 "jvmLaunching" */
+  failurePhase?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -602,23 +608,58 @@ export const refreshAccount = (accountId: string) =>
   invoke<Account>("refresh_account", { accountId });
 
 // ---------------------------------------------------------------------------
-//  微软正版登录
+//  微软正版登录（标准 OAuth 2.0）
 //
-//  流程刻意分两步：Core 只生成授权页地址（官方第一方 client id，无需 Azure 注册），
-//  由这里用系统浏览器打开；用户登录后把浏览器地址栏整段网址粘回来，再交 Core 换令牌。
+//  旧方案（借官方启动器的 client id + 手动粘贴回调地址）已被微软拦截：
+//  授权完成后浏览器会停在「你已进入一个通常不会显示的页面 / 绝不要分享此 URL」警告页。
+//  现在只走自建 Azure 应用的两种标准流程，**用户不需要复制任何东西**：
+//    · loopback：Core 在本机起回调端口，浏览器授权后自动返回；
+//    · deviceCode：Core 给一个短码，用户在浏览器输一次，Core 自己轮询结果。
 //  令牌始终只在 Core 内，前端拿不到。
 // ---------------------------------------------------------------------------
 
-export interface MicrosoftLoginStart {
-  url: string;
-  redirectUri: string;
-  message: string;
-  expiresInSeconds: number;
+export type MicrosoftLoginFlow = "loopback" | "deviceCode";
+
+/** 登录流的一帧。kind: browser / deviceCode / progress / account / error */
+export interface AuthEvent {
+  taskId: string;
+  sequence: number;
+  kind: string;
+  url?: string | null;
+  redirectUri?: string | null;
+  callbackPort?: number | null;
+  message?: string | null;
+  userCode?: string | null;
+  verificationUri?: string | null;
+  expiresInSeconds?: number | null;
+  intervalSeconds?: number | null;
+  /** progress 帧：waiting_callback / exchanging / xbox / minecraft */
+  stage?: string | null;
+  account?: Account | null;
+  errorMessage?: string | null;
 }
 
-export const startMicrosoftLogin = () => invoke<MicrosoftLoginStart>("start_microsoft_login");
+/**
+ * 起一条微软登录流。
+ *
+ * 返回 task id；进度与结果都从 `onEvent` 进来。调用方应在取消时断开
+ * （Core 会关掉本机回调端口）。
+ */
+export const startMicrosoftLogin = (
+  options: { flow?: MicrosoftLoginFlow; clientId?: string; timeoutSeconds?: number } | undefined,
+  onEvent: (event: AuthEvent) => void,
+) => {
+  const channel = new Channel<AuthEvent>();
+  channel.onmessage = onEvent;
+  return invoke<string>("start_microsoft_login", {
+    flow: options?.flow ?? "loopback",
+    clientId: options?.clientId ?? null,
+    timeoutSeconds: options?.timeoutSeconds ?? 300,
+    onEvent: channel,
+  });
+};
 
-/** 传整段回调 URL 或只给 code 都可以。 */
+/** 旧方案入口（已停用）：调用会得到一句明确的中文解释，而不是静默失败。 */
 export const completeMicrosoftLogin = (redirectUrl: string) =>
   invoke<Account>("complete_microsoft_login", { redirectUrl });
 
@@ -813,18 +854,31 @@ export interface LauncherSettings {
   curseforgeOfficial: boolean;
   /** 下载源明细（原始 host→镜像映射，界面默认折叠） */
   downloadSourceDetails: string[];
+  /** 微软登录用的 Azure 应用 client id（配置值，可能为空） */
+  microsoftClientId: string;
+  /** 是否已有可用 client id（配置或环境变量） */
+  microsoftClientConfigured: boolean;
+  /** "config" / "env:AETHER_MS_CLIENT_ID" / "none" */
+  microsoftClientSource: string;
 }
 
 export const getLauncherSettings = () => invoke<LauncherSettings>("get_launcher_settings");
 
 /**
- * 改出站代理。
+ * 改启动器设置。
  *
- * `httpProxy` 传空串表示「清除配置」，`none`/`direct` 表示「显式直连」。
- * 格式不合法时 Core 会直接拒绝并回一句中文原因（`invoke` 抛错），不会落盘一个连不通的地址。
+ * 两个字段一起提交（Core 是整笔校验、整笔落盘）：只改代理就把 client id 传原值，
+ * 否则会被当成"清空"。`httpProxy` 传空串表示清除，`none`/`direct` 表示显式直连；
+ * `microsoftClientId` 必须是 GUID，形态不对由 Core 拒绝。
  */
-export const updateLauncherSettings = (httpProxy: string) =>
-  invoke<LauncherSettings>("update_launcher_settings", { httpProxy });
+export const updateLauncherSettings = (options: {
+  httpProxy?: string;
+  microsoftClientId?: string;
+}) =>
+  invoke<LauncherSettings>("update_launcher_settings", {
+    httpProxy: options.httpProxy ?? null,
+    microsoftClientId: options.microsoftClientId ?? null,
+  });
 
 /** 新实例默认值（设置页编辑，创建实例时生效）。 */
 export interface InstanceDefaults {

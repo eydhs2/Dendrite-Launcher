@@ -8,6 +8,7 @@ import { useTheme } from "./theme";
 import Home from "./pages/Home";
 import Instances from "./pages/Instances";
 import Download from "./pages/Download";
+import InstallGame from "./pages/InstallGame";
 import Accounts from "./pages/Accounts";
 import Settings from "./pages/Settings";
 import Crash from "./pages/Crash";
@@ -27,6 +28,7 @@ const PAGES: Record<Exclude<PageId, "settings">, ComponentType> = {
   home: () => <Home />,
   instances: () => <Instances />,
   download: () => <Download />,
+  install: () => <InstallGame />,
   accounts: () => <Accounts />,
   crash: () => <Crash />,
   about: () => <About />,
@@ -95,7 +97,10 @@ function pageFromLocation(): PageId {
 /** 深链接里的设置页签：?page=settings&tab=java */
 function settingsTabFromLocation(): SettingsTabId {
   const requested = new URLSearchParams(window.location.search).get("tab");
-  return requested === "java" || requested === "download" || requested === "general"
+  return requested === "java"
+    || requested === "download"
+    || requested === "general"
+    || requested === "accounts"
     ? requested
     : "personalization";
 }

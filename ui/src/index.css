@@ -1,30 +1,33 @@
 @import "tailwindcss";
 
-/* UI 令牌独立于运行时 --md-*；品牌蓝固定，深色中性色沿用现有主题。 */
+/* UI 令牌。**跟随运行时主题变量（--md-*）**，不再写死浅色值：
+   深色/浅色、换种子色、换密度时卡片与文字自动一致，不必每个组件各写一份。
+   兜底值取深色——默认外观就是深色（见 theme.tsx 的 DEFAULT_APPEARANCE）。 */
 :root {
-  --ui-primary: #1A73E8;
-  --ui-primary-hover: #1765CC;
-  --ui-on-primary: #FFFFFF;
-  --ui-accent: var(--ui-primary);
-  --ui-primary-soft: #E8F0FE;
-  --ui-background: #F8F9FA;
-  --ui-card: #FFFFFF;
-  --ui-text: #202124;
-  --ui-text-secondary: #5F6368;
-  --ui-border: #DADCE0;
-  --ui-hover: #F1F3F4;
-  --ui-disabled-background: #F1F3F4;
-  --ui-disabled-text: #80868B;
-  --ui-error: #D93025;
-  --ui-error-soft: #FCE8E6;
-  --ui-warning: #B06000;
-  --ui-warning-soft: #FEF7E0;
-  --ui-success: #1E8E3E;
-  --ui-focus-ring: color-mix(in srgb, var(--ui-accent) 24%, transparent);
-  --ui-shadow-card: 0 1px 3px rgb(60 64 67 / 0.10), 0 1px 2px rgb(60 64 67 / 0.06);
-  --ui-shadow-hover: 0 3px 10px rgb(60 64 67 / 0.12);
+  --ui-primary: var(--md-primary, #7dd3c0);
+  --ui-primary-hover: color-mix(in srgb, var(--ui-primary) 86%, #ffffff);
+  --ui-on-primary: var(--md-on-primary, #04211c);
+  --ui-accent: var(--md-primary, #7dd3c0);
+  --ui-primary-soft: color-mix(in srgb, var(--ui-primary) 18%, transparent);
+  --ui-background: var(--md-surface, #0f1113);
+  --ui-card: var(--md-surface-container-low, #171a1d);
+  --ui-text: var(--md-on-surface, #e7e9ea);
+  --ui-text-secondary: var(--md-on-surface-variant, #a4abb1);
+  --ui-border: var(--md-outline-variant, #35393d);
+  --ui-border-soft: color-mix(in srgb, var(--ui-border) 60%, transparent);
+  --ui-hover: color-mix(in srgb, var(--ui-text) 8%, var(--ui-card));
+  --ui-disabled-background: color-mix(in srgb, var(--ui-text) 10%, var(--ui-card));
+  --ui-disabled-text: var(--md-outline, #8a9197);
+  --ui-error: var(--md-error, #ffb4ab);
+  --ui-error-soft: color-mix(in srgb, var(--ui-error) 16%, transparent);
+  --ui-warning: var(--md-tertiary, #e8c06a);
+  --ui-warning-soft: color-mix(in srgb, var(--ui-warning) 16%, transparent);
+  --ui-success: var(--md-primary, #7dd3c0);
+  --ui-focus-ring: color-mix(in srgb, var(--ui-accent) 34%, transparent);
+  --ui-shadow-card: none;
+  --ui-shadow-hover: 0 6px 20px rgb(0 0 0 / 0.35);
   --ui-radius-card: 16px;
-  --ui-radius-control: 12px;
+  --ui-radius-control: 10px;
   --ui-space-1: 4px;
   --ui-space-2: 8px;
   --ui-space-3: 12px;
@@ -33,24 +36,32 @@
   --ui-space-8: 32px;
 }
 
+/* 浅色模式：卡片回到纯白面，阴影也回来一些（浅色里阴影才是有效层次） */
+:root[data-scheme="light"] {
+  --ui-card: #ffffff;
+  --ui-hover: #f2f4f6;
+  --ui-shadow-card: 0 1px 3px rgb(60 64 67 / 0.10), 0 1px 2px rgb(60 64 67 / 0.06);
+  --ui-shadow-hover: 0 3px 10px rgb(60 64 67 / 0.12);
+}
+
+/* 深色：卡片靠「底色 + 描边」分层，阴影在深色里几乎看不见 */
 :root[data-scheme="dark"] {
-  --ui-accent: #8AB4F8;
-  --ui-primary-soft: #1F304B;
-  --ui-background: var(--md-surface, #202124);
-  --ui-card: var(--md-surface-container-low, #292A2D);
-  --ui-text: var(--md-on-surface, #E8EAED);
-  --ui-text-secondary: var(--md-on-surface-variant, #BDC1C6);
-  --ui-border: var(--md-outline-variant, #5F6368);
+  --ui-background: var(--md-surface, #0f1113);
+  --ui-card: var(--md-surface-container-low, #171a1d);
+  --ui-text: var(--md-on-surface, #e7e9ea);
+  --ui-text-secondary: var(--md-on-surface-variant, #a4abb1);
+  --ui-border: var(--md-outline-variant, #35393d);
+  --ui-border-soft: color-mix(in srgb, var(--ui-border) 60%, transparent);
   --ui-hover: color-mix(in srgb, var(--ui-text) 8%, var(--ui-card));
   --ui-disabled-background: color-mix(in srgb, var(--ui-text) 10%, var(--ui-card));
-  --ui-disabled-text: #9AA0A6;
-  --ui-error: #F28B82;
-  --ui-error-soft: #3C2425;
-  --ui-warning: #FDD663;
-  --ui-warning-soft: #3A3020;
-  --ui-success: #81C995;
-  --ui-shadow-card: 0 1px 3px rgb(0 0 0 / 0.24), 0 1px 2px rgb(0 0 0 / 0.16);
-  --ui-shadow-hover: 0 3px 10px rgb(0 0 0 / 0.28);
+  --ui-disabled-text: var(--md-outline, #8a9197);
+  --ui-error: var(--md-error, #ffb4ab);
+  --ui-error-soft: color-mix(in srgb, var(--ui-error) 16%, transparent);
+  --ui-warning: var(--md-tertiary, #e8c06a);
+  --ui-warning-soft: color-mix(in srgb, var(--ui-warning) 16%, transparent);
+  --ui-success: var(--md-primary, #7dd3c0);
+  --ui-shadow-card: none;
+  --ui-shadow-hover: 0 6px 20px rgb(0 0 0 / 0.35);
 }
 
 /* Tailwind 4 CSS-first；保留未迁移的 Material 角色映射。 */

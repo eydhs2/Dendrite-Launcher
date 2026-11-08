@@ -66,6 +66,12 @@ Java 侧用 `protobuf-gradle-plugin` 生成，Rust 侧用 `tonic-prost-build` + 
 | `download_sources` | 下载源策略摘要（按用途逐条），**从 `MirrorRules` 真实规则表 + CurseForge Key 状态推导**，当前只读 |
 | `curseforge_official` | 是否已配置 CurseForge 官方 Key（决定"官方优先"还是"只走免 Key 镜像"） |
 | `download_source_details` | 原始 host → 镜像映射逐条（界面**默认折叠**；摘要只给条数与镜像域名，避免几十条 URL 撑爆设置页） |
+| `microsoft_client_id` | 微软登录用的 Azure 应用 client id（配置值，可能为空） |
+| `microsoft_client_configured` | 是否已有可用 id（配置或 `AETHER_MS_CLIENT_ID`） |
+| `microsoft_client_source` | `config` / `env:AETHER_MS_CLIENT_ID` / `none` |
+
+`UpdateLauncherSettingsRequest` 现在是**整笔提交**：`http_proxy` 与 `microsoft_client_id` 一起传，
+Core 一起校验、一起落盘（只改一项时另一项要传原值，否则会被当成清空）。
 
 `UpdateLauncherSettings` 的契约：空串 = 清除配置；`none`/`direct`/`off`/`no` = 显式直连；
 其余按 `host:port` / `http://host:port` / `socks5://host:port` 校验，**不合法就整笔拒绝**
@@ -273,16 +279,38 @@ message InstallProgress {
 状态帧 / 日志帧 / 退出帧 / 崩溃提示帧。**退出与崩溃提示是两个独立帧，不是同一个 oneof 分支** ——
 合并会导致其中一帧被静默丢弃。
 
+`GameExited` 现在把「崩溃」和「启动失败」分开（字段 6～8）：
+
+| 字段 | 含义 |
+| --- | --- |
+| `crashed` | 游戏侧代码跑起来之后（进过 `MIXIN_LOADING` 及之后）非 0 退出 |
+| `reached_gameplay` | 曾经进入游戏侧代码（用于解释判定依据） |
+| `launch_failed` | 启动阶段就失败（`reached_gameplay=false` 且退出码非 0）：Java 版本、参数、库缺失这类环境问题 |
+| `failure_phase` | 停住的最远阶段名，例如 `jvmLaunching`（界面直接展示"卡在哪一步"） |
+| `crash_report_path` / `last_log_path` | Core 找到的崩溃报告与它自己写的尾部日志副本（找不到就给空串，不编造） |
+
+为什么必须分开：旧实现只看 `exitCode != 0`，于是"Java 太旧导致启动失败"也会被当成崩溃，
+每次启动失败弹一次崩溃排查面板。现在启动失败只在主页给一条可关闭的提示。
+
 ### `AuthEvent`（`StartMicrosoftLogin`）
 
-微软登录的协议形态（2026-11 轮次）：`flow = AUTH_FLOW_BROWSER_REDIRECT`，
-`StartMicrosoftLogin` 只回一帧 `browser{url, redirect_uri, message}` 就结束，
-用户登录后由前端调 `CompleteMicrosoftLogin(redirect_url)` 完成令牌链。
-为什么不做回环回调：官方第一方 client id 只允许 `https://login.live.com/oauth20_desktop.srf`
-这个桌面回调，无权给它注册 `http://127.0.0.1:<port>`。
-令牌**从不回传前端**；`AuthAccount.avatar_url` 携带皮肤地址供头像组件使用。
+微软登录在 2026-11 重做后是**一条完整的长连接流**（可能持续几分钟）：
 
-登录过程事件流：`AUTH_FLOW_BROWSER_REDIRECT` 下只回一帧 `browser`（授权页地址）就结束，随后由 `CompleteMicrosoftLogin` 完成登录。
+```text
+browser{url, redirect_uri, callback_port}   或   device_code{user_code, verification_uri, interval_seconds}
+   ↓（等待用户在浏览器完成）
+progress{stage="exchanging", message}
+   ↓
+account{AuthAccount}   ← 成功即写入账号并设为当前
+   |  error{message}    ← 终止帧
+```
+
+- `flow = AUTH_FLOW_BROWSER_LOOPBACK`（默认）：Core 自己起回环端口收 `code`，客户端**不需要**
+  再调任何东西；`flow = AUTH_FLOW_DEVICE_CODE`：Core 自己轮询令牌端点。
+- `AUTH_FLOW_BROWSER_REDIRECT` + `CompleteMicrosoftLogin` 仍保留在协议里，但 Core 直接回
+  `UNIMPLEMENTED` 并说明"该流程已被微软停用"——旧方案授权后会停在警告页。
+- client id 从设置读（或环境变量），也可用 `StartMicrosoftLoginRequest.client_id` 临时覆盖。
+- 令牌**从不回传前端**；`AuthAccount.avatar_url` 携带皮肤地址供头像组件使用。
 
 ## 流式调用的三条约定
 

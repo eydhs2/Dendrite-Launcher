@@ -223,6 +223,14 @@ function fakeDirectoryList() {
 /** 设置页代理：演示一个"配置里已有本地代理"的常见形态。 */
 let fakeHttpProxy = "http://127.0.0.1:7890";
 
+/**
+ * 预览用的 Azure 应用 ID。
+ *
+ * 给一个已配置的值，是为了让浏览器预览能走通「微软登录」整条交互；
+ * 真实构建里默认是空（未配置），界面显示注册指引——那才是用户的初始状态。
+ */
+let fakeMicrosoftClientId = "00000000-1111-2222-3333-444444444444";
+
 /** 新实例默认值（演示数据）。 */
 let fakeInstanceDefaults: {
   maxMemoryMb: number;
@@ -713,6 +721,9 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
           const taskId = `fake-launch-${(taskCounter += 1)}`;
           // ?crash=1 → 演示"意外退出"：直接走到崩溃帧，用来验证排查面板
           const crashMode = new URLSearchParams(window.location.search).has("crash");
+          // ?fail=1 → 演示「启动失败」（Java 版本过低这类环境问题）：只到 jvmLaunching 就退出，
+          // 此时 Core 判定 launch_failed 而不是 crashed，界面不该弹崩溃排查面板。
+          const failMode = new URLSearchParams(window.location.search).has("fail");
           if (instance) instance.isRunning = true;
           const deliver = (event: unknown) => {
             const onEvent = args.onEvent as { onmessage?: (event: unknown) => void } | undefined;
@@ -749,6 +760,46 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
               crashed: null,
               primaryRuleId: null,
             });
+          if (failMode) {
+            void (async () => {
+              emitState("preparing");
+              emitLog("[Aether] 校验实例文件完整性…");
+              await sleep(200);
+              emitState("jvmLaunching");
+              emitLog("[Aether] JVM 参数构造完成，正在拉起进程…");
+              await sleep(400);
+              emitLog(
+                "Error: LinkageError occurred while loading main class net.minecraft.client.main.Main",
+                "error",
+              );
+              emitLog(
+                "java.lang.UnsupportedClassVersionError: net/minecraft/client/main/Main has been compiled by a more recent version of the Java Runtime",
+                "error",
+              );
+              emitState("exiting");
+              if (instance) instance.isRunning = false;
+              deliver({
+                taskId,
+                sequence: (sequence += 1),
+                timestampMs: Date.now(),
+                kind: "exited",
+                text: null,
+                level: null,
+                phase: null,
+                message: null,
+                pid: null,
+                exitCode: 1,
+                crashed: false,
+                primaryRuleId: null,
+                crashReportPath: null,
+                lastLogPath: "C:\\\\Users\\\\demo\\\\AppData\\\\Roaming\\\\AetherLauncher\\\\logs\\\\game-1.20.1.log",
+                reachedGameplay: false,
+                launchFailed: true,
+                failurePhase: "jvmLaunching",
+              });
+            })();
+            return taskId;
+          }
           if (crashMode) {
             void (async () => {
               emitState("preparing");
@@ -782,6 +833,9 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
                 primaryRuleId: "fabric/missing-required-mod",
                 crashReportPath: "C:\\Users\\demo\\AppData\\Roaming\\.minecraft\\crash-reports\\crash-2026-11-02.txt",
                 lastLogPath: "C:\\Users\\demo\\AppData\\Roaming\\AetherLauncher\\logs\\game-1.20.1.log",
+                reachedGameplay: true,
+                launchFailed: false,
+                failurePhase: "gameWindowOpened",
                 analysis: {
                   primaryRuleId: "fabric/missing-required-mod",
                   crashed: true,
@@ -828,6 +882,9 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
                 primaryRuleId: null,
                 crashReportPath: "C:\\Users\\demo\\AppData\\Roaming\\.minecraft\\crash-reports\\crash-2026-11-02.txt",
                 lastLogPath: "C:\\Users\\demo\\AppData\\Roaming\\AetherLauncher\\logs\\game-1.20.1.log",
+                reachedGameplay: true,
+                launchFailed: false,
+                failurePhase: "gameWindowOpened",
               });
             })();
             return taskId;
@@ -866,6 +923,9 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
               pid: null,
               exitCode: 0,
               crashed: false,
+              reachedGameplay: true,
+              launchFailed: false,
+              failurePhase: "inGame",
               primaryRuleId: null,
             });
           })();
@@ -1178,6 +1238,9 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
               "CurseForge：只走免 Key 镜像，内容可能略滞后官方",
             ],
             curseforgeOfficial: false,
+            microsoftClientId: fakeMicrosoftClientId,
+            microsoftClientConfigured: fakeMicrosoftClientId !== "",
+            microsoftClientSource: fakeMicrosoftClientId === "" ? "none" : "config",
             downloadSourceDetails: fakeDownloadSourceDetails(),
           };
         case "update_launcher_settings": {
@@ -1189,6 +1252,11 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
             throw new Error("无法识别的代理地址，请用 host:port、http://host:port 或 socks5://host:port");
           }
           fakeHttpProxy = asked;
+          const askedClientId = String(args.microsoftClientId ?? "").trim();
+          if (askedClientId !== "" && !/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(askedClientId)) {
+            throw new Error("Azure 应用 ID 应当形如 xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx（32 位十六进制、四段连字符）");
+          }
+          fakeMicrosoftClientId = askedClientId;
           return {
             configRoot: "C:\\Users\\预览\\AppData\\Roaming\\AetherLauncher",
             gameDirectory: "C:\\Users\\预览\\AppData\\Roaming\\.minecraft",
@@ -1203,6 +1271,9 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
               "CurseForge：只走免 Key 镜像，内容可能略滞后官方",
             ],
             curseforgeOfficial: false,
+            microsoftClientId: fakeMicrosoftClientId,
+            microsoftClientConfigured: fakeMicrosoftClientId !== "",
+            microsoftClientSource: fakeMicrosoftClientId === "" ? "none" : "config",
             downloadSourceDetails: fakeDownloadSourceDetails(),
           };
         }
@@ -1216,32 +1287,75 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
               "skills 目录不在默认打包范围内，需要的话手动复制。",
             ],
           };
-        case "start_microsoft_login":
-          return {
-            url:
-              "https://login.live.com/oauth20_authorize.srf?client_id=preview-id-not-real"
-              + "&redirect_uri=https%3A%2F%2Flogin.live.com%2Foauth20_desktop.srf"
-              + "&response_type=code&display=touch"
-              + "&scope=service%3A%3Auser.auth.xboxlive.com%3A%3AMBI_SSL&prompt=select_account",
-            redirectUri: "https://login.live.com/oauth20_desktop.srf",
-            message: "已在浏览器中打开微软登录页（浏览器预览模式：此链接不会真的打开）",
-            expiresInSeconds: 600,
+        case "start_microsoft_login": {
+          const deliverAuth = (event: unknown) => {
+            const onEvent = args.onEvent as { onmessage?: (event: unknown) => void } | undefined;
+            onEvent?.onmessage?.(event);
           };
-        case "complete_microsoft_login": {
-          const demo = {
-            accountId: "msa:069a79f444e94726a5befca90e38aaf5",
-            username: "StevePreview",
-            uuid: "069a79f4-44e9-4726-a5be-fca90e38aaf5",
-            kind: "microsoft",
-            tokenValid: true,
-            isActive: true,
-            serverId: "",
-            serverName: "",
-            skinUrl: "",
-          };
-          for (const account of fakeAccounts) account.isActive = false;
-          fakeAccounts.push(demo as (typeof fakeAccounts)[number]);
-          return demo;
+          const msaTask = `fake-msa-${(taskCounter += 1)}`;
+          const msaFlow = String(args.flow ?? "loopback");
+          const clientId = String(args.clientId ?? fakeMicrosoftClientId);
+          if (!/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(clientId)) {
+            throw new Error("还没有配置微软登录用的 Azure 应用 ID（浏览器预览：可在 设置 → 账户 填一个）");
+          }
+          void (async () => {
+            await sleep(240);
+            if (msaFlow === "deviceCode") {
+              deliverAuth({
+                taskId: msaTask,
+                sequence: 1,
+                kind: "deviceCode",
+                userCode: "K7QP-2F9M",
+                verificationUri: "https://microsoft.com/link",
+                expiresInSeconds: 300,
+                intervalSeconds: 5,
+                message: "在浏览器里打开 https://microsoft.com/link 并输入这个代码。",
+              });
+            } else {
+              deliverAuth({
+                taskId: msaTask,
+                sequence: 1,
+                kind: "browser",
+                url:
+                  "https://login.microsoftonline.com/consumers/oauth2/v0.0/authorize"
+                  + "?client_id=" + encodeURIComponent(clientId)
+                  + "&response_type=code&response_mode=query"
+                  + "&scope=XboxLive.signin%20offline_access"
+                  + "&redirect_uri=" + encodeURIComponent("http://localhost:51234/aether/callback")
+                  + "&code_challenge=preview&code_challenge_method=S256",
+                redirectUri: "http://localhost:51234/aether/callback",
+                callbackPort: 51234,
+                expiresInSeconds: 300,
+                message: "已在浏览器中打开微软登录页（浏览器预览模式：不会真的打开），登录完会自动回来。",
+              });
+            }
+            await sleep(900);
+            deliverAuth({
+              taskId: msaTask,
+              sequence: 2,
+              kind: "progress",
+              stage: "exchanging",
+              message: "授权成功，正在换取令牌…",
+            });
+            await sleep(700);
+            const demo = {
+              accountId: "msa:069a79f444e94726a5befca90e38aaf5",
+              username: "StevePreview",
+              uuid: "069a79f4-44e9-4726-a5be-fca90e38aaf5",
+              kind: "microsoft",
+              tokenValid: true,
+              isActive: true,
+              serverId: "",
+              serverName: "",
+              skinUrl: "",
+            };
+            for (const account of fakeAccounts) account.isActive = false;
+            if (!fakeAccounts.some((item) => item.accountId === demo.accountId)) {
+              fakeAccounts.push(demo as (typeof fakeAccounts)[number]);
+            }
+            deliverAuth({ taskId: msaTask, sequence: 3, kind: "account", account: demo });
+          })();
+          return msaTask;
         }
         case "open_external_url":
           return null;

@@ -183,7 +183,7 @@ const SETTINGS_CHECK = `
   if (groups.length !== 3) problems.push('设置导航分组应为 3（外观 / 应用 / 运行时），实际 ' + groups.length);
 
   const items = document.querySelectorAll('.settings-nav-item');
-  if (items.length !== 4) problems.push('设置标签应为 4（个性化 / 通用 / 下载 / Java），实际 ' + items.length);
+  if (items.length !== 5) problems.push('设置标签应为 5（个性化 / 通用 / 下载 / 账户 / Java），实际 ' + items.length);
 
   const aboutTab = [...items].filter((item) => (item.textContent ?? '').includes('关于'));
   if (aboutTab.length > 0) problems.push('设置页仍有重复的「关于」标签');
@@ -202,7 +202,7 @@ const SETTINGS_CHECK = `
     if (tracks.length !== 2) problems.push('设置页应为两列，实际 ' + tracks.length + ' 列');
   }
 
-  return { ok: problems.length === 0, detail: problems.join('；') || '设置页布局符合预期（3 组导航 / 4 标签 / 两列网格，Java 已并入、无一级入口）' };
+  return { ok: problems.length === 0, detail: problems.join('；') || '设置页布局符合预期（3 组导航 / 5 标签 / 两列网格，Java 与账户已并入、无一级入口）' };
 `;
 
 /** 设置 → Java：可安装清单 + 已安装运行时 + 安装进度真的会出现。 */
@@ -316,8 +316,8 @@ const ABOUT_TOKEN_CHECK = `
     const style = getComputedStyle(card);
     if (style.borderRadius !== '16px') problems.push('卡片圆角不是 16px：' + style.borderRadius);
     if (style.padding !== '24px') problems.push('卡片 padding 不是 24px：' + style.padding);
-    if (style.borderTopWidth !== '0px') problems.push('卡片带边框');
-    if (style.backgroundColor !== 'rgb(255, 255, 255)') problems.push('卡片底色不是 ui-card 令牌：' + style.backgroundColor);
+    if (style.borderTopWidth !== '1px') problems.push('卡片缺少 1px 描边：' + style.borderTopWidth);
+    if (style.backgroundColor === 'rgba(0, 0, 0, 0)') problems.push('卡片底色透明（应来自 --ui-card）');
   }
   const grid = document.querySelector('.about-page .about-grid');
   if (!grid) problems.push('缺少 .about-grid');
@@ -329,7 +329,7 @@ const ABOUT_TOKEN_CHECK = `
   return {
     ok: problems.length === 0,
     detail: problems.join('；') ||
-      ('关于页 ' + cards.length + ' 张卡片均为白底 / 16px 圆角 / 24px 内距 / 无边框，两列网格'),
+      ('关于页 ' + cards.length + ' 张卡片均为 --ui-card 底色 / 16px 圆角 / 24px 内距 / 1px 描边，两列网格'),
   };
 `;
 
@@ -464,19 +464,44 @@ const SKIN_RENDER_CHECK = `
 `;
 
 const TOKEN_CHECK = `
-  const problems=[];
-  const card=document.querySelector('.hero-card');
-  const input=document.querySelector('.ui-input');
-  const launch=document.querySelector('.launch-btn');
-  if(!card || !input || !launch) problems.push('主页未使用基础组件');
+  const problems = [];
+  const card = document.querySelector('.hero-card');
+  const input = document.querySelector('.ui-input');
+  const launch = document.querySelector('.launch-btn');
+  if (!card || !input || !launch) problems.push('主页未使用基础组件');
   else {
-    const c=getComputedStyle(card), b=getComputedStyle(launch);
-    if(c.backgroundColor !== 'rgb(255, 255, 255)' || c.borderRadius !== '16px' || c.padding !== '24px' || c.borderTopWidth !== '0px') problems.push('卡片令牌不一致');
-    if(b.backgroundColor !== 'rgb(26, 115, 232)') problems.push('主按钮不是Google Blue');
+    const c = getComputedStyle(card), b = getComputedStyle(launch);
+    // 内容平台式外观：深色底 + 1px 描边 + 16px 圆角 + 24px 内距（不再靠阴影分层）
+    if (c.borderRadius !== '16px') problems.push('卡片圆角不是 16px：' + c.borderRadius);
+    if (c.padding !== '24px') problems.push('卡片内距不是 24px：' + c.padding);
+    if (c.borderTopWidth !== '1px') problems.push('卡片缺少 1px 描边：' + c.borderTopWidth);
+    if (c.boxShadow !== 'none') problems.push('深色卡片不该再用阴影分层：' + c.boxShadow);
+    const resolveVar = (name) => {
+      const probe = document.createElement('div');
+      probe.style.color = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+      document.body.append(probe);
+      const value = getComputedStyle(probe).color;
+      probe.remove();
+      return value.match(/\\d+/g)?.slice(0, 3).join(',') ?? '';
+    };
+    const rgbOf = (value) => value.match(/\\d+/g)?.slice(0, 3).join(',') ?? '';
+    if (rgbOf(c.backgroundColor) !== resolveVar('--ui-card')) {
+      problems.push('卡片底色不是 --ui-card 令牌：' + c.backgroundColor);
+    }
+    if (rgbOf(b.backgroundColor) !== resolveVar('--md-primary')) {
+      problems.push('主按钮没跟随主题主色：' + b.backgroundColor);
+    }
+    if (document.documentElement.getAttribute('data-scheme') !== 'dark') {
+      problems.push('默认外观不是深色：' + document.documentElement.getAttribute('data-scheme'));
+    }
   }
-  const avatar=document.querySelector('.title-account-avatar');
-  if(avatar && getComputedStyle(avatar).overflow === 'hidden') problems.push('胶囊仍裁切方块头像');
-  return {ok:!problems.length,detail:problems.join('；') || '主页真实样式：白卡片、16px圆角、24px间距、无边框、Google Blue主操作、头像不裁切'};
+  const avatar = document.querySelector('.title-account-avatar');
+  if (avatar && getComputedStyle(avatar).overflow === 'hidden') problems.push('胶囊仍裁切方块头像');
+  return {
+    ok: !problems.length,
+    detail: problems.join('；') ||
+      '主页真实样式：深色卡片（--ui-card）+ 1px 描边 + 16px 圆角 + 24px 内距、主按钮跟随主题主色、头像不裁切',
+  };
 `;
 
 /** 下载页考古视图：分级徽标、[已失传] 行与介绍必须都在，且失传行不许出现安装按钮。 */
@@ -651,7 +676,11 @@ const EXIT_REPORT_CHECK = `
   const launch = document.querySelector('.launch-btn');
   if (!launch) return { ok: false, detail: '主页没有启动按钮，无法演示意外退出' };
   launch.click();
-  await sleep(2200);
+  // 等排查面板出现（崩溃流会比启动失败多几帧）
+  for (let i = 0; i < 45; i += 1) {
+    await sleep(120);
+    if (document.querySelector(".exit-report")) break;
+  }
 
   const dialog = document.querySelector('.dialog');
   if (!dialog) return { ok: false, detail: '游戏异常退出后没有弹出排查面板' };
@@ -706,6 +735,122 @@ const EXIT_REPORT_CHECK = `
   };
 `;
 
+/** 安装页（独立窗口）：版本列表 + 加载器 + 目标 + 安装按钮。 */
+const INSTALL_PAGE_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await sleep(700);
+  const page = document.querySelector('.install-page');
+  if (!page) return { ok: false, detail: '没有 .install-page（安装页应独立成页而不是对话框）' };
+
+  const rows = [...page.querySelectorAll('.install-version-row')];
+  if (rows.length < 5) problems.push('版本行过少：' + rows.length);
+  // 默认选中 / 点一行 → 右侧加载器区出现
+  rows[0].click();
+  await sleep(500);
+
+  const picker = page.querySelector('.loader-picker');
+  if (!picker) problems.push('选了版本后没有加载器选择区');
+  else {
+    const options = picker.querySelectorAll('.loader-option, .loader-card, button');
+    if (options.length < 3) problems.push('加载器选项过少：' + options.length);
+  }
+
+  const installBtn = [...page.querySelectorAll('button')]
+    .find((button) => (button.textContent ?? '').trim() === '开始安装');
+  if (!installBtn) problems.push('缺少「开始安装」按钮');
+  else if (installBtn.disabled) problems.push('选了版本后「开始安装」仍禁用');
+
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      ('安装页：版本 ' + rows.length + ' 行可选，加载器选择区与「开始安装」就绪（独立页面，不是弹窗）'),
+  };
+`;
+
+/** 账户页微软登录：必须给出「本机回调 / 设备码」两种标准流程，不再让人粘贴授权码。 */
+const ACCOUNTS_MSA_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await sleep(400);
+
+  const trigger = [...document.querySelectorAll('button')]
+    .find((button) => (button.textContent ?? '').includes('微软正版登录'));
+  if (!trigger) return { ok: false, detail: '账户页没有「微软正版登录」入口' };
+  trigger.click();
+  await sleep(700);
+
+  const dialog = document.querySelector('.dialog');
+  if (!dialog) return { ok: false, detail: '点微软登录后没有打开向导' };
+  const text = dialog.textContent ?? '';
+  if (text.includes('把地址栏里的整段网址粘贴回来')) {
+    problems.push('向导还在要求粘贴回调地址（旧方案已被微软拦停）');
+  }
+  if (!text.includes('本机自动回调')) problems.push('缺少「本机自动回调」流程');
+  if (!text.includes('设备码')) problems.push('缺少「设备码」流程');
+  const flows = dialog.querySelectorAll('.msa-flow');
+  if (flows.length < 2) problems.push('登录方式选项不足：' + flows.length);
+
+  const start = [...dialog.querySelectorAll('button')]
+    .find((button) => (button.textContent ?? '').includes('开始登录'));
+  if (!start) problems.push('缺少「开始登录」按钮');
+  else {
+    start.click();
+    await sleep(900);
+    const running = dialog.querySelector('.msa-running') || dialog.querySelector('.msa-code');
+    if (!running) problems.push('点开始登录后没有进入等待态');
+  }
+  const statusText = dialog.textContent ?? '';
+  if (/login\\.live\\.com\\/oauth20_desktop\\.srf/.test(statusText)) {
+    problems.push('仍然指向已停用的 login.live.com 授权页');
+  }
+
+  const close = [...dialog.querySelectorAll('button')].find((b) => (b.textContent ?? '').includes('关闭'));
+  if (close) close.click();
+
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      '微软登录向导：两种标准流程（本机回调 / 设备码）+ 开始后进入等待态，不再要求粘贴授权码',
+  };
+`;
+
+/** 启动失败 ≠ 崩溃：环境问题只在主页提示，不弹崩溃排查面板。 */
+const LAUNCH_FAILED_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await sleep(500);
+
+  const launch = document.querySelector('.launch-btn');
+  if (!launch) return { ok: false, detail: '主页没有启动按钮' };
+  launch.click();
+  // 等"启动失败"横幅出现（异步流 + IPC，固定 sleep 会抖）
+  for (let i = 0; i < 40; i += 1) {
+    await sleep(120);
+    if (document.querySelector(".home-crash-banner")) break;
+  }
+
+  const dialog = document.querySelector('.dialog');
+  if (dialog && (dialog.textContent ?? '').includes('游戏意外退出')) {
+    problems.push('启动阶段失败竟然弹了崩溃排查面板');
+  }
+  const banner = document.querySelector('.home-crash-banner');
+  if (!banner) problems.push('主页没有给出「启动失败」提示');
+  else {
+    const text = banner.textContent ?? '';
+    if (!text.includes('启动失败')) problems.push('横幅文案不是「启动失败」：' + text.slice(0, 40));
+    if (!text.includes('退出码')) problems.push('横幅没有写明退出码');
+  }
+  const consoleTitle = document.querySelector('.console-head');
+  if (consoleTitle) {
+    const t = consoleTitle.textContent ?? '';
+    if (t.includes('崩溃退出')) problems.push('控制台把启动失败标成了崩溃');
+  }
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') || '启动失败走的是「启动失败」提示（不弹崩溃面板、控制台不标崩溃）',
+  };
+`;
 /** 下载页版本列表必须能滚（曾经的 bug：overflow:hidden 把行裁掉且页面也滚不到）。 */
 const VERSION_SCROLL_CHECK = `  const problems = [];
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -1027,7 +1172,11 @@ const CRASH_CHECK = `
       .find((b) => (b.textContent ?? "").includes("开始分析"));
     if (!runBtn) return { ok: false, detail: "没有「开始分析」按钮" };
     runBtn.click();
-    await sleep(900);
+    // 分析是异步的（Core 决策树 + IPC）：轮询等结论出现，固定 sleep 在慢机器上会抖
+    for (let i = 0; i < 30; i += 1) {
+      await sleep(120);
+      if (document.querySelectorAll(".finding-card").length > 0) break;
+    }
   }
   const cards = [...document.querySelectorAll(".finding-card")];
   if (cards.length === 0) return { ok: false, detail: "分析后仍没有渲染出诊断结论" };
@@ -1084,11 +1233,13 @@ const TERMS_GATE_CHECK = `
 
 const CASES = [
   { page: "instances", name: "实例页", checks: [{ label: "无横向溢出", script: COMMON }, { label: "实例图标", script: INSTANCES_CHECK }, { label: "模组检查", script: MOD_SCAN_CHECK }, { label: "导出整合包", script: EXPORT_MODPACK_CHECK }] },
-  { page: "accounts", name: "账户页", checks: [{ label: "无横向溢出", script: COMMON }, { label: "伪 3D 头像", script: AVATAR_CHECK }] },
+  { page: "accounts", name: "账户页", checks: [{ label: "无横向溢出", script: COMMON }, { label: "伪 3D 头像", script: AVATAR_CHECK }, { label: "微软登录向导", script: ACCOUNTS_MSA_CHECK }] },
+  { page: "install", name: "安装页", checks: [{ label: "无横向溢出", script: COMMON }, { label: "安装页结构", script: INSTALL_PAGE_CHECK }] },
   { page: "download", name: "下载页", checks: [{ label: "无横向溢出", script: COMMON }, { label: "考古视图", script: ARCHAEOLOGY_CHECK }, { label: "版本列表滚动", script: VERSION_SCROLL_CHECK }, { label: "内容浏览", script: CONTENT_BROWSER_CHECK }, { label: "130% 字号不溢出", script: FONT_SCALE_CHECK }] },
   { page: "settings", name: "设置页", checks: [{ label: "无横向溢出", script: COMMON }, { label: "选项布局", script: SETTINGS_CHECK }, { label: "新实例默认值", script: INSTANCE_DEFAULTS_CHECK }, { label: "游戏目录", script: GAME_DIRS_CHECK }, { label: "出站代理", script: PROXY_SETTINGS_CHECK }, { label: "Java 运行时", script: JAVA_TAB_CHECK }] },
   { page: "home", name: "主页布局", checks: [{ label: "无横向溢出", script: COMMON }, { label: "首次启动条款门槛", script: TERMS_GATE_CHECK }, { label: "伪 3D 头像", script: AVATAR_CHECK }, { label: "账户入口唯一", script: ACCOUNT_CAPSULE_CHECK }, { label: "皮肤渲染回归", script: SKIN_RENDER_CHECK }, { label: "设计令牌一致", script: TOKEN_CHECK }, { label: "关于入口唯一", script: ABOUT_NAV_CHECK }] },
   { page: "home", query: "crash=1", name: "游戏意外退出", checks: [{ label: "排查面板", script: EXIT_REPORT_CHECK }] },
+  { page: "home", query: "fail=1", name: "启动失败（不弹崩溃面板）", checks: [{ label: "启动失败提示", script: LAUNCH_FAILED_CHECK }] },
   { page: "crash", name: "崩溃诊断页", checks: [{ label: "无横向溢出", script: COMMON }, { label: "结论可执行", script: CRASH_CHECK }] },
   { page: "terms", name: "服务条款页", checks: [{ label: "无横向溢出", script: COMMON }, { label: "条款内容", script: TERMS_CHECK }] },
   { page: "about", name: "关于页", checks: [{ label: "无横向溢出", script: COMMON }, { label: "关于页内容", script: ABOUT_CHECK }, { label: "卡片令牌", script: ABOUT_TOKEN_CHECK }, { label: "许可全文", script: ABOUT_LICENSE_CHECK }] },

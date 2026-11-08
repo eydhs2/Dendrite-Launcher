@@ -380,12 +380,23 @@ message LauncherSettings {
   /// 下载源明细（原始 host→镜像映射，逐条）。界面上默认折叠，
   /// 只在用户主动"展开明细"时展示——几十条 URL 铺开会把设置页撑爆。
   repeated string download_source_details = 10;
+  /// 微软登录用的自建 Azure 应用 client id（公共客户端）。
+  ///
+  /// 空 = 没配过。**内置 id 不再提供**：旧方案（微软自家启动器 client id +
+  /// `login.live.com` 手动粘 code）已被微软拦截，必须用自建应用的标准 OAuth。
+  string microsoft_client_id = 11;
+  /// 是否已有可用 client id（配置值，或环境变量 {@code AETHER_MS_CLIENT_ID}）。
+  bool microsoft_client_configured = 12;
+  /// client id 的实际来源："config" / "env:AETHER_MS_CLIENT_ID" / "none"。
+  string microsoft_client_source = 13;
 }
 
 message UpdateLauncherSettingsRequest {
   /// 新的代理值：空串 = 清除配置；none/direct/off/no = 显式直连；
   /// 其余按 host:port / http://host:port / socks5://host:port 校验。
   string http_proxy = 1;
+  /// 微软登录 client id；空串 = 清除。非法格式（非 GUID）整笔拒绝。
+  string microsoft_client_id = 2;
 }
 
 /// 新实例默认值。全量提交语义（没有「只改一项」的增量语义）。
@@ -1066,10 +1077,22 @@ message LaunchState {
 message GameExited {
   int32 exit_code = 1;
   int64 duration_ms = 2;
-  /// true = 判定为异常退出（非 0 或命中崩溃特征）。
+  /// true = 判定为**游戏崩溃**：非 0 退出，且游戏侧代码已经开始运行
+  /// （至少进过 Mixin / 模组加载阶段，或窗口已打开）。
+  ///
+  /// 刻意与「启动失败」分开：Java 版本不对、启动参数错、库缺失这类环境问题
+  /// 会让 JVM 在 preparing / jvmLaunching 阶段就退出，那不是"玩崩了"，
+  /// 不该弹崩溃排查面板（否则每次启动失败都弹一次，纯属骚扰）。
   bool crashed = 3;
   string crash_report_path = 4;
   string last_log_path = 5;
+  /// 游戏侧代码是否真的跑起来过（进过 MIXIN_LOADING 及之后的阶段）。
+  bool reached_gameplay = 6;
+  /// true = 启动阶段就失败（reached_gameplay=false 且退出码非 0）。
+  /// UI 应显示「启动失败」并给出原因入口，而不是崩溃面板。
+  bool launch_failed = 7;
+  /// 退出时停住的最远阶段名（"preparing" / "jvmLaunching" / …），用于解释卡在哪一步。
+  string failure_phase = 8;
 }
 
 message CrashHint {
@@ -1374,6 +1397,8 @@ message StartMicrosoftLoginRequest {
   /// 优先复用的账号（用于静默续期）。
   string preferred_account_id = 3;
   int64 timeout_seconds = 4;
+  /// 覆盖 client id（排障用）；空 = 用设置里的值 / 环境变量。
+  string client_id = 5;
 }
 
 message AuthEvent {
@@ -1385,7 +1410,17 @@ message AuthEvent {
     DeviceCodePrompt device_code = 11;
     AuthAccount account = 12;
     ErrorDetail error = 13;
+    /// 进度心跳（"正在等待浏览器完成授权…"），客户端据此显示等待态而不是干等。
+    AuthProgress progress = 14;
   }
+}
+
+/// 登录进度（非终态）。UI 只用来更新一行说明，不参与判定。
+message AuthProgress {
+  /// 阶段短码："waiting_callback" / "exchanging" / "xbox" / "minecraft"。
+  string stage = 1;
+  /// 中文说明。
+  string message = 2;
 }
 
 message BrowserLaunchRequest {
@@ -1401,6 +1436,10 @@ message DeviceCodePrompt {
   string user_code = 1;
   string verification_uri = 2;
   int64 expires_in_seconds = 3;
+  /// 轮询间隔（秒），UI 用它决定"还要等多久"的文案节奏。
+  int64 interval_seconds = 4;
+  /// 微软返回的整段说明（中文由 Core 兜底）。
+  string message = 5;
 }
 
 /// 对外暴露的账号视图。**不含任何令牌**（见协议头第 6 条）。

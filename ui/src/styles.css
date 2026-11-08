@@ -5654,3 +5654,280 @@ button.ui-card:focus-visible,
   flex-direction: column;
   gap: 6px;
 }
+
+/* ==========================================================================
+   内容平台式外观（2026-11 UI 重做）
+   ----------------------------------------------------------------------------
+   目标：把「一张白卡堆一页」的观感换成内容平台那一套——
+   深色底 + 描边卡片 + 更紧的信息密度 + 明确的层级（标题/副标题/元信息）。
+   做法仍是**令牌驱动**：颜色全部走 --ui-* / --md-*，浅色主题照常可用。
+   ========================================================================== */
+
+/* 卡片：深色下用 1px 描边分层（阴影在深色里几乎看不见），浅色下描边转淡 */
+.ui-card,
+.card.ui-card {
+  border: 1px solid var(--ui-border-soft);
+  border-radius: var(--ui-radius-card);
+  background: var(--ui-card);
+  box-shadow: var(--ui-shadow-card);
+}
+
+.ui-card + .ui-card {
+  margin-top: var(--ui-space-4);
+}
+
+.settings-grid > .ui-card + .ui-card {
+  margin-top: 0;
+}
+
+/* 页面标题：内容平台习惯用更大的字与更紧的字距，副标题给固定行宽 */
+.page-header h1 {
+  font-size: calc(30px * var(--font-scale));
+  line-height: 1.15;
+  letter-spacing: -0.022em;
+}
+
+.page-subtitle {
+  max-width: 680px;
+  line-height: 1.55;
+}
+
+.page {
+  padding: var(--gap-5) calc(var(--gap-5) + 8px);
+  gap: var(--gap-4);
+}
+
+/* 标题栏与侧栏：深色底 + 一条细分隔线，别用大阴影 */
+.title-bar {
+  height: 48px;
+  background: color-mix(in srgb, var(--md-surface-container-low) 92%, transparent);
+}
+
+.nav-rail {
+  background: color-mix(in srgb, var(--md-surface-container-low) 85%, transparent);
+}
+
+.nav-item {
+  border-radius: 10px;
+  font-size: var(--text-base);
+}
+
+.nav-item.active {
+  background: color-mix(in srgb, var(--md-primary) 16%, transparent);
+  color: var(--md-primary);
+  font-weight: 600;
+}
+
+/* 主操作按钮跟随主题主色（原来是写死的品牌蓝，换主题时最突兀的一处） */
+.ui-button-primary {
+  background: var(--md-primary);
+  color: var(--md-on-primary);
+  border-radius: var(--ui-radius-control);
+}
+
+.ui-button-primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--md-primary) 88%, var(--md-on-surface));
+}
+
+/* ------------------------------- 安装页（独立窗口） ------------------------- */
+
+.install-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-4);
+  height: 100%;
+  overflow: hidden;
+}
+
+.install-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 420px);
+  gap: var(--gap-4);
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+@media (max-width: 1100px) {
+  .install-layout {
+    grid-template-columns: minmax(0, 1fr);
+    overflow-y: auto;
+  }
+}
+
+.install-versions {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: var(--gap-3);
+  gap: var(--gap-3);
+}
+
+.install-versions-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-2);
+}
+
+.install-version-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.install-version-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--md-on-surface);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background var(--duration-short) var(--ease-emphasized),
+    border-color var(--duration-short) var(--ease-emphasized);
+}
+
+.install-version-row:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--md-on-surface) 7%, transparent);
+}
+
+.install-version-row.selected {
+  background: color-mix(in srgb, var(--md-primary) 14%, transparent);
+  border-color: color-mix(in srgb, var(--md-primary) 45%, transparent);
+}
+
+.install-version-row:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.install-version-id {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.install-version-date {
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+.install-config {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-3);
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.install-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--text-sm);
+}
+
+/* ------------------------------- 微软登录向导 ------------------------------ */
+
+.msa-wizard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-3);
+}
+
+.msa-flow-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--gap-2);
+}
+
+.msa-flow {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: var(--shape-md);
+  border: 1px solid var(--ui-border-soft);
+  background: var(--md-surface-container-high);
+  color: var(--md-on-surface);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--duration-short) var(--ease-emphasized),
+    background var(--duration-short) var(--ease-emphasized);
+}
+
+.msa-flow:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--md-primary) 45%, transparent);
+}
+
+.msa-flow.active {
+  border-color: var(--md-primary);
+  background: color-mix(in srgb, var(--md-primary) 12%, transparent);
+}
+
+.msa-flow-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.msa-flow-hint {
+  font-size: var(--text-sm);
+  color: var(--md-on-surface-variant);
+}
+
+.msa-running {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--shape-md);
+  background: var(--md-surface-container-high);
+  font-size: var(--text-base);
+}
+
+.msa-running-text {
+  color: var(--md-on-surface);
+}
+
+.msa-code {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--shape-md);
+  border: 1px dashed color-mix(in srgb, var(--md-primary) 50%, transparent);
+}
+
+.msa-code-value {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: calc(22px * var(--font-scale));
+  letter-spacing: 0.18em;
+  font-weight: 700;
+  color: var(--md-primary);
+}
+
+.msa-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-left: 18px;
+  font-size: var(--text-base);
+  color: var(--md-on-surface-variant);
+}
+
+.msa-steps code {
+  color: var(--md-on-surface);
+}

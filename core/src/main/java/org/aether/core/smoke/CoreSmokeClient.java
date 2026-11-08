@@ -2045,11 +2045,23 @@ public final class CoreSmokeClient {
             log.line("    [FAIL] 未收到退出帧并正常回收启动流");
             failures++;
         }
-        if (exited != null && (exited.getCrashed() || exited.getExitCode() != 0)
+        // 主动 StopGame 导致的非零退出**不是崩溃**，Core 现在也不会发 crash_hint；
+        // 所以这条断言只在"真的崩溃"（crashed=true）时才要求完整诊断。
+        if (exited != null && exited.getCrashed()
                 && (crashHint == null || !crashHint.getAnalysisAvailable()
                 || !crashHint.getAnalysisIncluded() || !crashHint.hasAnalysis())) {
-            log.line("    [FAIL] 非零/崩溃退出未收到完整独立 crash_hint");
+            log.line("    [FAIL] 崩溃退出未收到完整独立 crash_hint");
             failures++;
+        }
+        if (exited != null && !exited.getCrashed() && stoppedAtMenu
+                && exited.getExitCode() != 0) {
+            // 这种情况必须**没有** crash_hint：主动停止不该被当成崩溃
+            if (crashHint != null) {
+                log.line("    [FAIL] 主动停止后仍收到了崩溃诊断帧");
+                failures++;
+            } else {
+                log.line("    [PASS] 主动停止未被误判为崩溃（无 crash_hint）");
+            }
         }
         if (logFrames == 0 || stopFailed.get() || log.failed()) {
             log.line("    [FAIL] 缺少游戏日志、StopGame/看门狗失败或日志文件写入失败");

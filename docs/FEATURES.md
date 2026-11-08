@@ -1,6 +1,6 @@
 # 功能现状
 
-> 核对基准：`1.0.0-preview.1`（`gradle.properties` / `Cargo.toml` / `tauri.conf.json` / `package.json` 四处一致）。
+> 核对基准：`1.0.0-preview.2`（`gradle.properties` / `Cargo.toml` / `tauri.conf.json` / `package.json` 四处一致）。
 > 历史里程碑：**M1**（Forge 47.4.28 / 1.20.1 与 NeoForge 21.1.265 / 1.21.1 均实测 IN_GAME）、
 > **M1.5 考古兼容层**、**M2 微软正版登录**、**M3 整合包补齐 + 本地内容管理**、
 > **M4 设置面补齐**（代理 / 令牌加密 / 新实例默认值 / 多游戏目录 / 导入其它启动器）。
@@ -32,7 +32,7 @@ UI/UX 已按 HMCL 的信息架构重构（主页启动中心 / 实例管理 / �
 | 安装原版 | ✓ `InstallGame`（流式） | ✓ `install_game`（Channel） | ✓ 下载页安装 + 实例详情补装，进度对话框可取消 |
 | 安装 Fabric / Quilt | ✓ `InstallLoader`（流式，同一套元数据流程） | ✓ `install_loader`（Channel） | ✓ 新建实例向导内直接装 |
 | 安装 Forge / NeoForge | ✓ 两条路径都已实测到 IN_GAME（Forge 47.4.28 / 1.20.1；NeoForge 21.1.265 / 1.21.1） | ✓ `install_loader`（Channel） | ✓ 新建实例向导内安装 |
-| 安装其它加载器 | △ LiteLoader / OptiFine / Cleanroom / Forbric / Morrow 仅目录登记 | ✓ `list_loaders` | △ 仅支持目录与原因展示，不代表能自动安装 |
+| 安装其它加载器 | ✓ Legacy Fabric / LiteLoader / Cleanroom / Forbric 已真装；Morrow 与 OptiFine 如实标注不可自动装（原因见 §2.2） | ✓ `list_loaders` / `install_loader` | ✓ 加载器选择器会灰掉不可用的并写明原因 |
 | 启动游戏 | ✓ `LaunchGame`（流式） | ✓ `launch_game`（Channel） | ✓ 主页启动中心（阶段步进 + 实时控制台） |
 | 停止游戏 / 运行态 | ✓ | ✓ `stop_game` / `list_running_games` / `get_run_state` | ✓ 主页运行中状态条 + 停止按钮 |
 | 控制台重连 | ✓ `AttachConsole` | ✓ `attach_console` | ✓ 主页控制台（断线自动重连） |
@@ -331,38 +331,32 @@ exit / 独立 crash_hint / EOF。主动 stop 后非零退出不应被当作早�
 
 ## 5. 账号
 
-### 5.0 微软正版登录 ✓（2026-11 轮次）
+### 5.0 微软正版登录 ✓（2026-11 重做：自建 Azure 应用 + 标准 OAuth 2.0）
 
-Azure 应用注册那套对个人启动器是死路：要在 Azure 注册应用，`XboxLive.signin` scope 还要过
-白名单审批。我们**实测确认**了两件事，并据此选了另一条路：
+**先说结论：旧的「借官方启动器 client id + 手动粘贴回调地址」方案已经不能用了。**
+它能拿到授权页（HTTP 200），但用户登录完浏览器会停在
+「你已进入一个通常不会显示的页面 / Microsoft 绝不会要求你复制或分享此 URL」的警告页，
+拿不到可用的 code。这是微软对"手动复制授权码"这类流程的主动拦截，不是本项目写错了。
 
-| 端点 | 用官方第一方 client id（`0000…5328`，源码里不写明文） | 结论 |
-| --- | --- | --- |
-| `login.microsoftonline.com/consumers/oauth2/v2.0/devicecode`（Azure v2 设备码） | **HTTP 400** | 走不通：官方 client id 不是 Azure AD 应用 |
-| `login.live.com/oauth20_authorize.srf`（旧版授权页） | **HTTP 200**（30684 字符登录页） | 可用 |
+所以现在只支持**自建 Azure 应用**的标准流程，用户全程不需要复制任何东西：
 
-因此实现为「旧版 OAuth 授权码 + 手动粘贴回调」：
-
-| 环节 | 取值/行为 |
+| 流程 | 说明 |
 | --- | --- |
-| client id | 微软自家启动器的公共客户端（`0000…5328`；源码里以混淆形式存放于 `auth/ClientIdVault`，可用 `AETHER_MS_CLIENT_ID` 覆盖），**不需要我们注册任何应用** |
-| scope | `service::user.auth.xboxlive.com::MBI_SSL` |
-| redirect | `https://login.live.com/oauth20_desktop.srf`（原生客户端空白回调页，地址栏带 `?code=`） |
-| RPS 票据 | 该 scope 下 Xbox Live 收**原始 access token**，不加 `d=` 前缀 |
-| 令牌链 | `oauth20_token.srf` → `user.auth.xboxlive.com` → `xsts.auth.xboxlive.com`（RETAIL）→ `authentication/login_with_xbox` → `minecraft/profile` |
-| 首次登录 | 用系统浏览器打开授权页 → 登录 → 把地址栏整段网址粘回启动器 |
-| 之后 | refresh token 静默续期；**每次续期都会轮换 refresh token 并落盘** |
-| 启动 | 令牌过期时启动前自动续期；续不出来则退化为离线身份，并在控制台写明原因 |
-| 皮肤 | profile 的 `skins[]` 里取 ACTIVE 皮肤 URL，喂给伪 3D 头像 |
-| 错误映射 | `invalid_grant` / `invalid_client` / `unauthorized_client`、XSTS 2148916233（无 Xbox 档案）/ 6235（地区受限）/ 6238（未成年）都有中文可读提示 |
+| 本机自动回调（默认） | Core 在 `127.0.0.1` 随机端口起回调服务（`/aether/callback`），授权页带 PKCE（S256）+ `state`；浏览器登录完成后自动回到启动器，默认 5 分钟超时 |
+| 设备码 | 向 `login.microsoftonline.com/consumers/oauth2/v2.0/devicecode` 申请短码，用户去 `microsoft.com/link` 输一次，Core 轮询结果；本机回调被拦（杀软/防火墙/公司网络）时用这条 |
 
-**已验与未验要分清**：联网验证过授权页可达（200）、设备码端点拒绝官方 client id（400）、
-无效授权码被拒绝并给出中文提示；**没有**用真实微软账号做端到端登录（本项目没有可用测试账号），
-所以"真账号登录成功 → 启动游戏显示正版皮肤"这一条仍待用户自行验证。
+| 项 | 现状 |
+| --- | --- |
+| 端点 | v2.0：`/oauth2/v2.0/authorize` · `/token` · `/devicecode`；scope `XboxLive.signin offline_access` |
+| client id | **用户自建**（设置 → 账户 可填，或环境变量 `AETHER_MS_CLIENT_ID`），形态校验为 GUID；未配置时账户页给注册指引，而不是给一个点不动的按钮 |
+| 令牌链 | MS access token → XBL（v2.0 令牌需要 `d=` 前缀）→ XSTS RETAIL → `login_with_xbox` → `profile`（名字 / UUID / 皮肤） |
+| 续期 | refresh token **绑定 client id**，所以账号里存了 `msClientId`，续期时用当初登录的那个 id；旧方案登录的老账号会明确提示"请重新登录" |
+| 错误可读 | AADSTS700016（应用不在个人账户目录）/ 7000218（没开公共客户端流）/ 65001（未同意）/ 50020（账号类型不符）等都有中文解释；XSTS 2148916233·6235·6238 照旧翻译 |
+| 安全边界 | 令牌只在 Core 内；回调只监听回环地址、校验 `state`、用完即关；`CompleteMicrosoftLogin` 保留但直接回"该流程已停用" |
 
-**风险如实记录**：该 client id 属于微软自己的启动器，不是我们的应用；微软有权限流或封禁
-非官方客户端使用，能用不等于被授权。要长期发布仍建议注册自己的 Azure 应用——
-代码里的 `MicrosoftAuthClient.Method` 已按方法参数化，换 ID 只需新增一个 Method。
+**注册步骤（界面里有同一份）**：Azure 门户 → Microsoft Entra ID → 应用注册 → 新注册；
+账户类型选「仅个人 Microsoft 账户」；重定向 URI 平台选「移动和桌面应用程序」填 `http://localhost`；
+「身份验证」里勾上「允许公共客户端流」；把「应用程序(客户端) ID」填进 设置 → 账户。
 
 ### 5.1 令牌加密落盘 ✓（`auth/TokenVault`）
 

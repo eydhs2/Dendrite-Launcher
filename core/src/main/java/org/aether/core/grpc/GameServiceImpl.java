@@ -167,8 +167,9 @@ public final class GameServiceImpl extends GameServiceGrpc.GameServiceImplBase {
                         + "），若启动失败请先安装该版本。");
             }
 
-            GameProcess process = GameProcess.start(built.command(), gameDir, mark.envVars(),
-                    new Bridge(instanceId, sink, built.rootVersionId(), instance));
+            Bridge bridge = new Bridge(instanceId, sink, built.rootVersionId(), instance);
+            GameProcess process = GameProcess.start(built.command(), gameDir, mark.envVars(), bridge);
+            bridge.bindProcess(process);
 
             running.put(instanceId, process);
             sink.state(LaunchPhase.LAUNCH_PHASE_JVM_LAUNCHING,
@@ -452,12 +453,28 @@ public final class GameServiceImpl extends GameServiceGrpc.GameServiceImplBase {
         private final String versionId;
         private final org.aether.core.instance.Instance instance;
 
+        /**
+         * 走到过的最远阶段。
+         *
+         * <p>用来区分「游戏崩溃」与「启动失败」：只有游戏侧代码真的开始跑过
+         * （MIXIN_LOADING 及之后）才叫崩溃；只到 preparing / jvmLaunching 就退出的，
+         * 是环境问题（Java 版本、参数、库缺失），不该弹崩溃排查面板。
+         */
+        private volatile LaunchPhase furthestPhase = LaunchPhase.LAUNCH_PHASE_PREPARING;
+
+        /** 运行中的进程引用，用来判断这次退出是不是被 StopGame 打断的。 */
+        private volatile GameProcess process;
+
         private Bridge(String instanceId, Sink sink, String versionId,
                        org.aether.core.instance.Instance instance) {
             this.instanceId = instanceId;
             this.sink = sink;
             this.versionId = versionId;
             this.instance = instance;
+        }
+
+        private void bindProcess(GameProcess started) {
+            this.process = started;
         }
 
         @Override
@@ -469,6 +486,13 @@ public final class GameServiceImpl extends GameServiceGrpc.GameServiceImplBase {
 
         @Override
         public void onPhase(LaunchPhase phase, String message) {
+            // EXITING / UNSPECIFIED 不是"进度"，不能把最远阶段回退
+            if (phase != null
+                    && phase != LaunchPhase.LAUNCH_PHASE_EXITING
+                    && phase != LaunchPhase.LAUNCH_PHASE_UNSPECIFIED
+                    && phase.getNumber() > furthestPhase.getNumber()) {
+                furthestPhase = phase;
+            }
             sink.state(phase, message == null ? "" : message, 0);
         }
 
@@ -486,7 +510,19 @@ public final class GameServiceImpl extends GameServiceGrpc.GameServiceImplBase {
                 }
             }
 
-            boolean crashed = exitCode != 0;
+            LaunchPhase furthest = furthestPhase;
+            boolean reachedGameplay =
+                    furthest.getNumber() >= LaunchPhase.LAUNCH_PHASE_MIXIN_LOADING.getNumber();
+            // 用户主动点「停止游戏」时退出码通常非 0（SIGTERM），那既不是崩溃也不是启动失败
+            GameProcess current = process;
+            boolean stoppedByUser = current != null && current.isStopRequested();
+            // 崩溃 = 游戏侧跑起来过 + 非 0 退出 + 不是被我们自己停掉的
+            boolean crashed = exitCode != 0 && reachedGameplay && !stoppedByUser;
+            boolean launchFailed = exitCode != 0 && !reachedGameplay && !stoppedByUser;
+
+            String logPath = writeTailLog(instanceId, durationMs);
+            String crashReportPath = crashed ? findCrashReport() : "";
+
             CrashHint hint = null;
             if (crashed) {
                 try {
@@ -496,21 +532,102 @@ public final class GameServiceImpl extends GameServiceGrpc.GameServiceImplBase {
                             new CrashAnalyzer.CrashInput(logText, exitCode, versionId, "", "",
                                     List.of(), CrashAnalyzer.DEFAULT_MAX_LOG_BYTES));
                     hint = CrashHint.newBuilder()
+                            .setCrashReportPath(crashReportPath)
                             .setAnalysisAvailable(true)
                             .setAnalysisIncluded(true)
                             .setAnalysis(ProtoMapper.toAnalysisProto(analysis))
                             .build();
-                    LOG.info("游戏异常退出，已自动诊断：primary={}", analysis.primaryRuleId());
+                    LOG.info("游戏崩溃，已自动诊断：primary={}", analysis.primaryRuleId());
                 } catch (RuntimeException e) {
                     LOG.warn("崩溃自动诊断失败：{}", e.toString());
                 }
+            } else if (launchFailed) {
+                LOG.info("启动失败（未进入游戏侧代码，按环境问题处理，不做崩溃归因）：phase={} exit={}",
+                        furthest, exitCode);
             }
 
             sink.exited(GameExited.newBuilder()
                     .setExitCode(exitCode)
                     .setDurationMs(durationMs)
                     .setCrashed(crashed)
+                    .setReachedGameplay(reachedGameplay)
+                    .setLaunchFailed(launchFailed)
+                    .setFailurePhase(phaseName(furthest))
+                    .setCrashReportPath(crashReportPath)
+                    .setLastLogPath(logPath)
                     .build(), hint);
+        }
+
+        /** 阶段名（给前端展示"卡在哪一步用"）。 */
+        private static String phaseName(LaunchPhase phase) {
+            return switch (phase) {
+                case LAUNCH_PHASE_PREPARING -> "preparing";
+                case LAUNCH_PHASE_JVM_LAUNCHING -> "jvmLaunching";
+                case LAUNCH_PHASE_MIXIN_LOADING -> "mixinLoading";
+                case LAUNCH_PHASE_MODS_LOADING -> "modsLoading";
+                case LAUNCH_PHASE_GAME_WINDOW_OPENED -> "gameWindowOpened";
+                case LAUNCH_PHASE_IN_GAME -> "inGame";
+                case LAUNCH_PHASE_EXITING -> "exiting";
+                default -> "unknown";
+            };
+        }
+
+        /**
+         * 把本次启动的尾部日志落盘，供「打开日志文件」用。
+         *
+         * <p>为什么写副本而不是指游戏自己的 logs/latest.log：那个文件会被下一次启动覆盖，
+         * 而且是游戏自己写的（崩在 JVM 层时它可能根本没有内容）。
+         */
+        private String writeTailLog(String instanceId, long durationMs) {
+            try {
+                String text = sink.recentLogText();
+                if (text == null || text.isBlank()) {
+                    return "";
+                }
+                java.nio.file.Path dir = game.root().resolve("logs").resolve("aether");
+                java.nio.file.Files.createDirectories(dir);
+                String stamp = java.time.LocalDateTime.now()
+                        .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
+                java.nio.file.Path file = dir.resolve(safe(instanceId) + "-" + stamp + ".log");
+                java.nio.file.Files.writeString(file,
+                        "# Aether Launcher 启动日志 · instance=" + instanceId
+                                + " · durationMs=" + durationMs + "\n" + text,
+                        java.nio.charset.StandardCharsets.UTF_8);
+                return file.toString();
+            } catch (IOException | RuntimeException e) {
+                LOG.debug("写入启动日志副本失败（忽略）：{}", e.toString());
+                return "";
+            }
+        }
+
+        /** 最近的 crash-report 文件（没有就返回空串，不编造路径）。 */
+        private String findCrashReport() {
+            try {
+                java.nio.file.Path dir = game.root().resolve("crash-reports");
+                if (!java.nio.file.Files.isDirectory(dir)) {
+                    return "";
+                }
+                try (var stream = java.nio.file.Files.list(dir)) {
+                    return stream.filter(java.nio.file.Files::isRegularFile)
+                            .max(java.util.Comparator.comparingLong(path -> {
+                                try {
+                                    return java.nio.file.Files.getLastModifiedTime(path).toMillis();
+                                } catch (IOException e) {
+                                    return 0L;
+                                }
+                            }))
+                            .map(java.nio.file.Path::toString)
+                            .orElse("");
+                }
+            } catch (IOException | RuntimeException e) {
+                LOG.debug("查找崩溃报告失败（忽略）：{}", e.toString());
+                return "";
+            }
+        }
+
+        private static String safe(String value) {
+            String cleaned = value == null ? "" : value.replaceAll("[\\\\/:*?\"<>|]", "-");
+            return cleaned.isBlank() ? "instance" : cleaned;
         }
     }
 

@@ -277,10 +277,11 @@ public final class CoreServiceImpl extends CoreServiceGrpc.CoreServiceImplBase {
     }
 
     /**
-     * 改启动器设置（目前只有出站代理）。
+     * 改启动器设置（出站代理 + 微软登录 client id）。
      *
-     * <p>先校验再落盘：校验不过就整笔拒绝，绝不把"必然连不通"的地址存下来。
-     * 落盘成功后立刻 {@link NetworkPolicy#configure(String)}，让后续新建的连接生效；
+     * <p>先校验再落盘：校验不过就整笔拒绝，绝不把"必然连不通"的地址或
+     * 形态明显不对的 GUID 存下来。代理落盘后立刻
+     * {@link NetworkPolicy#configure(String)}，让后续新建的连接生效；
      * 已经建好的 HttpClient 仍持有旧策略，所以界面要如实提示"重启启动器后全部生效"。
      */
     @Override
@@ -292,11 +293,22 @@ public final class CoreServiceImpl extends CoreServiceGrpc.CoreServiceImplBase {
             observer.onError(Status.INVALID_ARGUMENT.withDescription(problem).asRuntimeException());
             return;
         }
+        String clientId = request.getMicrosoftClientId().trim();
+        if (!clientId.isEmpty() && !LauncherConfig.isValidMicrosoftClientId(clientId)) {
+            observer.onError(Status.INVALID_ARGUMENT
+                    .withDescription("Azure 应用 ID 应当形如 "
+                            + "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx（32 位十六进制、四段连字符）")
+                    .asRuntimeException());
+            return;
+        }
         try {
             launcherConfig.setHttpProxy(spec);
+            launcherConfig.setMicrosoftClientId(clientId);
             launcherConfig.save(configDir.root());
             NetworkPolicy.configure(launcherConfig.httpProxy());
-            LOG.info("出站代理已更新为：{}", NetworkPolicy.describe());
+            LOG.info("启动器设置已更新：代理={}，微软 client id={}",
+                    NetworkPolicy.describe(),
+                    clientId.isEmpty() ? "（未配置）" : clientId.substring(0, 8) + "…");
             observer.onNext(describeSettings());
             observer.onCompleted();
         } catch (java.io.IOException e) {
@@ -605,6 +617,7 @@ public final class CoreServiceImpl extends CoreServiceGrpc.CoreServiceImplBase {
 
     private LauncherSettings describeSettings() {
         NetworkPolicy.Resolution resolution = NetworkPolicy.resolution();
+        String msClientId = launcherConfig.effectiveMicrosoftClientId();
         return LauncherSettings.newBuilder()
                 .setConfigRoot(configDir.root().toString())
                 .setGameDirectory(game.root().toString())
@@ -616,6 +629,11 @@ public final class CoreServiceImpl extends CoreServiceGrpc.CoreServiceImplBase {
                 .addAllDownloadSources(describeDownloadSources())
                 .addAllDownloadSourceDetails(describeDownloadSourceDetails())
                 .setCurseforgeOfficial(!launcherConfig.effectiveCurseforgeApiKey().isBlank())
+                // 只回显配置值本身；环境变量注入的 id 不回显全文，避免把别人的 id 打印到界面
+                .setMicrosoftClientId(launcherConfig.microsoftClientId() == null
+                        ? "" : launcherConfig.microsoftClientId())
+                .setMicrosoftClientConfigured(!msClientId.isBlank())
+                .setMicrosoftClientSource(launcherConfig.microsoftClientIdSource())
                 .build();
     }
 

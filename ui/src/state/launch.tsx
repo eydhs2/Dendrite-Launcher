@@ -47,6 +47,12 @@ export interface LaunchSession {
   lastLogPath: string | null;
   /** 随崩溃推下来的诊断结论（省一次 AnalyzeCrash） */
   analysis: CrashAnalysis | null;
+  /** 游戏侧代码是否真的跑起来过（进过 Mixin / 模组加载阶段） */
+  reachedGameplay: boolean;
+  /** 启动阶段就失败（环境问题：Java 版本、参数、库缺失），**不是**崩溃 */
+  launchFailed: boolean;
+  /** 停住的最远阶段名，例如 "jvmLaunching" */
+  failurePhase: string;
   /** 用户主动按了「停止游戏」：这种情况退出不算意外 */
   stopRequested: boolean;
   /** 「意外退出」弹窗是否已经为用户展示过（每个会话只弹一次） */
@@ -147,6 +153,9 @@ export function LaunchProvider({ children }: { children: ReactNode }) {
             exitedAtMs: Date.now(),
             crashReportPath: event.crashReportPath ?? session.crashReportPath,
             lastLogPath: event.lastLogPath ?? session.lastLogPath,
+            reachedGameplay: event.reachedGameplay ?? session.reachedGameplay,
+            launchFailed: event.launchFailed ?? session.launchFailed,
+            failurePhase: event.failurePhase ?? session.failurePhase,
           }));
           void refreshRunning();
           void reloadInstances();
@@ -196,6 +205,9 @@ export function LaunchProvider({ children }: { children: ReactNode }) {
           crashReportPath: null,
           lastLogPath: null,
           analysis: null,
+          reachedGameplay: false,
+          launchFailed: false,
+          failurePhase: "",
           stopRequested: false,
           exitReportShown: false,
         });

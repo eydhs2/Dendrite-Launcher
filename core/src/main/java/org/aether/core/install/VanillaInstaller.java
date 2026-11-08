@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.aether.core.download.BatchDownloader;
 import org.aether.core.download.DownloadSpec;
 import org.aether.core.download.MirrorRules;
 import org.aether.core.download.NetworkPolicy;
@@ -59,12 +60,15 @@ public final class VanillaInstaller {
 
     private final MirrorRules mirrors;
     private final ResumableDownloader downloader;
+    private final BatchDownloader batcher;
     private final HttpClient http;
     private final GameDirectory game;
 
     public VanillaInstaller(MirrorRules mirrors, ResumableDownloader downloader, GameDirectory game) {
         this.mirrors = mirrors;
         this.downloader = downloader;
+        // 6 个文件并发是经验值：再高对家用带宽没有增益，反而让单文件的分块抢不到配额
+        this.batcher = new BatchDownloader(downloader, 6);
         this.game = game;
         this.http = NetworkPolicy.newClientBuilder()
                 .followRedirects(HttpClient.Redirect.NORMAL)
@@ -263,13 +267,27 @@ public final class VanillaInstaller {
         emit.accept(stage(InstallStage.INSTALL_STAGE_RESOLVING_DEPENDENCIES, 0.05,
                 "共需下载 " + totalFiles + " 个文件"));
 
-        // ---- 3. 下载 ----
-        int done = 0;
+        // ---- 3. 下载（多文件并发：单文件内部仍分块 + 续传，连接数由下载器的全局信号量兜住）----
+        List<BatchDownloader.Item> batch = new ArrayList<>(totalFiles);
         for (DownloadItem item : items) {
-            checkCancelled(cancelled);
-            done++;
-            double overall = 0.05 + 0.85 * ((double) done / Math.max(1, totalFiles));
-            downloadedBytes += downloadOne(item, done, totalFiles, overall, params, emit);
+            batch.add(new BatchDownloader.Item(item.id(), item.urls(), item.destination(),
+                    item.sha1(), item.size(), item.mode() == DownloadItem.FailureMode.WARN));
+        }
+        try {
+            BatchDownloader.Result result = batcher.downloadAll(batch, (id, progress, filesDone, filesTotal, bytesDone) -> {
+                double fileRatio = progress.ratio() < 0 ? 0 : progress.ratio();
+                double overall = 0.05 + 0.85 * ((filesDone + fileRatio) / Math.max(1, filesTotal));
+                emit.accept(progressFrame(id, progress, filesDone, filesTotal, Math.min(0.90, overall), ""));
+            }, cancelled);
+            downloadedBytes += result.bytes();
+            if (result.skipped() > 0) {
+                warnings.add(result.skipped() + " 个可选文件下载失败，已跳过（不影响启动）");
+            }
+        } catch (java.util.concurrent.CancellationException e) {
+            throw new InstallCancelledException("安装已取消");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new InstallCancelledException("安装被中断");
         }
 
         if (assetIndexFile != null && Files.isRegularFile(assetIndexFile)) {

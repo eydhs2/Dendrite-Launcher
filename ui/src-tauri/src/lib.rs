@@ -539,6 +539,12 @@ pub struct LauncherSettingsDto {
     pub curseforge_official: bool,
     /// 下载源明细（原始 host→镜像映射，界面默认折叠）    
     pub download_source_details: Vec<String>,
+    /// 微软登录用的 Azure 应用 client id（配置值，可能为空）    
+    pub microsoft_client_id: String,
+    /// 是否已有可用 client id（配置或环境变量）    
+    pub microsoft_client_configured: bool,
+    /// "config" / "env:AETHER_MS_CLIENT_ID" / "none"    
+    pub microsoft_client_source: String,
 }
 fn to_settings_dto(settings: proto::LauncherSettings) -> LauncherSettingsDto {
     LauncherSettingsDto {
@@ -552,6 +558,9 @@ fn to_settings_dto(settings: proto::LauncherSettings) -> LauncherSettingsDto {
         download_sources: settings.download_sources,
         curseforge_official: settings.curseforge_official,
         download_source_details: settings.download_source_details,
+        microsoft_client_id: settings.microsoft_client_id,
+        microsoft_client_configured: settings.microsoft_client_configured,
+        microsoft_client_source: settings.microsoft_client_source,
     }
 }
 /// 读取启动器设置。
@@ -565,10 +574,17 @@ async fn get_launcher_settings(state: State<'_, AppState>) -> Result<LauncherSet
 #[tauri::command]
 async fn update_launcher_settings(
     state: State<'_, AppState>,
-    http_proxy: String,
+    http_proxy: Option<String>,
+    microsoft_client_id: Option<String>,
 ) -> Result<LauncherSettingsDto, String> {
     let client = session(&state).await?;
-    let settings = client.update_launcher_settings(http_proxy).await?;
+    // 两个字段一起提交：Core 侧是"整笔校验、整笔落盘"，避免改一个把另一个清空
+    let settings = client
+        .update_launcher_settings(
+            http_proxy.unwrap_or_default(),
+            microsoft_client_id.unwrap_or_default(),
+        )
+        .await?;
     Ok(to_settings_dto(settings))
 }
 /// 「新实例默认值」：设置页编辑，创建实例时生效。
@@ -946,15 +962,29 @@ pub struct ExportModpackDto {
     pub bytes: i64,
     pub warnings: Vec<String>,
 }
-/// 微软登录第一步的结果：把 URL 交给前端打开（Core 不自己起浏览器）。
+/// 微软登录流的一帧。
+///
+/// 一条流里可能出现：打开浏览器（browser）→ 等待/换取令牌（progress）→ 账号（account），
+/// 或者设备码（deviceCode）→ progress → account，失败则走 error（终止）。
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct MicrosoftLoginStartDto {
-    pub url: String,
-    pub redirect_uri: String,
-    /// 中文提示（含"把地址栏整段网址复制回来"这一步）    
-    pub message: String,
-    pub expires_in_seconds: i64,
+pub struct AuthEventDto {
+    pub task_id: String,
+    pub sequence: i64,
+    /// browser / deviceCode / progress / account / error
+    pub kind: String,
+    pub url: Option<String>,
+    pub redirect_uri: Option<String>,
+    pub callback_port: Option<i32>,
+    pub message: Option<String>,
+    pub user_code: Option<String>,
+    pub verification_uri: Option<String>,
+    pub expires_in_seconds: Option<i64>,
+    pub interval_seconds: Option<i64>,
+    /// progress 帧的阶段短码：waiting_callback / exchanging / xbox / minecraft
+    pub stage: Option<String>,
+    pub account: Option<AccountDto>,
+    pub error_message: Option<String>,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1191,21 +1221,128 @@ fn sanitize_file_stem(name: &str) -> String {
         trimmed.to_string()
     }
 }
-/// 微软登录第一步：拿到授权页地址（由前端用系统浏览器打开）。
+/// 微软登录（流式）：起来一条登录流，把「打开这个页面 / 去输这个码 / 登录完成 / 失败」实时推给前端。
+///
+/// 为什么改成一整条流：新流程里 Core 自己起本机回调端口（或轮询设备码），
+/// 用户不需要复制任何东西；前端只要显示等待态、在收到 browser 帧时打开浏览器即可。
 #[tauri::command]
 async fn start_microsoft_login(
     state: State<'_, AppState>,
-) -> Result<MicrosoftLoginStartDto, String> {
+    flow: Option<String>,
+    client_id: Option<String>,
+    timeout_seconds: Option<i64>,
+    on_event: tauri::ipc::Channel<AuthEventDto>,
+) -> Result<String, String> {
     let client = session(&state).await?;
-    let browser = client.start_microsoft_login().await?;
-    Ok(MicrosoftLoginStartDto {
-        url: browser.url,
-        redirect_uri: browser.redirect_uri,
-        message: browser.message,
-        expires_in_seconds: browser.expires_in_seconds,
-    })
+    let task = simple_task_id();
+    let flow_value = match flow.as_deref() {
+        Some("deviceCode") | Some("device_code") | Some("DEVICE_CODE") => {
+            proto::AuthFlow::DeviceCode as i32
+        }
+        _ => proto::AuthFlow::BrowserLoopback as i32,
+    };
+    let request = proto::StartMicrosoftLoginRequest {
+        flow: flow_value,
+        // 打开浏览器始终由外壳做：三大平台上行为最一致
+        auto_open_browser: false,
+        preferred_account_id: String::new(),
+        timeout_seconds: timeout_seconds.unwrap_or(300),
+        client_id: client_id.unwrap_or_default(),
+    };
+    let stream = client.start_microsoft_login(request).await?;
+    tauri::async_runtime::spawn(async move {
+        let mut stream = stream;
+        loop {
+            match stream.message().await {
+                Ok(Some(frame)) => {
+                    if let Some(event) = to_auth_event(frame) {
+                        if on_event.send(event).is_err() {
+                            break;
+                        }
+                    }
+                }
+                Ok(None) => break,
+                Err(status) => {
+                    let _ = on_event.send(AuthEventDto {
+                        task_id: String::new(),
+                        sequence: -1,
+                        kind: "error".to_string(),
+                        url: None,
+                        redirect_uri: None,
+                        callback_port: None,
+                        message: Some(format!("登录流出错：{}", status.message())),
+                        user_code: None,
+                        verification_uri: None,
+                        expires_in_seconds: None,
+                        interval_seconds: None,
+                        stage: None,
+                        account: None,
+                        error_message: Some(status.to_string()),
+                    });
+                    break;
+                }
+            }
+        }
+    });
+    Ok(task)
 }
-/// 微软登录第二步：提交回调 URL（或授权码），Core 完成令牌链并保存账号。
+
+/// 微软登录：把 auth 流的一帧转成前端 DTO。
+fn to_auth_event(frame: proto::AuthEvent) -> Option<AuthEventDto> {
+    use proto::auth_event::Payload;
+    let base = |kind: &str| AuthEventDto {
+        task_id: frame.task_id.clone(),
+        sequence: frame.sequence,
+        kind: kind.to_string(),
+        url: None,
+        redirect_uri: None,
+        callback_port: None,
+        message: None,
+        user_code: None,
+        verification_uri: None,
+        expires_in_seconds: None,
+        interval_seconds: None,
+        stage: None,
+        account: None,
+        error_message: None,
+    };
+    match frame.payload? {
+        Payload::Browser(browser) => Some(AuthEventDto {
+            url: Some(browser.url),
+            redirect_uri: Some(browser.redirect_uri),
+            callback_port: Some(browser.callback_port),
+            message: Some(browser.message),
+            expires_in_seconds: Some(browser.expires_in_seconds),
+            ..base("browser")
+        }),
+        Payload::DeviceCode(prompt) => Some(AuthEventDto {
+            user_code: Some(prompt.user_code),
+            verification_uri: Some(prompt.verification_uri),
+            expires_in_seconds: Some(prompt.expires_in_seconds),
+            interval_seconds: Some(prompt.interval_seconds),
+            message: Some(prompt.message),
+            ..base("deviceCode")
+        }),
+        Payload::Progress(progress) => Some(AuthEventDto {
+            stage: Some(progress.stage),
+            message: Some(progress.message),
+            ..base("progress")
+        }),
+        Payload::Account(account) => Some(AuthEventDto {
+            account: Some(to_account_dto(account)),
+            ..base("account")
+        }),
+        Payload::Error(error) => Some(AuthEventDto {
+            message: Some(error.message.clone()),
+            error_message: Some(error.message),
+            ..base("error")
+        }),
+    }
+}
+
+/// 微软登录第二步（旧方案，已停用）：提交回调 URL / 授权码。
+///
+/// 保留命令是为了让老界面得到一句明确解释，而不是「命令不存在」。
 #[tauri::command]
 async fn complete_microsoft_login(
     state: State<'_, AppState>,
@@ -1491,6 +1628,12 @@ pub struct LaunchEventDto {
     /// 崩溃分析结果（crash_hint 帧带）。有它弹窗就能直接显示"最可能的原因"，
     /// 不必再让 UI 发一次 AnalyzeCrash。
     pub analysis: Option<CrashAnalysisDto>,
+    /// 游戏侧代码是否真的跑起来过（进过 Mixin / 模组加载阶段）
+    pub reached_gameplay: Option<bool>,
+    /// true = 启动阶段就失败（不是崩溃，不该弹崩溃面板）
+    pub launch_failed: Option<bool>,
+    /// 停住的最远阶段名，例如 "jvmLaunching"
+    pub failure_phase: Option<String>,
 }
 fn log_level_name(value: i32) -> String {
     match proto::LogLevel::try_from(value) {
@@ -1535,6 +1678,9 @@ fn to_launch_event(frame: proto::LaunchLogResponse) -> Option<LaunchEventDto> {
         crash_report_path: None,
         last_log_path: None,
         analysis: None,
+        reached_gameplay: None,
+        launch_failed: None,
+        failure_phase: None,
     };
     match frame.payload? {
         Payload::Log(chunk) => Some(LaunchEventDto {
@@ -1553,6 +1699,9 @@ fn to_launch_event(frame: proto::LaunchLogResponse) -> Option<LaunchEventDto> {
             crashed: Some(exited.crashed),
             crash_report_path: non_empty(exited.crash_report_path),
             last_log_path: non_empty(exited.last_log_path),
+            reached_gameplay: Some(exited.reached_gameplay),
+            launch_failed: Some(exited.launch_failed),
+            failure_phase: non_empty(exited.failure_phase),
             ..base("exited")
         }),
         Payload::CrashHint(hint) => {
@@ -1918,6 +2067,9 @@ async fn launch_game(
                         crash_report_path: None,
                         last_log_path: None,
                         analysis: None,
+                        reached_gameplay: None,
+                        launch_failed: None,
+                        failure_phase: None,
                     });
                     break;
                 }

@@ -10,6 +10,7 @@ import org.aether.core.download.MirrorRules;
 import org.aether.core.download.NetworkPolicy;
 import org.aether.core.download.ResumableDownloader;
 import org.aether.core.fs.GameDirectory;
+import org.aether.core.launch.OsRules;
 import org.aether.proto.v1.DownloadSource;
 import org.aether.proto.v1.FileTransferProgress;
 import org.aether.proto.v1.InstallProgress;
@@ -41,26 +42,37 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 「元数据型」加载器安装器：**Fabric 与 Quilt 共用一套流程**。
+ * 「元数据型」加载器安装器：**Fabric、Quilt 与 Legacy Fabric 共用一套流程**。
  *
- * <p>这两家的安装都是**纯元数据 + 库下载**，不需要跑官方 installer jar
- * （Forge/NeoForge 要跑 installer 的 processors，属另一条路径）。差异只有三处：
+ * <p>这三家的安装都是**纯元数据 + 库下载**，不需要跑官方 installer jar
+ * （Forge/NeoForge 要跑 installer 的 processors，属另一条路径）。差异都在
+ * {@link Flavor} 的字段里，不写三份流程：
  *
  * <table>
- *   <caption>Fabric 与 Quilt 的差异</caption>
- *   <tr><th></th><th>Fabric</th><th>Quilt</th></tr>
- *   <tr><td>Meta 根</td><td>{@code meta.fabricmc.net/v2}</td><td>{@code meta.quiltmc.org/v3}</td></tr>
+ *   <caption>三家的差异</caption>
+ *   <tr><th></th><th>Fabric</th><th>Quilt</th><th>Legacy Fabric</th></tr>
+ *   <tr><td>Meta 根</td><td>{@code meta.fabricmc.net/v2}</td>
+ *       <td>{@code meta.quiltmc.org/v3}</td>
+ *       <td>{@code meta.legacyfabric.net/v2}（与 Fabric 同构）</td></tr>
  *   <tr><td>稳定标记</td><td>条目自带 {@code loader.stable}</td>
- *       <td>没有该字段，只能按版本号里有没有 beta/rc/pre 判断</td></tr>
+ *       <td>没有该字段，只能按版本号里有没有 beta/rc/pre 判断</td>
+ *       <td>条目自带 {@code loader.stable}（同 Fabric）</td></tr>
  *   <tr><td>库校验和</td><td>{@code launcherMeta.libraries} 带 SHA1</td>
- *       <td>不带，改读 maven 的 {@code .sha1} 旁文件</td></tr>
+ *       <td>不带，改读 maven 的 {@code .sha1} 旁文件</td>
+ *       <td>带 SHA1（launcherMeta v2 条目）；老条目仍走旁文件兜底</td></tr>
+ *   <tr><td>版本目录名</td><td colspan="2">{@code profile.id} 原样用</td>
+ *       <td>前面加 {@code legacyfabric-}：它的 profile id 也叫
+ *           {@code fabric-loader-<ver>-<mc>}，和 Fabric 完全同名同源</td></tr>
  * </table>
  *
  * <p>流程：
  * <ol>
  *   <li>拉取 loader 版本列表，选定版本；</li>
  *   <li>拉取该版本的 profile JSON（含 libraries / mainClass / inheritsFrom）；</li>
- *   <li>把库文件按 maven 坐标拉进 {@code libraries/}（有 SHA1 就校验）；</li>
+ *   <li>把库文件按 maven 坐标拉进 {@code libraries/}（有 SHA1 就校验）。
+ *       带 {@code natives} 映射的库只发 classifier 制品（如
+ *       {@code lwjgl-platform-…-natives-windows.jar}），必须按当前平台补 classifier，
+ *       拿基础坐标去下只会 404；</li>
  *   <li>把 profile 写成 {@code versions/<id>/<id>.json}，供启动阶段直接使用。</li>
  * </ol>
  */
@@ -76,10 +88,26 @@ public final class MetaLoaderInstaller {
     public enum Flavor {
         FABRIC("https://meta.fabricmc.net/v2", "meta.fabricmc.net",
                 LoaderKind.LOADER_KIND_FABRIC, DownloadSource.DOWNLOAD_SOURCE_FABRIC_META,
-                "https://maven.fabricmc.net/", true),
+                "https://maven.fabricmc.net/", true, ""),
         QUILT("https://meta.quiltmc.org/v3", "meta.quiltmc.org",
                 LoaderKind.LOADER_KIND_QUILT, DownloadSource.DOWNLOAD_SOURCE_QUILT_META,
-                "https://maven.quiltmc.org/repository/release/", false);
+                "https://maven.quiltmc.org/repository/release/", false, ""),
+        /**
+         * Legacy Fabric：Fabric 的**老版本分支**（1.13.2 及更早），官方 meta 与 Fabric 同构。
+         *
+         * <p>2026-11 实测：{@code /versions/loader/1.8.9} 返回与 Fabric 完全同形的数组
+         * （{@code loader.version} / {@code loader.stable} / {@code launcherMeta.libraries}
+         * 带 sha1），{@code /versions/loader/1.8.9/0.15.1/profile/json} 返回 200 且
+         * {@code id=fabric-loader-0.15.1-1.8.9}、{@code inheritsFrom=1.8.9}、
+         * {@code mainClass=…KnotClient}，库里 {@code net.legacyfabric:intermediary} 走
+         * {@code maven.legacyfabric.net}（旁文件 .sha1 实测可读）。
+         *
+         * <p>下载源用 {@code DOWNLOAD_SOURCE_CUSTOM} 而不是借 Fabric 的那个枚举值：
+         * 协议里没有 legacyfabric 专用值，标成 FABRIC_META 会让统计和 UI 把两个来源混在一起。
+         */
+        LEGACY_FABRIC("https://meta.legacyfabric.net/v2", "meta.legacyfabric.net",
+                LoaderKind.LOADER_KIND_LEGACY_FABRIC, DownloadSource.DOWNLOAD_SOURCE_CUSTOM,
+                "https://maven.legacyfabric.net/", true, "legacyfabric-");
 
         private final String metaBase;
         private final String metaHost;
@@ -87,23 +115,43 @@ public final class MetaLoaderInstaller {
         private final DownloadSource downloadSource;
         private final String fallbackMaven;
         private final boolean metaProvidesChecksums;
+        /** 版本目录名前缀；空串表示直接用 meta 给的 profile id。 */
+        private final String versionIdPrefix;
 
         Flavor(String metaBase, String metaHost, LoaderKind kind, DownloadSource downloadSource,
-               String fallbackMaven, boolean metaProvidesChecksums) {
+               String fallbackMaven, boolean metaProvidesChecksums, String versionIdPrefix) {
             this.metaBase = metaBase;
             this.metaHost = metaHost;
             this.kind = kind;
             this.downloadSource = downloadSource;
             this.fallbackMaven = fallbackMaven;
             this.metaProvidesChecksums = metaProvidesChecksums;
+            this.versionIdPrefix = versionIdPrefix;
         }
 
         public LoaderKind kind() {
             return kind;
         }
 
+        public String metaBase() {
+            return metaBase;
+        }
+
+        public String versionIdPrefix() {
+            return versionIdPrefix;
+        }
+
+        /** meta 是否提供了库的 SHA1（决定是否还要去读 maven 的 {@code .sha1} 旁文件）。 */
+        public boolean metaProvidesChecksums() {
+            return metaProvidesChecksums;
+        }
+
         public String displayName() {
-            return kind == LoaderKind.LOADER_KIND_QUILT ? "Quilt" : "Fabric";
+            return switch (this) {
+                case FABRIC -> "Fabric";
+                case QUILT -> "Quilt";
+                case LEGACY_FABRIC -> "Legacy Fabric";
+            };
         }
 
         /** 协议枚举 → 安装口味；不支持的加载器返回 null。 */
@@ -113,6 +161,9 @@ public final class MetaLoaderInstaller {
             }
             if (kind == LoaderKind.LOADER_KIND_QUILT) {
                 return QUILT;
+            }
+            if (kind == LoaderKind.LOADER_KIND_LEGACY_FABRIC) {
+                return LEGACY_FABRIC;
             }
             return null;
         }
@@ -167,7 +218,21 @@ public final class MetaLoaderInstaller {
                                                   boolean includeSnapshots,
                                                   MirrorRules.Mode mirrorMode) throws IOException {
         JsonArray array = fetchLoaderVersionArray(flavor, minecraftVersion, mirrorMode);
+        List<LoaderVersion> versions = parseLoaderVersions(flavor, array, includeSnapshots);
+        LOG.info("{} loader 版本：MC {} 共 {} 个可选（原始 {}）",
+                flavor.displayName(), minecraftVersion, versions.size(), array.size());
+        return versions;
+    }
 
+    /**
+     * 纯解析：把 meta 给的版本数组变成可展示的列表（离线可测）。
+     *
+     * <p>提出来单独一个方法，是因为"排序 + 稳定判定 + recommended 标记"这三件事
+     * 三家 meta 各有各的坑（Quilt 无 stable 字段、Legacy Fabric 有），
+     * 一旦写错表现都是"版本列表看起来少了一半"，只能靠夹具钉死。
+     */
+    static List<LoaderVersion> parseLoaderVersions(Flavor flavor, JsonArray array,
+                                                   boolean includeSnapshots) {
         // Quilt 的列表不保证有序（实测 0.20.0-beta.9 排在 0.20.0-beta.7 前面），
         // 统一按版本号从新到旧排一遍，避免"最新"标记指向随机的一项。
         List<JsonObject> entries = new ArrayList<>();
@@ -201,8 +266,6 @@ public final class MetaLoaderInstaller {
                     .setNote(stable ? "" : "不稳定构建")
                     .build());
         }
-        LOG.info("{} loader 版本：MC {} 共 {} 个可选（原始 {}）",
-                flavor.displayName(), minecraftVersion, versions.size(), entries.size());
         return versions;
     }
 
@@ -259,10 +322,8 @@ public final class MetaLoaderInstaller {
         JsonObject profile = fetchProfile(flavor, params.minecraftVersion(), loaderVersion,
                 params.mirrorMode());
 
-        String versionId = profile.has("id")
-                ? profile.get("id").getAsString()
-                : flavor.kind().name().toLowerCase(Locale.ROOT).replace("loader_kind_", "")
-                        + "-loader-" + loaderVersion + "-" + params.minecraftVersion();
+        String versionId = versionIdOf(flavor, profile, loaderVersion,
+                params.minecraftVersion());
 
         // ---- 阶段 3：下载库 ----
         List<JsonObject> libraries = new ArrayList<>();
@@ -290,13 +351,35 @@ public final class MetaLoaderInstaller {
                 continue;
             }
 
-            MavenCoords maven;
+            // rules 限定了别的平台时不该下：同一份 profile 会同时列 windows/linux/osx 的 natives
+            if (!OsRules.isAllowed(library)) {
+                LOG.debug("跳过不适用于当前平台的库：{}", coord);
+                continue;
+            }
+
+            MavenCoords parsed;
             try {
-                maven = MavenCoords.parse(coord);
+                parsed = MavenCoords.parse(coord);
             } catch (IllegalArgumentException e) {
                 warnings.add("无法解析库坐标：" + coord);
                 continue;
             }
+
+            // 带 natives 映射的库在 maven 里**只有 classifier 制品**：
+            // org.lwjgl.lwjgl:lwjgl-platform:2.9.4+legacyfabric.17 只发布
+            // -natives-windows / -natives-linux / -natives-osx 三个 jar，基础坐标必然 404
+            // （Legacy Fabric 给 1.8.9 打的 LWJGL 补丁正是这种声明）。
+            // 启动阶段的 classpath 会跳过带 natives 的库，这里也不能拿基础坐标去下。
+            if (isNativesLibrary(library)) {
+                String classifier = nativesClassifier(library);
+                if (classifier == null) {
+                    warnings.add("跳过 " + coord + "：它只提供其它平台的 natives");
+                    continue;
+                }
+                parsed = new MavenCoords(parsed.group(), parsed.artifact(), parsed.version(),
+                        classifier, parsed.extension());
+            }
+            final MavenCoords maven = parsed;
 
             String baseUrl = library.has("url")
                     ? library.get("url").getAsString()
@@ -390,10 +473,46 @@ public final class MetaLoaderInstaller {
         return new InstallOutcome(versionId, loaderVersion, libraries.size(), downloadedBytes, warnings);
     }
 
+    /**
+     * 计算最终版本 id；需要加命名空间时**同时把新 id 写回 profile**。
+     *
+     * <p>为什么必须在写盘前改 json：版本目录名与 json 里的 {@code id} 必须一致，
+     * 否则启动阶段按 json 的 id 去找目录会找不到（表现为"装好了但启动报版本不存在"）。
+     *
+     * <p>命名空间只在 {@link Flavor#versionIdPrefix()} 非空时生效（目前只有 Legacy Fabric），
+     * 且已经带前缀的 id 不会二次加前缀——重复安装时 meta 的行为不该让目录名漂移。
+     *
+     * <p>profile id 来自外部 meta 服务，会直接拼进路径，所以这里做一次白名单校验：
+     * 只允许字母数字与 {@code . _ + -}，把 {@code ..} 与路径分隔符挡在写盘之前。
+     */
+    static String versionIdOf(Flavor flavor, JsonObject profile, String loaderVersion,
+                              String minecraftVersion) {
+        String prefix = flavor.versionIdPrefix;
+        String namespace = prefix.isEmpty()
+                ? flavor.kind().name().toLowerCase(Locale.ROOT).replace("loader_kind_", "")
+                : prefix.substring(0, prefix.length() - 1);
+
+        String fromProfile = profile.has("id") ? profile.get("id").getAsString() : "";
+        String versionId = fromProfile.isEmpty()
+                ? namespace + "-loader-" + loaderVersion + "-" + minecraftVersion
+                // Legacy Fabric 的 profile id 与 Fabric 完全同名（都叫 fabric-loader-<ver>-<mc>），
+                // 同一 MC 上两者都可能被装（LF 也覆盖 1.14 的一部分），同名会互相覆盖
+                : (fromProfile.startsWith(namespace + "-")
+                        ? fromProfile : namespace + "-" + fromProfile);
+
+        if (!versionId.equals(fromProfile)) {
+            profile.addProperty("id", versionId);
+        }
+        if (versionId.isBlank() || versionId.contains("..") || versionId.contains("/")
+                || versionId.contains("\\")) {
+            throw new IllegalArgumentException("meta 返回的版本 id 不安全，拒绝拼路径：" + versionId);
+        }
+        return versionId;
+    }
+
     // ------------------------------------------------------------------
     //  元数据获取
     // ------------------------------------------------------------------
-
     private JsonArray fetchLoaderVersionArray(Flavor flavor, String minecraftVersion,
                                               MirrorRules.Mode mode) throws IOException {
         String official = flavor.metaBase + "/versions/loader/" + minecraftVersion;
@@ -515,6 +634,37 @@ public final class MetaLoaderInstaller {
             }
         }
         return 0;
+    }
+
+    /**
+     * 库声明是否带非空的 {@code natives} 映射。
+     *
+     * <p>有该映射意味着 maven 里**只有带 classifier 的制品**；按基础坐标下载会 404。
+     */
+    static boolean isNativesLibrary(JsonObject library) {
+        return library != null && library.has("natives") && library.get("natives").isJsonObject()
+                && !library.getAsJsonObject("natives").isEmpty();
+    }
+
+    /**
+     * 当前平台应下载的 natives classifier（形如 {@code natives-windows}）。
+     *
+     * <p>{@code ${arch}} 占位符按 JVM 的 {@code os.arch} 展开：lf/lwjgl 的 32 位构建会用到。
+     *
+     * @return 本平台对应的 classifier；该库没有本平台条目（只给别人用）时返回 null
+     */
+    static String nativesClassifier(JsonObject library) {
+        if (!isNativesLibrary(library)) {
+            return null;
+        }
+        String osKey = OsRules.currentOsName();
+        JsonObject natives = library.getAsJsonObject("natives");
+        if (!natives.has(osKey) || !natives.get(osKey).isJsonPrimitive()) {
+            return null;
+        }
+        String arch = System.getProperty("os.arch", "").contains("64") ? "64" : "32";
+        String classifier = natives.get(osKey).getAsString().replace("${arch}", arch).trim();
+        return classifier.isEmpty() ? null : classifier;
     }
 
     /** profile 里不带校验信息时，从版本列表的 launcherMeta 里补（仅 Fabric 有）。 */

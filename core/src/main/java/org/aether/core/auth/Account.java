@@ -23,6 +23,11 @@ import java.util.UUID;
  * @param refreshToken  微软 refresh token（敏感）。**每次续期都会换新值**，必须随账号落盘，
  *                      否则下次就得让用户重新走一遍浏览器登录
  * @param skinUrl       皮肤 PNG 地址（微软账号登录时由档案接口带回；离线/外置为空）
+ * @param msClientId    微软登录时用的 Azure 应用 client id（敏感度低，但必须记住）
+ *
+ *                      <p>为什么存它：refresh token 是**绑定 client id** 的，
+ *                      续期时用的 id 与登录时不一致会直接 invalid_grant。
+ *                      为空表示老账号或旧方案（那时用的是官方启动器 id，已停用）。
  */
 public record Account(
         String id,
@@ -37,7 +42,8 @@ public record Account(
         String skinModel,
         long expiresAtMs,
         String refreshToken,
-        String skinUrl) {
+        String skinUrl,
+        String msClientId) {
 
     /** 老配置文件里没有新字段时会是 null，统一收敛成空串，省掉全链路判空。 */
     public Account {
@@ -49,6 +55,7 @@ public record Account(
         skinModel = skinModel == null || skinModel.isBlank() ? "default" : skinModel;
         refreshToken = refreshToken == null ? "" : refreshToken;
         skinUrl = skinUrl == null ? "" : skinUrl;
+        msClientId = msClientId == null ? "" : msClientId;
     }
 
     /** 账号类型。 */
@@ -98,15 +105,19 @@ public record Account(
                 "default",
                 0,
                 "",
+                "",
                 "");
     }
 
     /**
      * 微软正版账号。ID 由 UUID 派生，因此同一个账号重复登录只会更新同一条记录。
+     *
+     * @param clientId 登录用的 Azure 应用 client id（续期时必须用同一个，见 record 注释）
      */
     public static Account microsoft(String username, String uuid,
                                     String accessToken, String refreshToken,
-                                    String skinUrl, String skinModel, long expiresAtMs) {
+                                    String skinUrl, String skinModel, long expiresAtMs,
+                                    String clientId) {
         String normalized = normalizeUuid(uuid);
         return new Account(
                 "msa:" + normalized,
@@ -121,7 +132,15 @@ public record Account(
                 skinModel,
                 expiresAtMs,
                 refreshToken,
-                skinUrl);
+                skinUrl,
+                clientId);
+    }
+
+    /** 兼容旧调用的重载（不带 client id）。 */
+    public static Account microsoft(String username, String uuid,
+                                    String accessToken, String refreshToken,
+                                    String skinUrl, String skinModel, long expiresAtMs) {
+        return microsoft(username, uuid, accessToken, refreshToken, skinUrl, skinModel, expiresAtMs, "");
     }
 
     /** 由用户名推导离线 UUID（与官方规则一致）。 */
@@ -160,7 +179,7 @@ public record Account(
     public Account withTokens(String newAccessToken, String newClientToken, long newExpiresAtMs) {
         return new Account(id, username, uuid, kind, newAccessToken, newClientToken,
                 serverId, serverName, serverApiRoot, skinModel, newExpiresAtMs,
-                refreshToken, skinUrl);
+                refreshToken, skinUrl, msClientId);
     }
 
     /** 微软账号续期后的新状态（refresh token 会轮换，必须一起写回）。 */
@@ -171,7 +190,15 @@ public record Account(
                 newSkinModel == null || newSkinModel.isBlank() ? skinModel : newSkinModel,
                 newExpiresAtMs,
                 newRefreshToken == null || newRefreshToken.isBlank() ? refreshToken : newRefreshToken,
-                newSkinUrl == null || newSkinUrl.isBlank() ? skinUrl : newSkinUrl);
+                newSkinUrl == null || newSkinUrl.isBlank() ? skinUrl : newSkinUrl,
+                msClientId);
+    }
+
+    /** 记下这个账号是用哪个 Azure 应用登录的（续期要用同一个 id）。 */
+    public Account withMicrosoftClientId(String clientId) {
+        return new Account(id, username, uuid, kind, accessToken, clientToken,
+                serverId, serverName, serverApiRoot, skinModel, expiresAtMs,
+                refreshToken, skinUrl, clientId == null ? "" : clientId);
     }
 
     /** 是否是微软账号（可以静默续期）。 */

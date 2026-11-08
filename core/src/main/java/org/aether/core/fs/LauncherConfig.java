@@ -51,6 +51,14 @@ public final class LauncherConfig {
      */
     private String httpProxy;
 
+    /**
+     * 微软登录用的自建 Azure 应用 client id；空 = 未配置（此时微软登录不可用）。
+     *
+     * <p>环境变量 {@code AETHER_MS_CLIENT_ID} 可以覆盖/补充它，见
+     * {@link #effectiveMicrosoftClientId()}。
+     */
+    private String microsoftClientId;
+
     /** 新实例默认隔离策略："isolated" / "shared"；空 = isolated。 */
     private String defaultIsolation;
 
@@ -312,6 +320,57 @@ public final class LauncherConfig {
 
     public void setHttpProxy(String httpProxy) {
         this.httpProxy = (httpProxy == null || httpProxy.isBlank()) ? null : httpProxy.trim();
+    }
+
+    /**
+     * 微软登录用的 Azure 应用 client id（公共客户端）。
+     *
+     * <p>为什么必须由用户自己注册：微软现在会拦截"借用别家启动器 client id +
+     * 手动粘贴授权码"的旧做法（授权后停在警告页）。标准 OAuth 需要应用自己的
+     * client id，而把别人的 id 内置进产品既不稳定也不合规。
+     */
+    public String microsoftClientId() {
+        return microsoftClientId;
+    }
+
+    public void setMicrosoftClientId(String microsoftClientId) {
+        this.microsoftClientId = (microsoftClientId == null || microsoftClientId.isBlank())
+                ? null : microsoftClientId.trim();
+    }
+
+    /** 环境变量名：不想改配置文件的人可以用它。 */
+    public static final String MS_CLIENT_ID_ENV = "AETHER_MS_CLIENT_ID";
+
+    /** 实际生效的 client id：配置文件 > 环境变量 > 空（未配置）。 */
+    public String effectiveMicrosoftClientId() {
+        if (microsoftClientId != null && !microsoftClientId.isBlank()) {
+            return microsoftClientId.trim();
+        }
+        String env = System.getenv(MS_CLIENT_ID_ENV);
+        return env == null || env.isBlank() ? "" : env.trim();
+    }
+
+    /** 生效来源："config" / "env:AETHER_MS_CLIENT_ID" / "none"。 */
+    public String microsoftClientIdSource() {
+        if (microsoftClientId != null && !microsoftClientId.isBlank()) {
+            return "config";
+        }
+        String env = System.getenv(MS_CLIENT_ID_ENV);
+        return env == null || env.isBlank() ? "none" : "env:" + MS_CLIENT_ID_ENV;
+    }
+
+    /**
+     * Azure 应用 ID 的形态校验：必须是 GUID。
+     *
+     * <p>只做形态校验不做联网校验——联网校验要打微软的端点，而填错时对方只会回
+     * 一个含糊的 AADSTS，不如先把明显的笔误挡在本地。
+     */
+    public static boolean isValidMicrosoftClientId(String value) {
+        if (value == null) {
+            return false;
+        }
+        return value.trim().matches(
+                "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
     }
 
     /** 由启动阶段探测后注入；不写入配置文件（每次启动重新探测）。 */

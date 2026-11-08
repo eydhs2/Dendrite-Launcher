@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   addExternalAccount,
   addExternalServer,
   addOfflineAccount,
-  completeMicrosoftLogin,
+  getLauncherSettings,
   listExternalServers,
   openExternalUrl,
   refreshAccount,
@@ -12,9 +12,13 @@ import {
   setActiveAccount,
   startMicrosoftLogin,
   type Account,
+  type AuthEvent,
   type ExternalServer,
+  type LauncherSettings,
+  type MicrosoftLoginFlow,
 } from "../api";
 import { Icon } from "../icons";
+import { navigate } from "../nav";
 import { useStore } from "../state/store";
 import {
   Badge,
@@ -145,61 +149,27 @@ export default function Accounts() {
   /**
    * 微软正版登录向导。
    *
-   * 为什么是「两步 + 粘贴」而不是"全自动"：官方第一方 client id 只允许
-   * `https://login.live.com/oauth20_desktop.srf` 这个桌面回调，我们无权给它注册回环端口，
-   * 所以登录完成后只能让用户把地址栏那段网址复制回来。好处是完全不需要申请 Azure 应用 ID、
-   * 也不需要 Xbox 白名单审批。
+   * 旧实现的「打开页面 → 复制地址栏 → 粘贴回来」已被微软拦停（授权后会停在
+   * "你已进入一个通常不会显示的页面"警告页），所以现在走自建 Azure 应用的标准 OAuth：
+   * 本机回调（默认）或设备码，用户全程不需要复制任何东西。
+   *
+   * 没配置 Azure 应用 ID 时不假装能登：直接告诉用户怎么弄，并给一个跳转按钮。
    */
   const openMicrosoftLogin = () => {
-    const state = { url: "", redirect: "", ready: false, busy: false, error: "" };
     const close = dialog.showDialog({
       title: "微软正版登录",
-      subtitle: "打开浏览器登录 Microsoft 账号，然后把地址栏里的整段网址粘贴回来。",
-      width: 560,
-      children: <MicrosoftLoginBody state={state} notify={notify} />,
-      actions: [
-        { label: "取消", variant: "text" },
-        {
-          label: "获取登录页",
-          icon: "globe",
-          onClick: () => {
-            void startMicrosoftLogin()
-              .then((start) => {
-                state.url = start.url;
-                state.redirect = start.redirectUri;
-                state.ready = true;
-                void openExternalUrl(start.url).catch(() =>
-                  notify("没能自动打开浏览器，请手动复制下面的登录页地址", "error"),
-                );
-                notify("已在浏览器打开微软登录页");
-              })
-              .catch((error) => notify(`获取登录页失败：${String(error)}`, "error"));
-          },
-        },
-        {
-          label: "完成登录",
-          icon: "check",
-          autoFocus: true,
-          onClick: () => {
-            const pasted = state.redirect.trim();
-            if (!pasted) {
-              notify("请先把浏览器地址栏里的整段网址粘贴到输入框", "error");
-              return;
-            }
-            state.busy = true;
-            void completeMicrosoftLogin(pasted)
-              .then((account) => {
-                notify(`欢迎，${account.username}`);
-                void reloadAccounts();
-                close();
-              })
-              .catch((error) => {
-                state.busy = false;
-                notify(`登录失败：${String(error)}`, "error");
-              });
-          },
-        },
-      ],
+      subtitle: "用你自己的 Azure 应用走标准 OAuth：浏览器登录完成后自动回到启动器。",
+      width: 620,
+      children: (
+        <MicrosoftLoginWizard
+          onSuccess={(account) => {
+            notify(`欢迎，${account.username}`);
+            void reloadAccounts();
+            close();
+          }}
+        />
+      ),
+      actions: [{ label: "关闭", variant: "text" }],
     });
   };
 
@@ -380,60 +350,215 @@ export default function Accounts() {
 }
 
 /**
- * 微软登录向导的表单体。
+ * 微软登录向导（自管理状态机）。
  *
- * 用可变 state 对象在「静态 dialog actions 闭包」和「受控输入」之间共享状态——
- * 与页内其它对话框保持同一套写法，避免为了一个向导把整个对话框体系改成受控组件。
+ * 状态：checking（查设置里有没有 client id）→ idle（选方式）→ running（等授权）
+ * → done / failed。所有步骤都从 Core 的登录流里来，前端不猜。
  */
-function MicrosoftLoginBody({
-  state,
-  notify,
-}: {
-  state: { url: string; redirect: string; ready: boolean; busy: boolean; error: string };
-  notify: (message: string, tone?: "default" | "error") => void;
-}) {
-  const [tick, setTick] = useState(0);
-  const refresh = () => setTick((value) => value + 1);
-  void tick;
+function MicrosoftLoginWizard({ onSuccess }: { onSuccess: (account: Account) => void }) {
+  const notify = useSnackbar();
+  const [settings, setSettings] = useState<LauncherSettings | null>(null);
+  const [checking, setChecking] = useState(true);
+  const [flow, setFlow] = useState<MicrosoftLoginFlow>("loopback");
+  const [phase, setPhase] = useState<"idle" | "running" | "failed">("idle");
+  const [status, setStatus] = useState("准备就绪，点「开始登录」会打开浏览器。");
+  const [browserUrl, setBrowserUrl] = useState("");
+  const [userCode, setUserCode] = useState("");
+  const [verifyUri, setVerifyUri] = useState("");
+  const [error, setError] = useState("");
+  const startedRef = useRef(false);
+
+  useEffect(() => {
+    let alive = true;
+    void getLauncherSettings()
+      .then((value) => {
+        if (alive) setSettings(value);
+      })
+      .catch(() => {
+        if (alive) setSettings(null);
+      })
+      .finally(() => {
+        if (alive) setChecking(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const configured = settings?.microsoftClientConfigured ?? false;
+
+  const handleEvent = (event: AuthEvent) => {
+    switch (event.kind) {
+      case "browser":
+        setBrowserUrl(event.url ?? "");
+        setStatus("已在浏览器打开微软登录页：登录完成后会自动回到启动器，不用复制任何东西。");
+        if (event.url) {
+          void openExternalUrl(event.url).catch(() =>
+            notify("没能自动打开浏览器，请手动点「重新打开」", "error"),
+          );
+        }
+        break;
+      case "deviceCode":
+        setUserCode(event.userCode ?? "");
+        setVerifyUri(event.verificationUri ?? "");
+        setStatus(`在浏览器里打开下面的地址，输入代码 ${event.userCode ?? ""}。`);
+        if (event.verificationUri) {
+          void openExternalUrl(event.verificationUri).catch(() => {});
+        }
+        break;
+      case "progress":
+        setStatus(event.message ?? "正在登录…");
+        break;
+      case "account":
+        if (event.account) {
+          setPhase("idle");
+          setStatus("登录成功。");
+          onSuccess(event.account);
+        }
+        break;
+      case "error":
+        setPhase("failed");
+        setError(event.errorMessage ?? event.message ?? "登录失败");
+        break;
+      default:
+        break;
+    }
+  };
+
+  const begin = () => {
+    if (startedRef.current) return;
+    startedRef.current = true;
+    setPhase("running");
+    setError("");
+    setUserCode("");
+    setBrowserUrl("");
+    setStatus(flow === "deviceCode" ? "正在获取设备码…" : "正在启动本机回调端口…");
+    void startMicrosoftLogin({ flow, timeoutSeconds: 300 }, handleEvent).catch((e) => {
+      startedRef.current = false;
+      setPhase("failed");
+      setError(String(e));
+    });
+  };
+
+  if (checking) {
+    return (
+      <div className="msa-wizard">
+        <Skeleton height={72} />
+      </div>
+    );
+  }
+
+  if (!configured) {
+    return (
+      <div className="msa-wizard">
+        <div className="banner banner-warning">
+          <Icon name="key" size={17} />
+          <span>
+            还没有配置 Azure 应用 ID。微软已经拦停「借别家启动器 client id + 手动粘贴授权码」的旧做法，
+            所以现在必须用你自己的应用（免费注册，约 10 分钟）。
+          </span>
+        </div>
+        <ol className="msa-steps">
+          <li>
+            打开 <code className="selectable">portal.azure.com</code> → 「Microsoft Entra ID」→
+            「应用注册」→「新注册」。
+          </li>
+          <li>
+            支持的账户类型选 <strong>「仅此组织目录中的账户」的最后一个：仅个人 Microsoft 账户</strong>
+            （选错会拿不到 Xbox 身份）。
+          </li>
+          <li>
+            重定向 URI 选平台 <strong>「移动和桌面应用程序」</strong>，填
+            <code className="selectable"> http://localhost </code>。
+          </li>
+          <li>
+            到「身份验证」页把 <strong>「允许公共客户端流」</strong> 勾上（不勾会回
+            AADSTS7000218）。
+          </li>
+          <li>把「应用程序(客户端) ID」这串 GUID 填到 设置 → 账户。</li>
+        </ol>
+        <div className="row-actions">
+          <Button icon="settings" onClick={() => navigate({ page: "settings", tab: "accounts" })}>
+            去设置里填写
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="dialog-form">
-      <ol className="msa-steps">
-        <li>点「获取登录页」——会用系统浏览器打开微软官方登录页。</li>
-        <li>在浏览器里登录 Microsoft 账号并同意授权。</li>
-        <li>
-          登录成功后浏览器会停在一个空白页，地址栏形如
-          <code className="selectable"> https://login.live.com/oauth20_desktop.srf?code=M.C5… </code>
-          ——把**整段网址**复制回来，粘到下面。
-        </li>
-        <li>点「完成登录」，启动器会自己换令牌、读皮肤并保存账号。</li>
-      </ol>
+    <div className="msa-wizard">
+      <div className="msa-flow-picker">
+        <button
+          type="button"
+          className={`msa-flow${flow === "loopback" ? " active" : ""}`}
+          onClick={() => setFlow("loopback")}
+          disabled={phase === "running"}
+        >
+          <span className="msa-flow-title">
+            <Icon name="globe" size={15} /> 本机自动回调（推荐）
+          </span>
+          <span className="msa-flow-hint">浏览器登录完自动回来，不用抄任何东西</span>
+        </button>
+        <button
+          type="button"
+          className={`msa-flow${flow === "deviceCode" ? " active" : ""}`}
+          onClick={() => setFlow("deviceCode")}
+          disabled={phase === "running"}
+        >
+          <span className="msa-flow-title">
+            <Icon name="key" size={15} /> 设备码
+          </span>
+          <span className="msa-flow-hint">浏览器里输一次短码；本机回调被拦时用这个</span>
+        </button>
+      </div>
 
-      {state.url && (
-        <div className="msa-url">
-          <span className="muted">登录页地址</span>
-          <code className="selectable">{state.url}</code>
-          <span className="row-actions">
+      {phase === "running" && (
+        <div className="msa-running">
+          <span className="spinner" />
+          <span className="msa-running-text">{status}</span>
+        </div>
+      )}
+
+      {userCode && (
+        <div className="msa-code">
+          <span className="muted">在浏览器里输入这个代码</span>
+          <code className="msa-code-value selectable">{userCode}</code>
+          <div className="row-actions">
             <Button
               variant="tonal"
               icon="copy"
               onClick={() => {
                 void navigator.clipboard
-                  ?.writeText(state.url)
-                  .then(() => notify("登录页地址已复制"))
+                  ?.writeText(userCode)
+                  .then(() => notify("设备码已复制"))
                   .catch(() => notify("复制失败，请手动选择文本", "error"));
               }}
             >
-              复制
+              复制代码
             </Button>
+            {verifyUri && (
+              <Button
+                variant="tonal"
+                icon="external"
+                onClick={() => void openExternalUrl(verifyUri).catch(() => {})}
+              >
+                打开 {verifyUri.replace(/^https?:\/\//, "")}
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {browserUrl && (
+        <div className="msa-url">
+          <span className="muted">登录页地址（没自动打开就点右边）</span>
+          <code className="selectable">{browserUrl}</code>
+          <span className="row-actions">
             <Button
               variant="tonal"
               icon="external"
-              onClick={() => {
-                void openExternalUrl(state.url).catch(() =>
-                  notify("没能打开浏览器，请手动复制地址", "error"),
-                );
-              }}
+              onClick={() => void openExternalUrl(browserUrl).catch(() => {})}
             >
               重新打开
             </Button>
@@ -441,21 +566,32 @@ function MicrosoftLoginBody({
         </div>
       )}
 
-      <TextField
-        label="回调网址 / 授权码"
-        placeholder="https://login.live.com/oauth20_desktop.srf?code=M.C5…"
-        value={state.redirect}
-        onChange={(event) => {
-          state.redirect = event.target.value;
-          refresh();
-        }}
-        icon="link"
-        hint="整段网址或只粘贴 code 都行；粘贴的内容只发给微软，不经过任何第三方服务器。"
-      />
-      <p className="muted">
-        说明：这套流程用的是微软自家启动器的公共客户端 ID，因此**不需要**你注册 Azure 应用、
-        也不需要 Xbox 白名单审批；代价就是上面这一步手动粘贴。登录后长期免登录（自动续期）。
-      </p>
+      {phase === "failed" && (
+        <div className="banner banner-error">
+          <Icon name="error" size={17} />
+          <span>{error}</span>
+        </div>
+      )}
+
+      <div className="card-foot">
+        <span className="muted">
+          {phase === "running"
+            ? "等待浏览器完成授权…（最多等 5 分钟）"
+            : "令牌只保存在本机 Core 内，界面永远看不到；登录后长期无需重复登录，到期会自动续期。"}
+        </span>
+        <Button
+          icon={phase === "failed" ? "refresh" : "play"}
+          disabled={phase === "running"}
+          onClick={() => {
+            if (phase === "running") return;
+            setPhase("failed" === phase ? "idle" : phase);
+            startedRef.current = false;
+            begin();
+          }}
+        >
+          {phase === "failed" ? "重试" : "开始登录"}
+        </Button>
+      </div>
     </div>
   );
 }

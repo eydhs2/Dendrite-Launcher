@@ -719,7 +719,7 @@ public final class ForgeInstaller {
      * 缺了它就直接退出（实测报 "you need to run the launcher first!"）。
      * 我们自己就是启动器，所以替它写一个最小可用的即可。
      */
-    private void ensureLauncherProfiles(Path gameRoot) {
+    static void ensureLauncherProfiles(Path gameRoot) {
         Path file = gameRoot.resolve("launcher_profiles.json");
         if (Files.isRegularFile(file)) {
             return;
@@ -735,7 +735,7 @@ public final class ForgeInstaller {
     }
 
     /** 与启动链路一致：Windows 上优先用 javaw，避免弹控制台窗口。 */
-    private static String windowlessJava(String javaPath) {
+    static String windowlessJava(String javaPath) {
         return org.aether.core.launch.LaunchCommandBuilder.preferWindowlessJava(javaPath);
     }
 

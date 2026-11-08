@@ -26,16 +26,18 @@ import { resolveAction } from "../crash-actions";
 //    · 同一个会话只弹一次，主动"停止游戏"不弹（那不是意外）。
 // ---------------------------------------------------------------------------
 
-/** 主动停止不算意外；退出码 0 且没有崩溃证据也不算。 */
+/**
+ * 判定"这次退出要不要弹排查面板"。
+ *
+ * 只认 **Core 判定的崩溃**（游戏侧代码已经开始运行后的非 0 退出）。
+ * 启动阶段就失败的情况（Java 版本不对、参数错、库缺失）**不弹**——
+ * 那是环境问题，不是"玩游戏玩崩了"；每次启动失败都弹一整个面板纯属骚扰。
+ * 这类情况由主页启动区显示「启动失败」+ 原因入口（不打扰，但也不藏）。
+ */
 export function isUnexpectedExit(session: LaunchSession): boolean {
   if (session.running || session.exitedAtMs === null) return false;
-  if (session.stopRequested) return false;
-  if (session.error) return false;
-  return (
-    session.crashed ||
-    session.crashReportPath !== null ||
-    (session.exitCode !== null && session.exitCode !== 0)
-  );
+  if (session.stopRequested || session.error) return false;
+  return session.crashed;
 }
 
 /**

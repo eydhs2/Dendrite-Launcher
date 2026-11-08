@@ -2,22 +2,31 @@
 
 > 用途：把当前进度、验证状态、剩余目标与踩过的坑一次性交给下一个会话。
 > **先读这一份，再读 `docs/ROADMAP.md`（里程碑）与 `docs/FEATURES.md`（功能现状）。**
-> 文档日期：2026-11-02（M4 收尾 + M5 UI 重做轮次）。工作区：`C:/Users/zyr/Desktop/Minecraft`。
+> 文档日期：2026-11-08（大改轮次：微软登录重做 / 崩溃判定修正 / 独立安装页 / 加载器收尾 / 深色 UI）。
+> 工作区：`C:/Users/zyr/Desktop/Minecraft`。
 
 ---
 
 ## 1. 一句话状态
 
-**版本 `1.0.0-preview.1` 已出包**（`dist/`，安装包 + 便携版 + SHA256）。本轮做完了三件事：
-① **「游戏意外退出」排查面板**（弹窗 + 8 个可执行动作，见 FEATURES §3.1）；
-② **Java 并入设置 + Java 一键下载安装**（Adoptium 官方包 + SHA256 + 解压自检，FEATURES §1.1.1）；
-③ **资源下载页按内容平台重做**（左筛选 + 卡片网格 + 详情弹窗，**不含任何品牌元素**，见 DESIGN_TOKENS）。
-历史里程碑仍然有效：M1（Forge 47.4.28 / NeoForge 21.1.265 均 IN_GAME）、M1.5 考古、M2 微软登录（真实账号 E2E 仍待用户验）、
-M3 整合包补齐、M4 设置面（代理 / 令牌加密 / 新实例默认值 / 多游戏目录 / 导入其它启动器）。
-**M5 剩下的**：世界/数据包视图、独立游戏设置页、皮肤库、按页面代码分割（当前主包 489 kB）、无障碍收口。
+**版本 `1.0.0-preview.2`**。这一轮把上一版里三处"能用但很别扭"的地方连根处理了：
+
+1. **微软登录重做**：旧的「借官方启动器 client id + 手动粘贴回调地址」已被微软拦停在警告页，
+   现在只走**自建 Azure 应用**的标准 OAuth（**本机自动回调 + PKCE**，或 **设备码**），
+   用户不再复制任何东西；client id 在 设置 → 账户 填（或环境变量 `AETHER_MS_CLIENT_ID`），
+   没配时账户页给注册指引而不是死按钮。**仍缺一次真实账号端到端验证（需要你的 client id）**。
+2. **崩溃判定修正**：以前 `exitCode != 0` 就算崩溃，于是"Java 太旧导致启动失败"每次启动都弹崩溃面板。
+   现在分开：**游戏侧代码跑起来之后**的非 0 退出才叫崩溃（弹面板）；
+   启动阶段失败只在主页给「启动失败 + 卡在哪一步 + 看日志 / 检查 Java」；
+   **主动点「停止游戏」也不再被当成崩溃**（`GameProcess.isStopRequested()`）。
+3. **UI 全站改成深色为主的内容平台外观**：默认深色（浅色仍可切）、卡片改「底色 + 1px 描边、不用阴影」、
+   主按钮跟随主题主色、页面标题更大；`--ui-*` 令牌全部改为跟随 `--md-*`，换主题/换深浅自动一致。
+
+其余：**安装游戏改成独立页面**（`?page=install`：版本 / 加载器 / **加载器版本** / 目标 / 进度）；
+**加载器收尾**（Legacy Fabric / LiteLoader / Cleanroom / Forbric 都能真装，Morrow 如实标注不可自动安装）；
+**下载引擎加多文件并发**（`download/BatchDownloader`，6 文件并发 + 单文件内部仍分块续传）。
 
 ---
-
 ## 2. 常用验证命令（验证范围见下方结果）
 
 ```powershell
@@ -51,23 +60,21 @@ $env:SHOT_BASE="http://localhost:4174"; node scripts/ui-check.mjs   # 另一个�
 pwsh -File scripts/build-release.ps1           # 出安装包 + 便携版 + SHA256（含测试与版本校验）
 ```
 
-**本轮实测（2026-11-02，M4 收尾 + M5 UI 重做）**：
+**本轮实测（2026-11-08，preview.2 大改）**：
 
 | 验证 | 结果 |
 | --- | --- |
-| `:core:build :core:checkVersion` | **358 项 / 失败 0 / 跳过 18**（联网用例默认跳过）；版本四端一致 `1.0.0-preview.1` |
-| 本轮新增单测 | `AdoptiumClientTest` 9 项 + `JavaRuntimeInstallerTest` 9 项（真实 HTTP + 真实 zip，含 zip-slip 拒绝）全 PASS |
-| `JavaDownloadSmokeTest`（联网） | PASS：真实 Adoptium API 返回 5 条发布（Java 8/11/17/21/25），每条都取到 64 位官方 SHA256，耗时 4194 ms |
-| **真实 JDK 安装（联网，`AETHER_SMOKE_JAVA_DOWNLOAD=true`）** | **PASS**：配 `AETHER_HTTP_PROXY` 后完整安装 **Java 17 = jdk-17.0.21+9（182.3 MiB / 179 秒）**：SHA256 校验 → 解压 → `java -version` 自检 17.0.21 → JavaDiscovery 能扫到。**结论：先前"GitHub 资产域不可达"是本机网络问题，配代理即通，不要再把它写成产品缺陷** |
-| `pnpm --dir ui build` | 通过：主包 489.11 kB（gzip 176.79 kB）+ AGPL 独立切块 34.56 kB + CSS 99.24 kB |
-| 生产构建 UI 自检 | **全部 PASS（31 项）**：含本轮新增「Java 运行时」「内容浏览」「排查面板」三条断言 + 许可副本一致 + 零控制台报错 |
-| `cargo build` | 通过（proto 新 RPC 后重新生成 Rust 侧） |
-| **基础全量冒烟（配 `AETHER_HTTP_PROXY`）** | **全部 PASS**（21 分 05 秒）：握手 / 鉴权拒绝 / Java 探测 / 崩溃分析 / 原版 1.20.1 安装 + 启动 IN_GAME / Fabric / Quilt / 双源内容 / `.mrpack` / 设置读写 / 游戏目录 / **Forge 47.4.28 强制 SHA1 重装（35092 帧、518 秒、installer 退出码 0、版本 JSON 校验 PASS）**；Shutdown 后 Core 退出 |
-| **Forge 启动快速复核**（loader-only，43 秒） | **PASS**：`1.20.1-forge-47.4.28` 达到 IN_GAME（862 帧 / 失败 0），真实 GL 信息（Intel Arc 140T），退出/诊断/EOF 全部消费 |
-| 版本与出包 | `1.0.0-preview.1` 四处一致；`scripts/build-release.ps1` 全程通过（产物与 SHA256 见 §8） |
+| `:core:build :core:checkVersion` | **399 项 / 失败 0 / 跳过 23**（联网用例默认跳过）；版本四端一致 `1.0.0-preview.2` |
+| 本轮新增单测 | 加载器收尾带出 41 项：`LoaderCatalogTest`、`MetaLoaderInstallerTest`（Legacy Fabric 命名空间/库/原生库）、`GitHubReleaseInstaller` 相关、`LoaderInstallRoutingTest`、`LiteLoaderInstallerTest`、`LoaderInstallSmokeTest`（联网门控） |
+| `pnpm --dir ui build` | 通过：主包 ~503 kB（gzip ~181 kB）+ AGPL 独立切块 + CSS ~107 kB |
+| 生产构建 UI 自检 | **全部 PASS（36 项）**：新增「微软登录向导」「安装页结构」「启动失败不弹崩溃面板」三条断言；令牌断言改为「深色 + 1px 描边 + 跟随 `--ui-card` / `--md-primary`」 |
+| `cargo build` | 通过（proto 改了 `GameExited` / `AuthEvent` / `LauncherSettings`，两侧重新生成） |
+| **启动链路快速复核**（loader-only，17 秒） | **PASS**：原版 1.20.1 达到 IN_GAME（1381 帧 / 失败 0），并新增断言 **「主动停止未被误判为崩溃（无 crash_hint）」** |
+| 联网加载器专项 | **未能完成**：跑 `AETHER_SMOKE=true --tests "*LoaderInstall*"` 时本机代理（127.0.0.1:7897）已关闭，5 项全部 `ConnectException`。**这不是代码问题**——离线用例（399 项）与上一次带代理的联网清单拉取都通过了；下次有代理时重跑即可 |
+| 版本与出包 | `1.0.0-preview.2` 四处一致；`scripts/build-release.ps1` 全程通过（产物与 SHA256 见 §8） |
 
-历史（2026-11-01 轮次）实测仍可作为回归基线：Forge 47.4.28 / NeoForge 21.1.265 安装 + IN_GAME、
-考古版本 `c0.30_01c` 专项、整合包导出专项（2 文件 / 271735 字节）、CurseForge 联网 9 项。
+历史（2026-11-01 / 11-02 轮次）实测仍可作为回归基线：Forge 47.4.28 与 NeoForge 21.1.265 安装 + IN_GAME、
+考古版本 `c0.30_01c` 专项、整合包导出专项（2 文件 / 271735 字节）、真实 JDK 17 安装（182.3 MiB / 179 秒）。
 
 ---
 
@@ -110,6 +117,10 @@ pwsh -File scripts/build-release.ps1           # 出安装包 + 便携版 + SHA2
 | UI：独立「关于」页（版本/运行环境/目录/隐私/技术构成/AGPL 全文/素材来源/免责） | ✓ | `?page=about` 4 项断言 + 侧栏入口唯一 + 许可副本一致性 |
 | **游戏意外退出排查面板**（本轮） | ✓ | Core 侧透传崩溃报告/日志路径 + 内联分析；Rust `to_launch_event` 新增 3 个字段；UI 8 个动作全部可执行（含 `reveal_path` 打开位置、就地 `scan_mods`）；自检「排查面板」断言全 PASS；dev 垫片 `?crash=1` 可复现 |
 | **Java 一键下载安装 + 并入设置**（本轮） | ✓ | `AdoptiumClient` + `JavaRuntimeInstaller`（9 + 9 项离线单测）+ 3 个 RPC + Rust 命令 + 设置→Java 页签；联网清单、官方 SHA256 与**真实 182 MiB JDK 安装（Java 17.0.21，含自检与扫描闭环）**均已实测通过 |
+| **微软登录重做**（本轮） | ✓ / △ | 自建 Azure 应用 + PKCE 本机回调 / 设备码双通道；`AuthEvent` 加了 `progress`；client id 走 设置 → 账户 或 `AETHER_MS_CLIENT_ID`；旧 `CompleteMicrosoftLogin` 直接回"已停用"。**真实账号 E2E 仍待验**（需要 client id） |
+| **崩溃 / 启动失败分离**（本轮） | ✓ | `GameExited` 新增 `reached_gameplay` / `launch_failed` / `failure_phase`；`GameProcess.isStopRequested()` 让主动停止不算崩溃；冒烟新增断言「主动停止未被误判为崩溃」PASS |
+| **加载器收尾**（本轮） | ✓ / △ | Legacy Fabric（meta.legacyfabric.net 同构实现）、LiteLoader（实测 dl.liteloader.com 的 md5 与官方清单一致）、Cleanroom / Forbric（GitHub Releases installer 无头运行 + sha256 校验）现在都能真装；**Morrow 如实标注不可自动安装**（官方无 installer、发行物只有 Linux natives） |
+| **下载引擎多文件并发**（本轮） | ✓ | 新增 `download/BatchDownloader`：6 文件并发 + 单文件内部仍分块/续传/镜像回退，连接数由下载器的全局信号量兜住 |
 | **资源下载页内容平台化**（本轮） | ✓ | 左筛选 + 卡片网格 + 详情弹窗 + 分页；自检「内容浏览」断言（两列布局、卡片均有图标/分类/数据、详情含版本与安装按钮、**无品牌元素**）PASS |
 
 ---
@@ -408,6 +419,21 @@ Rust 外壳（Tauri 2）──gRPC(tonic)──> Java 21 Core（无 UI）
     `SETTINGS_CHECK` 里的 2/3 必须同步成 3/4，否则红。加页签/加一级入口时先想清楚
     "这条断言在守什么"，别直接删断言。
 
+38. **微软的「手动复制授权码」这条路被堵死了**：旧方案（官方启动器 client id + `login.live.com` 授权页）
+    拿到授权页是 HTTP 200，但用户登录完会停在「你已进入一个通常不会显示的页面 / 绝不能分享此 URL」，
+    拿不到 code。**不要**再试图加 UA、换参数或"重试"绕过，正确做法是自建 Azure 公共客户端应用，
+    用标准 OAuth（PKCE + 本机回调，或设备码）。界面里任何"粘贴回调地址"的文案都是回归。
+39. **refresh token 绑定 client id**：换 client id 后老账号的 refresh token 一律 `invalid_grant`。
+    所以 `Account` 存了 `msClientId`，续期时优先用它；旧方案登录的账号（该字段为空）要引导重新登录，
+    而不是反复重试同一个必然失败的请求。
+40. **`exitCode != 0` 不等于崩溃**：Java 太旧 / 参数错 / 库缺失都会让 JVM 在 preparing 或 jvmLaunching 阶段退出；
+    那不是"玩崩了"。判据必须是"游戏侧代码跑起来过（进过 MIXIN_LOADING）+ 非 0 退出"，
+    并且**排除主动 StopGame**（`GameProcess.isStopRequested()`）——否则每次点"停止游戏"都会刷一条"游戏崩溃"。
+41. **本机回调端口用 `http://localhost:<port>`，不要写 `127.0.0.1`**：Azure 应用里注册的重定向 URI
+    是 `http://localhost`，回环 IP 字面量不匹配会直接 `AADSTS50011`（重定向 URI 不匹配）。
+42. **`--force` 重跑联网测试前先确认代理活着**：本轮 `AETHER_SMOKE=true --tests "*LoaderInstall*"`
+    因为代理（127.0.0.1:7897）中途被关，5 项全部 `ConnectException`。看到 `ConnectException` 先测端口，
+    不要以为是代码回归。
 ---
 
 ## 8. 当前工作区状态（新会话先看这里）

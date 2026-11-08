@@ -147,13 +147,17 @@ impl CoreClient {
             .map_err(status_to_string)
     }
 
-    /// 修改启动器设置（当前只支持出站代理）；校验在 Core 侧完成。
+    /// 修改启动器设置（出站代理 + 微软登录 client id）；校验在 Core 侧完成。
     pub async fn update_launcher_settings(
         &self,
         http_proxy: String,
+        microsoft_client_id: String,
     ) -> Result<proto::LauncherSettings, String> {
         let mut client = CoreServiceClient::new(self.channel.clone());
-        let request = proto::UpdateLauncherSettingsRequest { http_proxy };
+        let request = proto::UpdateLauncherSettingsRequest {
+            http_proxy,
+            microsoft_client_id,
+        };
         client
             .update_launcher_settings(self.with_token(request))
             .await
@@ -700,34 +704,20 @@ impl CoreClient {
             .map_err(status_to_string)
     }
 
-    /// 微软登录第一步：取授权页地址（Core 只回 URL，不等待用户）。
-    pub async fn start_microsoft_login(&self) -> Result<proto::BrowserLaunchRequest, String> {
+    /// 微软登录：起一条登录流（授权码 + PKCE 本机回调，或设备码）。
+    ///
+    /// 这条流会一直开着直到登录成功/失败/超时/客户端取消，所以返回的是流本身，
+    /// 由命令层转成前端 Channel。
+    pub async fn start_microsoft_login(
+        &self,
+        request: proto::StartMicrosoftLoginRequest,
+    ) -> Result<tonic::Streaming<proto::AuthEvent>, String> {
         let mut client = self.auth_client();
-        let request = proto::StartMicrosoftLoginRequest {
-            flow: proto::AuthFlow::BrowserRedirect as i32,
-            auto_open_browser: false,
-            preferred_account_id: String::new(),
-            timeout_seconds: 600,
-        };
-        let mut stream = client
+        client
             .start_microsoft_login(self.with_token(request))
             .await
-            .map_err(status_to_string)?
-            .into_inner();
-        // 第一帧就是授权页；后续帧（如果有）不属于这条 flow
-        loop {
-            match stream.message().await.map_err(status_to_string)? {
-                Some(event) => {
-                    if let Some(proto::auth_event::Payload::Browser(browser)) = event.payload {
-                        return Ok(browser);
-                    }
-                    if let Some(proto::auth_event::Payload::Error(error)) = event.payload {
-                        return Err(error.message);
-                    }
-                }
-                None => return Err("Core 没有返回授权页地址".to_string()),
-            }
-        }
+            .map(|response| response.into_inner())
+            .map_err(status_to_string)
     }
 
     /// 微软登录第二步：提交浏览器回调 URL，完成令牌链并保存账号。

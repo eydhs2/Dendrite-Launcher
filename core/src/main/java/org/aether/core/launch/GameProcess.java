@@ -358,6 +358,21 @@ public final class GameProcess {
     }
 
     /**
+     * 是否由 StopGame（用户点"停止游戏"）触发的退出。
+     *
+     * <p>为什么要记：主动停止的退出码通常非 0（SIGTERM → 143 / Windows 下 1），
+     * 但那不是崩溃。没有这个标记的话，每次"停止游戏"都会跑一遍崩溃决策树，
+     * 日志里刷一条"游戏崩溃"，统计也会被污染。
+     */
+    private final java.util.concurrent.atomic.AtomicBoolean stopRequested =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+
+    /** 本次退出是否由 StopGame 触发。 */
+    public boolean isStopRequested() {
+        return stopRequested.get();
+    }
+
+    /**
      * 停止游戏。
      *
      * @param force        是否直接强杀
@@ -365,6 +380,7 @@ public final class GameProcess {
      * @return 退出码；进程未退出返回 -1
      */
     public int stop(boolean force, int graceSeconds) {
+        stopRequested.set(true);
         if (!process.isAlive()) {
             return process.exitValue();
         }

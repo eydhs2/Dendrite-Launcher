@@ -9,6 +9,7 @@ import org.aether.core.download.MirrorRules;
 import org.aether.core.download.ResumableDownloader;
 import org.aether.core.fs.GameDirectory;
 import org.aether.core.install.ForgeInstaller;
+import org.aether.core.install.GitHubReleaseInstaller;
 import org.aether.core.install.GitHubReleaseCatalog;
 import org.aether.core.install.InstallCancelledException;
 import org.aether.core.install.LiteLoaderInstaller;
@@ -191,28 +192,37 @@ public final class InstallServiceImpl extends InstallServiceGrpc.InstallServiceI
             return;
         }
 
-        // Forbric / Morrow：没有 maven/meta，只有 GitHub Releases，且暂不自动安装
-        if (GitHubReleaseCatalog.handles(loaderIdOf(request.getLoader()))) {
-            String loaderId = loaderIdOf(request.getLoader());
-            var releases = new GitHubReleaseCatalog().list(loaderId, request.getMinecraftVersion());
-            var builder = ListLoaderVersionsResponse.newBuilder()
-                    .setMinecraftVersion(request.getMinecraftVersion())
-                    .setLoader(request.getLoader());
-            for (int index = 0; index < releases.size(); index++) {
-                var release = releases.get(index);
-                builder.addVersions(org.aether.proto.v1.LoaderVersion.newBuilder()
-                        .setVersion(release.version())
-                        .setIsLatest(index == 0)
-                        .setNote((release.prerelease() ? "预发布 · " : "")
-                                + (release.minecraftVersion().isBlank()
-                                        ? "资产未标注 MC 版本" : "MC " + release.minecraftVersion())
-                                + " · " + release.assetName())
+        // Cleanroom / Forbric：官方在 GitHub Releases 发 installer jar，无头跑它
+        GitHubReleaseInstaller.Flavor githubFlavor = GitHubReleaseInstaller.Flavor.of(request.getLoader());
+        if (githubFlavor != null) {
+            try {
+                var versions = newGitHubReleaseInstaller()
+                        .listLoaderVersions(githubFlavor, request.getMinecraftVersion());
+                observer.onNext(ListLoaderVersionsResponse.newBuilder()
+                        .setMinecraftVersion(request.getMinecraftVersion())
+                        .setLoader(request.getLoader())
+                        .addAllVersions(versions)
+                        .setUnsupportedReason(versions.isEmpty()
+                                ? "该来源没有可安装的 " + githubFlavor.displayName()
+                                        + " 发行版（GitHub Releases 为空、不可达，或资产没有 sha256）"
+                                : "")
                         .build());
+                observer.onCompleted();
+            } catch (IOException | RuntimeException e) {
+                LOG.warn("{} 版本列表获取失败", githubFlavor.displayName(), e);
+                observer.onError(Status.UNAVAILABLE
+                        .withDescription("获取 " + githubFlavor.displayName() + " 版本列表失败："
+                                + e.getMessage()).asRuntimeException());
             }
-            builder.setUnsupportedReason(releases.isEmpty()
-                    ? "该来源没有可用发行版（GitHub Releases 为空或不可达）"
-                    : "已列出可下载版本，但该加载器的安装契约尚未接入：需要按官方 installer 流程确认后再支持一键安装");
-            observer.onNext(builder.build());
+            return;
+        }
+        // Morrow：官方没有 installer，发行物在 Windows 上跑不起来 → 如实说明，不假装能装
+        if (request.getLoader() == LoaderKind.LOADER_KIND_MORROW) {
+            observer.onNext(ListLoaderVersionsResponse.newBuilder()
+                    .setMinecraftVersion(request.getMinecraftVersion())
+                    .setLoader(request.getLoader())
+                    .setUnsupportedReason(unsupportedReason(request.getLoader()))
+                    .build());
             observer.onCompleted();
             return;
         }
@@ -314,6 +324,18 @@ public final class InstallServiceImpl extends InstallServiceGrpc.InstallServiceI
         // LiteLoader：下载官方 jar（md5 校验）+ 凭空生成版本 JSON
         if (LiteLoaderInstaller.handles(loaderIdOf(request.getLoader()))) {
             installLiteLoader(request, sink);
+            return;
+        }
+        // Cleanroom / Forbric：官方 installer jar 无头运行
+        GitHubReleaseInstaller.Flavor githubFlavor = GitHubReleaseInstaller.Flavor.of(request.getLoader());
+        if (githubFlavor != null) {
+            installViaGitHubInstaller(githubFlavor, request, sink, taskId);
+            return;
+        }
+        // Morrow：官方没有 installer（发行物只有 Linux natives 的 agent jar），如实拒绝
+        if (request.getLoader() == LoaderKind.LOADER_KIND_MORROW) {
+            sink.fail(ErrorCode.ERROR_CODE_LOADER_UNSUPPORTED,
+                    unsupportedReason(request.getLoader()), false);
             return;
         }
         // Forge / NeoForge 走官方 installer（另一条完全不同的执行路径）
@@ -699,6 +721,47 @@ public final class InstallServiceImpl extends InstallServiceGrpc.InstallServiceI
         }
     }
 
+    /**
+     * Cleanroom / Forbric：下载官方 installer jar（SHA256 校验）并无头运行它。
+     *
+     * <p>与 Forge 那条路径的区别只在"怎么跑"：Forge 用 {@code --installClient}，
+     * 这两家各用自己的参数（Cleanroom: {@code client --dir … --yes}；
+     * Forbric: {@code --dir …}），具体命令由 {@link GitHubReleaseInstaller} 里各自的分支决定。
+     * 前置条件一样：目标目录里得先有原版，installer 会读原版版本 JSON 做合并。
+     */
+    private void installViaGitHubInstaller(GitHubReleaseInstaller.Flavor flavor,
+                                           LoaderRequest request, StreamingSink sink, String taskId) {
+        if (request.getMinecraftVersion().isBlank() && flavor.supportedMinecraft().isEmpty()) {
+            sink.fail(ErrorCode.ERROR_CODE_INVALID_ARGUMENT, "必须提供目标 Minecraft 版本", false);
+            return;
+        }
+        String javaPath = request.getJavaPath().isBlank() ? pickJavaFor(request.getMinecraftVersion())
+                : request.getJavaPath();
+        try {
+            GitHubReleaseInstaller.InstallOutcome outcome = newGitHubReleaseInstaller().install(
+                    flavor,
+                    new GitHubReleaseInstaller.InstallParams(
+                            request.getMinecraftVersion(),
+                            request.getLoaderVersion().isBlank() ? null : request.getLoaderVersion(),
+                            javaPath,
+                            MirrorRules.Mode.PREFER_OFFICIAL,
+                            request.getInstallerTimeoutMs() > 0 ? request.getInstallerTimeoutMs() : 0),
+                    sink::emit, sink::isCancelled);
+
+            LOG.info("{} 安装完成：task={} versionId={} loader={} 用时 {} ms",
+                    flavor.displayName(), taskId, outcome.versionId(),
+                    outcome.loaderVersion(), outcome.elapsedMs());
+            sink.complete();
+        } catch (InstallCancelledException e) {
+            sink.fail(ErrorCode.ERROR_CODE_TASK_CANCELLED, "安装已取消", true);
+        } catch (IOException | RuntimeException e) {
+            LOG.error("{} 安装失败：task={}", flavor.displayName(), taskId, e);
+            sink.fail(ErrorCode.ERROR_CODE_LOADER_INSTALL_FAILED,
+                    flavor.displayName() + " 安装失败："
+                            + (e.getMessage() == null ? e.toString() : e.getMessage()), true);
+        }
+    }
+
     /** 按目标 MC 版本挑一个最合适的 Java（installer 与游戏共用同一套评分）。 */
     private String pickJavaFor(String minecraftVersion) {
         if (javaDiscovery == null) {
@@ -728,6 +791,9 @@ public final class InstallServiceImpl extends InstallServiceGrpc.InstallServiceI
     }
     private MetaLoaderInstaller newMetaLoaderInstaller() {
         return new MetaLoaderInstaller(mirrors, downloader, game);
+    }
+    private GitHubReleaseInstaller newGitHubReleaseInstaller() {
+        return new GitHubReleaseInstaller(mirrors, downloader, game);
     }
 
     private VanillaInstaller newVanillaInstaller() {

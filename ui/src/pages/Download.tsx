@@ -1,9 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
-  createInstance,
   formatBytes,
-  installGame,
-  installLoader,
   installMod,
   installModpack,
   listModVersions,
@@ -11,12 +8,13 @@ import {
   loaderLabel,
   searchMods,
   type GameVersion,
-  type Instance,
   type ModProject,
   type ModVersion,
   type SearchModsResult,
 } from "../api";
 import { Icon, type IconName } from "../icons";
+import { navigate } from "../nav";
+import { INSTALL_VERSION_KEY } from "./InstallGame";
 import { useStore } from "../state/store";
 import {
   Badge,
@@ -26,11 +24,9 @@ import {
   Segmented,
   Select,
   Skeleton,
-  TextField,
   useDialog,
   useSnackbar,
 } from "../ui";
-import { LoaderPicker } from "../LoaderPicker";
 import { useInstallRunner } from "./InstallDialog";
 
 type DownloadTab = "game" | "mod" | "modpack" | "resourcepack" | "shader";
@@ -95,8 +91,7 @@ export default function Download() {
 
 function GameTab() {
   const notify = useSnackbar();
-  const dialog = useDialog();
-  const { instances, reloadInstances, selectInstance } = useStore();
+  const { instances } = useStore();
   const [versions, setVersions] = useState<GameVersion[] | null>(null);
   const [source, setSource] = useState("");
   /**
@@ -108,7 +103,6 @@ function GameTab() {
    */
   const [scope, setScope] = useState<"release" | "all" | "archaeology">("release");
   const [query, setQuery] = useState("");
-  const runner = useInstallRunner();
   const includeSnapshots = scope !== "release";
 
   useEffect(() => {
@@ -144,67 +138,14 @@ function GameTab() {
   );
 
   /**
-   * 点版本行 → 安装对话框。
+   * 点版本行的「安装」→ 跳到独立的安装页面（选版本 / 选加载器版本 / 选目标 / 看进度）。
    *
-   * 这里是「装新游戏」的唯一入口：先选目标（新建实例 / 装入现有实例），
-   * 再选加载器（原版或任一在本版本可用的加载器）。没实现的加载器也会列出来，
-   * 但灰掉并写明原因——用户至少知道我们认它。
+   * 以前是弹对话框，但一次安装要选四样东西、还要盯住上百个文件的进度，
+   * 塞进 560px 的弹窗里既挤又容易误关。版本号通过 sessionStorage 带过去。
    */
   const openInstall = (version: GameVersion) => {
-    // 用可变对象在「静态 actions 闭包」与「受控表单组件」之间共享状态
-    const state = {
-      mode: "new" as "new" | "existing",
-      name: version.id,
-      target: instances[0]?.instanceId ?? "",
-      loader: "vanilla",
-      loaderVersion: "",
-    };
-
-    dialog.showDialog({
-      title: `安装 ${version.id}`,
-      subtitle: "选加载器 → 选目标。原版会一起装好，加载器装完后实例就能直接开。",
-      width: 560,
-      children: <InstallTargetBody state={state} instances={instances} minecraftVersion={version.id} />,
-      actions: [
-        { label: "取消", variant: "text" },
-        {
-          label: "开始安装",
-          icon: "download",
-          autoFocus: true,
-          onClick: () => {
-            void (async () => {
-              try {
-                let instanceId = state.target;
-                if (state.mode === "new") {
-                  const created = await createInstance(state.name.trim() || version.id, version.id, 4096);
-                  instanceId = created.instanceId;
-                  await reloadInstances();
-                  selectInstance(instanceId);
-                }
-                const loader = state.loader || "vanilla";
-                const title =
-                  loader === "vanilla"
-                    ? `下载游戏文件 · ${version.id}`
-                    : `安装 ${loaderLabel(loader)} · ${version.id}`;
-                runner({
-                  title,
-                  run: (onEvent) =>
-                    loader === "vanilla"
-                      ? installGame(instanceId, version.id, onEvent)
-                      : installLoader(instanceId, version.id, loader, onEvent, {
-                          loaderVersion: state.loaderVersion,
-                          installGameFirst: true,
-                        }),
-                  onSettled: () => void reloadInstances(),
-                });
-              } catch (error) {
-                notify(`创建实例失败：${String(error)}`, "error");
-              }
-            })();
-          },
-        },
-      ],
-    });
+    sessionStorage.setItem(INSTALL_VERSION_KEY, version.id);
+    navigate({ page: "install" });
   };
 
   return (
@@ -822,81 +763,6 @@ function defaultPlaceholder(projectType: string): string {
 // ---------------------------------------------------------------------------
 //  安装目标选择（对话框内容）
 // ---------------------------------------------------------------------------
-
-function InstallTargetBody({
-  state,
-  instances,
-  minecraftVersion,
-}: {
-  state: {
-    mode: "new" | "existing";
-    name: string;
-    target: string;
-    loader: string;
-    loaderVersion: string;
-  };
-  instances: Instance[];
-  minecraftVersion: string;
-}) {
-  const [mode, setMode] = useState(state.mode);
-  const [name, setName] = useState(state.name);
-  const [target, setTarget] = useState(state.target);
-  const [loader, setLoader] = useState(state.loader);
-  const [loaderVersion, setLoaderVersion] = useState(state.loaderVersion);
-
-  return (
-    <div className="dialog-form">
-      <LoaderPicker
-        minecraftVersion={minecraftVersion}
-        value={loader}
-        version={loaderVersion}
-        onChange={(loaderId, version) => {
-          setLoader(loaderId);
-          setLoaderVersion(version);
-          state.loader = loaderId;
-          state.loaderVersion = version;
-        }}
-      />
-      <div className="dialog-divider" />
-      <Segmented
-        value={mode}
-        onChange={(value) => {
-          setMode(value);
-          state.mode = value;
-        }}
-        options={[
-          { value: "new", label: "新建实例" },
-          { value: "existing", label: "装入现有实例", disabled: instances.length === 0 },
-        ]}
-      />
-      <TextField
-        label="新实例名称"
-        value={name}
-        onChange={(event) => {
-          setName(event.target.value);
-          state.name = event.target.value;
-        }}
-      />
-      <Select
-        label="或选择现有实例"
-        value={target}
-        onChange={(event) => {
-          setTarget(event.target.value);
-          state.target = event.target.value;
-          state.mode = "existing";
-          setMode("existing");
-        }}
-      >
-        {instances.map((instance) => (
-          <option key={instance.instanceId} value={instance.instanceId}>
-            {instance.name}（{instance.gameVersion}
-            {instance.loader !== "vanilla" ? ` · ${loaderLabel(instance.loader)}` : ""}）
-          </option>
-        ))}
-      </Select>
-    </div>
-  );
-}
 
 // ---------------------------------------------------------------------------
 //  项目详情（对话框内容）

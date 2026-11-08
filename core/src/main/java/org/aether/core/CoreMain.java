@@ -117,8 +117,13 @@ public final class CoreMain {
             org.aether.core.auth.AccountStore accountStore =
                     org.aether.core.auth.AccountStore.open(configDir.root());
             AuthServiceImpl authService = new AuthServiceImpl(configDir, accountStore);
-            LOG.info("账号数据：{} 个账号，{} 个外置认证服务器",
-                    accountStore.accounts().size(), accountStore.servers().size());
+            // 微软登录用的 Azure 应用 client id：配置文件 > 环境变量，注入给登录流程
+            authService.onMicrosoftClientId(launcherConfig::effectiveMicrosoftClientId);
+            LOG.info("账号数据：{} 个账号，{} 个外置认证服务器；微软登录 client id：{}",
+                    accountStore.accounts().size(), accountStore.servers().size(),
+                    launcherConfig.effectiveMicrosoftClientId().isBlank()
+                            ? "未配置（微软登录不可用）"
+                            : "已配置（来源 " + launcherConfig.microsoftClientIdSource() + "）");
 
             // 实例：首次运行按已安装版本自动补齐，让"有版本就能玩"成立
             org.aether.core.instance.InstanceStore instanceStore =

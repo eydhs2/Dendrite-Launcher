@@ -43,7 +43,7 @@ class LiteLoaderInstallerTest {
                           { "name": "org.ow2.asm:asm-all:5.2" }
                         ],
                         "stream": "RELEASE",
-                        "file": "liteloader-release.jar",
+                        "file": "liteloader-1.12.2.jar",
                         "version": "1.12.2",
                         "build": "1.12.2-r1",
                         "md5": "0123456789abcdef0123456789abcdef",
@@ -88,7 +88,7 @@ class LiteLoaderInstallerTest {
         assertEquals(List.of("net.minecraft:launchwrapper:1.12", "org.ow2.asm:asm-all:5.2"),
                 option.libraries());
         assertEquals("0123456789abcdef0123456789abcdef", option.md5());
-        assertEquals("http://dl.liteloader.com/repo/com/mumfrey/liteloader/1.12.2/liteloader-release.jar",
+        assertEquals("http://dl.liteloader.com/repo/com/mumfrey/liteloader/1.12.2/liteloader-1.12.2.jar",
                 option.jarUrl());
     }
 
@@ -134,18 +134,48 @@ class LiteLoaderInstallerTest {
         assertTrue(hasSelf, "classpath 里必须有 liteloader 本体");
     }
 
-@Test
-    void candidateUrlsCoverBothOfficialRepos() {
+    @Test
+    void candidateUrlsPutTheVerifiedMirrorFirstAndAreDeduped() {
         List<String> urls = LiteLoaderInstaller.candidateUrls(
-                "http://dl.liteloader.com/repo/", "1.12.2", "liteloader-release.jar");
-        assertTrue(urls.size() >= 3, "至少要有 dl.liteloader.com 与 repo.mumfrey.com 两个候选：" + urls);
-        assertTrue(urls.get(0).startsWith("http://dl.liteloader.com/repo/"), urls.get(0));
+                "http://dl.liteloader.com/repo/", "liteloader-1.10.2.jar");
+
+        // 实测唯一 md5 对得上的路径排第一（1.10.2/1.12/1.12.2/1.7.10 逐个核对过）
+        assertEquals("https://dl.liteloader.com/versions/com/mumfrey/liteloader/1.10.2/liteloader-1.10.2.jar",
+                urls.get(0));
+        assertTrue(urls.size() >= 4, "至少要有 dl.liteloader.com 与 repo.mumfrey.com 两类候选：" + urls);
+        assertTrue(urls.contains(
+                        "http://dl.liteloader.com/repo/com/mumfrey/liteloader/1.10.2/liteloader-1.10.2.jar"),
+                "清单里的 repo.url 也要作为候选：" + urls);
         assertTrue(urls.stream().anyMatch(url -> url.contains("repo.mumfrey.com")), String.valueOf(urls));
-        // 每个候选都指向标准 maven 路径
+        assertEquals(urls.size(), urls.stream().distinct().count(), "候选不能重复：" + urls);
+
+        // 每个候选都指向标准 maven 路径，且目录名与文件名一致
         for (String url : urls) {
-            assertTrue(url.endsWith("/com/mumfrey/liteloader/1.12.2/liteloader-release.jar"), url);
+            assertTrue(url.endsWith("/com/mumfrey/liteloader/1.10.2/liteloader-1.10.2.jar"), url);
         }
     }
+
+    @Test
+    void artifactDirectoryComesFromFileNameNotManifestVersion() {
+        // 实测：1.7.10 的清单 version 是 1.7.10_04，用它会 404；真正可用的是 1.7.10 目录
+        assertEquals("1.7.10", LiteLoaderInstaller.artifactDirectory("liteloader-1.7.10.jar"));
+        assertEquals("1.10.2", LiteLoaderInstaller.artifactDirectory("liteloader-1.10.2.jar"));
+        assertEquals("1.8.9-SNAPSHOT",
+                LiteLoaderInstaller.artifactDirectory("liteloader-1.8.9-SNAPSHOT.jar"));
+        assertEquals("", LiteLoaderInstaller.artifactDirectory(null));
+        assertEquals("https://dl.liteloader.com/versions/com/mumfrey/liteloader/1.7.10/liteloader-1.7.10.jar",
+                LiteLoaderInstaller.mavenJarUrl("https://dl.liteloader.com/versions/",
+                        "liteloader-1.7.10.jar"));
+    }
+
+    @Test
+    void repoBaseOfRecoversTheManifestRepository() {
+        assertEquals("http://dl.liteloader.com/repo/", LiteLoaderInstaller.repoBaseOf(
+                "http://dl.liteloader.com/repo/com/mumfrey/liteloader/1.10.2/liteloader-1.10.2.jar"));
+        assertEquals("", LiteLoaderInstaller.repoBaseOf("nonsense"));
+        assertEquals("", LiteLoaderInstaller.repoBaseOf(null));
+    }
+
     @Test
     void installRefusesWhenVanillaIsMissing(@org.junit.jupiter.api.io.TempDir java.nio.file.Path root) {
         LiteLoaderInstaller installer = new LiteLoaderInstaller(root);

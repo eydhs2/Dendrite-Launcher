@@ -88,12 +88,37 @@ public final class MicrosoftAuthClient {
      * @param clientId         公共客户端 ID
      * @param redirectUri      回调地址
      * @param scope            授权 scope
-     * @param prefixedTicket   XBL 的 RpsTicket 是否需要 {@code d=} 前缀（新版 Azure 应用需要）
+     * @param prefixedTicket   XBL 的 RpsTicket 是否需要 {@code d=} 前缀
+     *                         （v2.0 端点要，旧 login.live.com 端点不要）
      * @param displayName      中文说明，便于界面展示
      */
     public record Method(String clientId, String redirectUri, String scope, boolean prefixedTicket,
                          String displayName) {
+
+        /** v2.0 端点（自建 Azure 公共客户端 + PKCE）。 */
+        public static Method modern(String clientId, String redirectUri) {
+            return new Method(clientId, redirectUri, MODERN_SCOPE, true,
+                    "自建 Azure 应用（标准 OAuth 2.0）");
+        }
     }
+
+    /**
+     * 标准的微软身份平台 v2.0 端点。
+     *
+     * <p>旧实现走 {@code login.live.com} 的旧版授权页（借官方启动器的 client id，
+     * 让用户手动复制回调地址）。这条路已被微软拦截：完成登录后浏览器会停在
+     * "你已进入一个通常不会显示的页面 / 绝不要分享此 URL" 的警告页，
+     * 拿不到可用的 code。所以现在只保留自建应用的标准 OAuth（授权码 + PKCE、设备码）。
+     */
+    public static final String MODERN_AUTHORIZE_URL =
+            "https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize";
+    public static final String MODERN_TOKEN_URL =
+            "https://login.microsoftonline.com/consumers/oauth2/v2.0/token";
+    public static final String MODERN_DEVICECODE_URL =
+            "https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode";
+
+    /** 拉 Minecraft 需要的 scope：XboxLive.signin 拿 Xbox 身份，offline_access 拿 refresh token。 */
+    public static final String MODERN_SCOPE = "XboxLive.signin offline_access";
 
     /**
      * 一次登录/续期的结果。
@@ -111,7 +136,7 @@ public final class MicrosoftAuthClient {
     }
 
     /** 登录/续期过程中的可读失败。 */
-    public static final class AuthException extends IOException {
+    public static class AuthException extends IOException {
 
         private static final long serialVersionUID = 1L;
 
@@ -220,7 +245,7 @@ public final class MicrosoftAuthClient {
     }
 
     /** 从 `a=1&b=2` 或完整 URL 里解析参数（值做 URL 解码）；解析失败返回空表。 */
-    static Map<String, String> parseQueryLike(String text) {
+    public static Map<String, String> parseQueryLike(String text) {
         Map<String, String> params = new LinkedHashMap<>();
         int question = text.indexOf('?');
         String query = question >= 0 ? text.substring(question + 1) : text;
@@ -267,6 +292,256 @@ public final class MicrosoftAuthClient {
         form.put("grant_type", "refresh_token");
         form.put("refresh_token", refreshToken);
         return exchangeAndResolve(method, form, "登录已失效（刷新令牌被撤销或过期），请重新登录");
+    }
+
+    /** 续期时是否该走 v2.0 端点（取决于当初登录用的是哪种 client）。 */
+    public Result refreshModern(Method method, String refreshToken) throws AuthException {
+        if (refreshToken == null || refreshToken.isBlank()) {
+            throw new AuthException("no_refresh_token", "该账号没有保存刷新令牌，需要重新登录一次。");
+        }
+        Map<String, String> form = new LinkedHashMap<>();
+        form.put("client_id", method.clientId());
+        // v2.0 的 refresh_token 授权不要求 redirect_uri，但带上无副作用
+        form.put("scope", method.scope());
+        form.put("grant_type", "refresh_token");
+        form.put("refresh_token", refreshToken);
+        JsonObject token = postForm(MODERN_TOKEN_URL, form, "登录已失效（刷新令牌被撤销或过期），请重新登录");
+        return resolveFromTokenResponse(method, token);
+    }
+
+    // ------------------------------------------------------------------
+    //  2.1 标准 OAuth 2.0：授权码 + PKCE（本机回环回调）
+    // ------------------------------------------------------------------
+
+    /**
+     * 构造 v2.0 授权页地址（授权码 + PKCE）。
+     *
+     * @param state         防 CSRF 的随机串，回调时要原样比对
+     * @param codeChallenge {@code BASE64URL(SHA256(verifier))}
+     */
+    public String authorizeUrlModern(Method method, String redirectUri, String state, String codeChallenge) {
+        Map<String, String> query = new LinkedHashMap<>();
+        query.put("client_id", method.clientId());
+        query.put("response_type", "code");
+        query.put("redirect_uri", redirectUri);
+        query.put("response_mode", "query");
+        query.put("scope", method.scope());
+        query.put("code_challenge", codeChallenge);
+        query.put("code_challenge_method", "S256");
+        // 每次都让用户选账号：共用电脑时不至于稀里糊涂登进别人的号
+        query.put("prompt", "select_account");
+        if (state != null && !state.isBlank()) {
+            query.put("state", state);
+        }
+        return buildUrl(MODERN_AUTHORIZE_URL, query);
+    }
+
+    /** 生成一个 PKCE code_verifier（43 字符 base64url，符合 RFC 7636 的长度要求）。 */
+    public static String newCodeVerifier() {
+        byte[] bytes = new byte[32];
+        new java.security.SecureRandom().nextBytes(bytes);
+        return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
+    /** 由 verifier 算出 code_challenge：BASE64URL(SHA256(verifier))，去掉填充。 */
+    public static String codeChallengeOf(String verifier) {
+        try {
+            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(verifier.getBytes(StandardCharsets.US_ASCII));
+            return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(hash);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("JVM 不支持 SHA-256", e);
+        }
+    }
+
+    /** 用授权码 + PKCE 换令牌，然后走 XBL/XSTS/Minecraft 链路。 */
+    public Result loginWithCodeModern(Method method, String redirectUri, String code, String codeVerifier)
+            throws AuthException {
+        Map<String, String> form = new LinkedHashMap<>();
+        form.put("client_id", method.clientId());
+        form.put("grant_type", "authorization_code");
+        form.put("code", code);
+        form.put("redirect_uri", redirectUri);
+        form.put("code_verifier", codeVerifier);
+        form.put("scope", method.scope());
+        JsonObject token = postForm(MODERN_TOKEN_URL, form, "授权码已过期或已被使用，请重新登录");
+        return resolveFromTokenResponse(method, token);
+    }
+
+    // ------------------------------------------------------------------
+    //  2.2 标准 OAuth 2.0：设备码
+    // ------------------------------------------------------------------
+
+    /** 设备码提示（给用户看的那一段）。 */
+    public record DeviceCode(String deviceCode, String userCode, String verificationUri,
+                             String message, long expiresIn, long intervalSeconds) {
+    }
+
+    /** 申请设备码。 */
+    public DeviceCode requestDeviceCode(Method method) throws AuthException {
+        Map<String, String> form = new LinkedHashMap<>();
+        form.put("client_id", method.clientId());
+        form.put("scope", method.scope());
+        JsonObject json = postForm(MODERN_DEVICECODE_URL, form, "无法获取设备码，请稍后重试");
+        String deviceCode = required(json, "device_code", "设备码");
+        String userCode = required(json, "user_code", "用户码");
+        String uri = optional(json, "verification_uri");
+        if (uri == null || uri.isBlank()) {
+            uri = "https://microsoft.com/link";
+        }
+        long expiresIn = json.has("expires_in") && !json.get("expires_in").isJsonNull()
+                ? json.get("expires_in").getAsLong() : 900L;
+        long interval = json.has("interval") && !json.get("interval").isJsonNull()
+                ? json.get("interval").getAsLong() : 5L;
+        return new DeviceCode(deviceCode, userCode, uri,
+                optional(json, "message") == null ? "" : optional(json, "message"),
+                expiresIn, Math.max(1, interval));
+    }
+
+    /** 设备码轮询的中间态（还没完成），不是错误。 */
+    public static final class PendingException extends AuthException {
+        private static final long serialVersionUID = 1L;
+
+        public PendingException(String message) {
+            super("authorization_pending", message);
+        }
+    }
+
+    /**
+     * 轮询一次设备码令牌端点。
+     *
+     * @throws PendingException 用户还没完成授权（调用方应继续等）
+     * @throws AuthException    用户拒绝、超时、或其它硬错误
+     */
+    public Result pollDeviceCodeOnce(Method method, String deviceCode) throws AuthException {
+        Map<String, String> form = new LinkedHashMap<>();
+        form.put("client_id", method.clientId());
+        form.put("grant_type", "urn:ietf:params:oauth:grant-type:device_code");
+        form.put("device_code", deviceCode);
+        HttpResponse<String> response = sendFormRaw(MODERN_TOKEN_URL, form);
+        JsonObject json = parseOrEmpty(response.body());
+        if (response.statusCode() / 100 == 2 && json != null) {
+            return resolveFromTokenResponse(method, json);
+        }
+        String error = json == null ? null : optional(json, "error");
+        if ("authorization_pending".equalsIgnoreCase(error)) {
+            throw new PendingException("等待你在浏览器中完成授权…");
+        }
+        if ("slow_down".equalsIgnoreCase(error)) {
+            throw new PendingException("微软要求降低轮询频率，继续等待…");
+        }
+        if ("authorization_declined".equalsIgnoreCase(error)) {
+            throw new AuthException("declined", "你在授权页面拒绝了本次登录。");
+        }
+        if ("expired_token".equalsIgnoreCase(error) || "code_expired".equalsIgnoreCase(error)) {
+            throw new AuthException("expired", "设备码已过期，请重新获取。");
+        }
+        throw translateOauthError(json, "设备码登录失败", response.statusCode());
+    }
+
+    /** 从一次性响应的 token 字段里取出结果，并走 Xbox 链路。 */
+    private Result resolveFromTokenResponse(Method method, JsonObject token) throws AuthException {
+        String msAccessToken = required(token, "access_token", "微软访问令牌");
+        String refreshToken = optional(token, "refresh_token");
+        if (refreshToken == null || refreshToken.isBlank()) {
+            // offline_access 没生效时通常会这样；不拦死，但要说清后果
+            LOG.warn("微软没有返回 refresh_token：本次可用，但下次启动需要重新登录");
+        }
+        long expiresIn = token.has("expires_in") && !token.get("expires_in").isJsonNull()
+                ? token.get("expires_in").getAsLong() : 3600L;
+        MinecraftProfile profile = resolveMinecraftAccount(method, msAccessToken);
+        LOG.info("微软登录成功：{}（{}），令牌 {} 秒后过期", profile.name(), profile.uuid(), expiresIn);
+        return new Result(profile.name(), profile.uuid(), profile.accessToken(), refreshToken,
+                profile.skinUrl(), profile.skinModel(), System.currentTimeMillis() + expiresIn * 1000L);
+    }
+
+    private HttpResponse<String> sendFormRaw(String url, Map<String, String> form) throws AuthException {
+        StringBuilder body = new StringBuilder();
+        for (Map.Entry<String, String> entry : form.entrySet()) {
+            if (body.length() > 0) {
+                body.append('&');
+            }
+            body.append(encode(entry.getKey())).append('=').append(encode(entry.getValue()));
+        }
+        HttpRequest request = HttpRequest.newBuilder(URI.create(url))
+                .header("User-Agent", USER_AGENT)
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .header("Accept", "application/json")
+                .timeout(requestTimeout)
+                .POST(HttpRequest.BodyPublishers.ofString(body.toString(), StandardCharsets.UTF_8))
+                .build();
+        try {
+            return http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            throw new AuthException("network", "连接 " + hostOf(url) + " 失败：" + e.getMessage(), e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AuthException("interrupted", "登录被中断", e);
+        }
+    }
+
+    /**
+     * 把 v2.0 的 OAuth 错误体翻成中文。
+     *
+     * <p>这一步是"能自助排障"的关键：{@code AADSTS700016} 这类码直接告诉用户
+     * 「应用 ID 不对或没建在个人账号下」，比丢一个 HTTP 400 有用得多。
+     */
+    private AuthException translateOauthError(JsonObject json, String fallback, int status) {
+        String error = json == null ? null : optional(json, "error");
+        String description = json == null ? null : optional(json, "error_description");
+        String code = "";
+        if (description != null) {
+            java.util.regex.Matcher matcher = java.util.regex.Pattern
+                    .compile("(AADSTS\\d+)").matcher(description);
+            if (matcher.find()) {
+                code = matcher.group(1);
+            }
+        }
+        String hint = switch (code) {
+            case "AADSTS700016" -> "该应用 ID 在「个人 Microsoft 账户」目录下不存在。"
+                    + "请确认 Azure 应用 ID 正确，且应用「支持的账户类型」选的是最后一个"
+                    + "（仅个人 Microsoft 账户）。";
+            case "AADSTS7000218" -> "该 Azure 应用没有启用公共客户端流。请在应用身份验证页"
+                    + "「高级设置 → 允许公共客户端流」打勾。";
+            case "AADSTS65001" -> "用户尚未同意该应用需要的权限，请重新登录并在授权页点同意。";
+            case "AADSTS900971" -> "微软要求再确认一次账号（no reply address 或需要重新登录）。";
+            case "AADSTS50020" -> "这个账号不被该应用接受（应用类型配错了），"
+                    + "或是工作/学校账号而应用只支持个人账号。";
+            case "AADSTS50059" -> "租户信息缺失：应用类型必须允许个人 Microsoft 账户。";
+            case "AADSTS70000" -> "授权码或刷新令牌无效，请重新登录。";
+            default -> "";
+        };
+        if (!hint.isEmpty()) {
+            return new AuthException(code, hint + (code.isEmpty() ? "" : "（" + code + "）"));
+        }
+        if ("invalid_client".equalsIgnoreCase(error)) {
+            return new AuthException("invalid_client",
+                    "client id 不被微软接受（invalid_client）。请检查设置里的 Azure 应用 ID，"
+                            + "并确认它是「公共客户端」而不是机密客户端。");
+        }
+        if ("unauthorized_client".equalsIgnoreCase(error)) {
+            return new AuthException("unauthorized_client",
+                    "该 Azure 应用没有这个授权能力（unauthorized_client）。常见原因是应用没有允许公共客户端流，"
+                            + "或 scope 没有包含 XboxLive.signin。");
+        }
+        if ("invalid_grant".equalsIgnoreCase(error) || "AADSTS70000".equals(code)) {
+            return new AuthException("invalid_grant", "授权已失效，请重新登录。");
+        }
+        String suffix = description == null || description.isBlank() ? "" : "：" + decode(description);
+        return new AuthException("oauth_" + (error == null ? status : error), fallback + suffix);
+    }
+
+    private static String buildUrl(String base, Map<String, String> query) {
+        StringBuilder url = new StringBuilder(base).append('?');
+        boolean first = true;
+        for (Map.Entry<String, String> entry : query.entrySet()) {
+            if (!first) {
+                url.append('&');
+            }
+            first = false;
+            url.append(entry.getKey()).append('=').append(encode(entry.getValue()));
+        }
+        return url.toString();
     }
 
     private Result exchangeAndResolve(Method method, Map<String, String> form, String invalidGrantMessage)

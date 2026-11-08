@@ -68,12 +68,12 @@ class AccountTest {
     void tokenValidityRespectsExpiry() {
         Account expired = new Account("id", "u", Account.offlineUuid("u"), Account.Kind.EXTERNAL,
                 "token", "ct", "srv", "srv-name", "https://example.com/api/yggdrasil",
-                "default", System.currentTimeMillis() - 1000, "", "");
+                "default", System.currentTimeMillis() - 1000, "", "", "");
         assertFalse(expired.tokenValid(), "过期令牌应判定为无效");
 
         Account noToken = new Account("id", "u", Account.offlineUuid("u"), Account.Kind.EXTERNAL,
                 "", "ct", "srv", "srv-name", "https://example.com/api/yggdrasil", "default", 0,
-                "", "");
+                "", "", "");
         assertFalse(noToken.tokenValid(), "没有 accessToken 应判定为无效");
     }
 
