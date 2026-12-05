@@ -1,11 +1,11 @@
 //! gRPC 客户端：连接 Java Core 并调用各服务。
 //!
-//! 关于鉴权：每个请求都插入 `aether-token` metadata。这里没有用复杂的
+//! 关于鉴权：每个请求都插入 `dendrite-token` metadata。这里没有用复杂的
 //! interceptor，而是集中在 `with_token` 一处，原因是「每个调用都必须带令牌」
 //! 这件事在代码里显式可见，比隐藏在拦截器里更不容易漏。
 
 pub mod proto {
-    tonic::include_proto!("aether.launcher.v1");
+    tonic::include_proto!("dendrite.launcher.v1");
 }
 
 use proto::core_service_client::CoreServiceClient;
@@ -49,7 +49,7 @@ impl CoreClient {
         let mut request = Request::new(message);
         request
             .metadata_mut()
-            .insert("aether-token", self.token_value());
+            .insert("dendrite-token", self.token_value());
         request
     }
 

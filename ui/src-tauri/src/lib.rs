@@ -1,4 +1,4 @@
-//! Aether Launcher — Tauri 外壳。
+//! Dendrite Launcher — Tauri 外壳。
 //!
 //! 职责边界很明确：
 //! * **外壳不实现任何 Minecraft 逻辑**，只负责窗口、进程托管和协议转发；
@@ -530,7 +530,7 @@ pub struct LauncherSettingsDto {
     pub http_proxy: String,
     /// 实际生效的代理端点（空 = 直连）。    
     pub http_proxy_effective: String,
-    /// "system-property" / "env:AETHER_HTTP_PROXY" / … / "config" / "none"    
+    /// "system-property" / "env:DENDRITE_HTTP_PROXY" / … / "config" / "none"    
     pub http_proxy_source: String,
     pub http_proxy_explicit_direct: bool,
     /// 下载源策略摘要（当前只读，按用途逐条列出实际生效的源/镜像链）    
@@ -543,7 +543,7 @@ pub struct LauncherSettingsDto {
     pub microsoft_client_id: String,
     /// 是否已有可用 client id（配置或环境变量）    
     pub microsoft_client_configured: bool,
-    /// "config" / "env:AETHER_MS_CLIENT_ID" / "none"    
+    /// "config" / "env:DENDRITE_MS_CLIENT_ID" / "none"    
     pub microsoft_client_source: String,
 }
 fn to_settings_dto(settings: proto::LauncherSettings) -> LauncherSettingsDto {

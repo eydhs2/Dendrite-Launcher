@@ -401,7 +401,7 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
     if (params.get("seed")) preset.seed = params.get("seed");
     if (params.get("nav") === "compact") preset.navStyle = "compact";
     if (Object.keys(preset).length > 0) {
-      localStorage.setItem("aether.appearance.v2", JSON.stringify(preset));
+      localStorage.setItem("dendrite.appearance.v2", JSON.stringify(preset));
     }
   }
 
@@ -494,7 +494,7 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
             protocol: "browser-preview",
             coreVersion: "0.4.0-preview",
             dataRoot: "C:\\Users\\demo\\AppData\\Roaming\\.minecraft",
-            configRoot: "C:\\Users\\demo\\AppData\\Roaming\\AetherLauncher",
+            configRoot: "C:\\Users\\demo\\AppData\\Roaming\\DendriteLauncher",
             gameDirectoryIsDefault: true,
             capabilities: ["fabric-install", "modrinth", "curseforge-mirror-only"],
             dataLockAcquired: true,
@@ -558,8 +558,8 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
               },
               {
                 // 启动器自己装的那个：设置 → Java 里应当能删（managed 判定看 source）
-                path: "C:\\Users\\demo\\AppData\\Roaming\\AetherLauncher\\jre\\jdk-21.0.13+9\\bin\\java.exe",
-                home: "C:\\Users\\demo\\AppData\\Roaming\\AetherLauncher\\jre\\jdk-21.0.13+9",
+                path: "C:\\Users\\demo\\AppData\\Roaming\\DendriteLauncher\\jre\\jdk-21.0.13+9\\bin\\java.exe",
+                home: "C:\\Users\\demo\\AppData\\Roaming\\DendriteLauncher\\jre\\jdk-21.0.13+9",
                 vendor: "Eclipse Temurin",
                 versionString: "21.0.13+9-LTS",
                 majorVersion: 21,
@@ -763,10 +763,10 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
           if (failMode) {
             void (async () => {
               emitState("preparing");
-              emitLog("[Aether] 校验实例文件完整性…");
+              emitLog("[Dendrite] 校验实例文件完整性…");
               await sleep(200);
               emitState("jvmLaunching");
-              emitLog("[Aether] JVM 参数构造完成，正在拉起进程…");
+              emitLog("[Dendrite] JVM 参数构造完成，正在拉起进程…");
               await sleep(400);
               emitLog(
                 "Error: LinkageError occurred while loading main class net.minecraft.client.main.Main",
@@ -792,7 +792,7 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
                 crashed: false,
                 primaryRuleId: null,
                 crashReportPath: null,
-                lastLogPath: "C:\\\\Users\\\\demo\\\\AppData\\\\Roaming\\\\AetherLauncher\\\\logs\\\\game-1.20.1.log",
+                lastLogPath: "C:\\\\Users\\\\demo\\\\AppData\\\\Roaming\\\\DendriteLauncher\\\\logs\\\\game-1.20.1.log",
                 reachedGameplay: false,
                 launchFailed: true,
                 failurePhase: "jvmLaunching",
@@ -803,10 +803,10 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
           if (crashMode) {
             void (async () => {
               emitState("preparing");
-              emitLog("[Aether] 校验实例文件完整性…");
+              emitLog("[Dendrite] 校验实例文件完整性…");
               await sleep(180);
               emitState("jvmLaunching");
-              emitLog("[Aether] JVM 参数构造完成，正在拉起进程…");
+              emitLog("[Dendrite] JVM 参数构造完成，正在拉起进程…");
               await sleep(180);
               emitState("mixinLoading");
               emitLog("[Fabric Loader] Loading 42 mods…");
@@ -832,7 +832,7 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
                 crashed: true,
                 primaryRuleId: "fabric/missing-required-mod",
                 crashReportPath: "C:\\Users\\demo\\AppData\\Roaming\\.minecraft\\crash-reports\\crash-2026-11-02.txt",
-                lastLogPath: "C:\\Users\\demo\\AppData\\Roaming\\AetherLauncher\\logs\\game-1.20.1.log",
+                lastLogPath: "C:\\Users\\demo\\AppData\\Roaming\\DendriteLauncher\\logs\\game-1.20.1.log",
                 reachedGameplay: true,
                 launchFailed: false,
                 failurePhase: "gameWindowOpened",
@@ -881,7 +881,7 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
                 crashed: true,
                 primaryRuleId: null,
                 crashReportPath: "C:\\Users\\demo\\AppData\\Roaming\\.minecraft\\crash-reports\\crash-2026-11-02.txt",
-                lastLogPath: "C:\\Users\\demo\\AppData\\Roaming\\AetherLauncher\\logs\\game-1.20.1.log",
+                lastLogPath: "C:\\Users\\demo\\AppData\\Roaming\\DendriteLauncher\\logs\\game-1.20.1.log",
                 reachedGameplay: true,
                 launchFailed: false,
                 failurePhase: "gameWindowOpened",
@@ -891,16 +891,16 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
           }
           void (async () => {
             emitState("preparing");
-            emitLog("[Aether] 校验实例文件完整性…");
+            emitLog("[Dendrite] 校验实例文件完整性…");
             await sleep(600);
             emitState("jvmLaunching");
-            emitLog("[Aether] JVM 参数构造完成，正在拉起进程…");
+            emitLog("[Dendrite] JVM 参数构造完成，正在拉起进程…");
             await sleep(700);
             emitState("mixinLoading");
             emitLog("[Fabric Loader] Loading 42 mods…");
             await sleep(650);
             emitState("modsLoading");
-            emitLog("[Aether] 模组加载中，进度 18/42");
+            emitLog("[Dendrite] 模组加载中，进度 18/42");
             await sleep(900);
             emitState("gameWindowOpened");
             emitLog("Setting user: Steve", "info");
@@ -909,7 +909,7 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
             emitLog("[Render thread] Sound engine started");
             await sleep(2600);
             emitState("exiting");
-            emitLog("[Aether] 游戏进程退出（exit code 0）");
+            emitLog("[Dendrite] 游戏进程退出（exit code 0）");
             if (instance) instance.isRunning = false;
             deliver({
               taskId,
@@ -1225,7 +1225,7 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
         }
         case "get_launcher_settings":
           return {
-            configRoot: "C:\\Users\\预览\\AppData\\Roaming\\AetherLauncher",
+            configRoot: "C:\\Users\\预览\\AppData\\Roaming\\DendriteLauncher",
             gameDirectory: "C:\\Users\\预览\\AppData\\Roaming\\.minecraft",
             gameDirectoryIsDefault: true,
             httpProxy: fakeHttpProxy,
@@ -1258,7 +1258,7 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
           }
           fakeMicrosoftClientId = askedClientId;
           return {
-            configRoot: "C:\\Users\\预览\\AppData\\Roaming\\AetherLauncher",
+            configRoot: "C:\\Users\\预览\\AppData\\Roaming\\DendriteLauncher",
             gameDirectory: "C:\\Users\\预览\\AppData\\Roaming\\.minecraft",
             gameDirectoryIsDefault: true,
             httpProxy: asked,
@@ -1321,9 +1321,9 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
                   + "?client_id=" + encodeURIComponent(clientId)
                   + "&response_type=code&response_mode=query"
                   + "&scope=XboxLive.signin%20offline_access"
-                  + "&redirect_uri=" + encodeURIComponent("http://localhost:51234/aether/callback")
+                  + "&redirect_uri=" + encodeURIComponent("http://localhost:51234/dendrite/callback")
                   + "&code_challenge=preview&code_challenge_method=S256",
-                redirectUri: "http://localhost:51234/aether/callback",
+                redirectUri: "http://localhost:51234/dendrite/callback",
                 callbackPort: 51234,
                 expiresInSeconds: 300,
                 message: "已在浏览器中打开微软登录页（浏览器预览模式：不会真的打开），登录完会自动回来。",
@@ -1414,7 +1414,7 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
                 checksumSha256: "a4dbaa05fca4" + "0".repeat(52),
                 suits: "1.20.5 ～ 最新正式版；NeoForge 1.21.x 必须用 21",
                 installed: true,
-                installedPath: "C:\\Users\\demo\\AppData\\Roaming\\AetherLauncher\\jre\\jdk-21.0.13+9\\bin\\java.exe",
+                installedPath: "C:\\Users\\demo\\AppData\\Roaming\\DendriteLauncher\\jre\\jdk-21.0.13+9\\bin\\java.exe",
                 installedVersion: "21.0.13+9-LTS",
                 managed: true,
               },

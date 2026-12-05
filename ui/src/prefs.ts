@@ -8,7 +8,7 @@
 
 import { useEffect, useState } from "react";
 
-const EXIT_REPORT_KEY = "aether.exitReport.v1";
+const EXIT_REPORT_KEY = "dendrite.exitReport.v1";
 
 /** 游戏意外退出时的提醒偏好。 */
 export interface ExitReportPrefs {
@@ -35,7 +35,7 @@ export function writeExitReportPrefs(prefs: ExitReportPrefs): void {
   } catch {
     // 存不了就只在本次会话生效，不弹错误：这只是个偏好
   }
-  window.dispatchEvent(new CustomEvent("aether:exitReportPrefs", { detail: prefs }));
+  window.dispatchEvent(new CustomEvent("dendrite:exitReportPrefs", { detail: prefs }));
 }
 
 /**
@@ -52,8 +52,8 @@ export function useExitReportPrefs(): [ExitReportPrefs, (prefs: ExitReportPrefs)
       const detail = (event as CustomEvent<ExitReportPrefs>).detail;
       if (detail) setPrefs({ autoOpen: detail.autoOpen !== false });
     };
-    window.addEventListener("aether:exitReportPrefs", handler);
-    return () => window.removeEventListener("aether:exitReportPrefs", handler);
+    window.addEventListener("dendrite:exitReportPrefs", handler);
+    return () => window.removeEventListener("dendrite:exitReportPrefs", handler);
   }, []);
 
   return [prefs, writeExitReportPrefs];

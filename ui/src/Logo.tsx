@@ -4,7 +4,7 @@ import { useId } from "react";
  * 应用 Logo（内联 SVG，无外部资源）。
  *
  * 形态：一个等距立方体的三个面 + 中间的"上升气流"折线——立方体对应 Minecraft，
- * 折线对应 Aether（以太/上升）。三面用同色不同明度，缩到 16px 仍能分辨。
+ * 折线对应 Dendrite（以太/上升）。三面用同色不同明度，缩到 16px 仍能分辨。
  *
  * 为什么内联而不是引 png：标题栏、关于页、对话框都要用，尺寸从 16 到 44 不等，
  * SVG 在任何缩放下都锐利，也不用管打包资源路径。
@@ -18,7 +18,7 @@ export function Logo({ size = 26 }: { size?: number }) {
       height={size}
       viewBox="0 0 32 32"
       role="img"
-      aria-label="Aether Launcher"
+      aria-label="Dendrite Launcher"
       className="logo-svg"
     >
       <defs>

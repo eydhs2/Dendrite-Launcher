@@ -1,13 +1,13 @@
 # =============================================================================
-#  Aether Launcher 发行版构建脚本
+#  Dendrite Launcher 发行版构建脚本
 #
 #  用法（在仓库根目录执行）：
 #      pwsh -File scripts/build-release.ps1
 #      pwsh -File scripts/build-release.ps1 -SkipInstaller     # 只出便携版
 #
 #  产物（dist/）：
-#      Aether-Launcher-<ver>-x64-setup.exe     NSIS 安装包（含 Core jar）
-#      Aether-Launcher-<ver>-portable-x64.zip  便携版（解压即用）
+#      Dendrite-Launcher-<ver>-x64-setup.exe     NSIS 安装包（含 Core jar）
+#      Dendrite-Launcher-<ver>-portable-x64.zip  便携版（解压即用）
 #      SHA256SUMS.txt                          校验和
 #      RELEASE-NOTES-<ver>.md                  发行说明
 #
@@ -25,8 +25,8 @@ $repo = Split-Path -Parent $PSScriptRoot
 Set-Location $repo
 
 # ---- 版本号：唯一来源 gradle.properties ----
-$versionLine = Select-String -Path 'gradle.properties' -Pattern '^aether\.version=(.+)$'
-if (-not $versionLine) { throw 'gradle.properties 中找不到 aether.version' }
+$versionLine = Select-String -Path 'gradle.properties' -Pattern '^dendrite\.version=(.+)$'
+if (-not $versionLine) { throw 'gradle.properties 中找不到 dendrite.version' }
 $version = $versionLine.Matches[0].Groups[1].Value.Trim()
 Write-Host "==> 发行版本号：$version" -ForegroundColor Cyan
 
@@ -77,14 +77,14 @@ if (-not $SkipInstaller) {
     }
 }
 
-$exe = 'ui\src-tauri\target\release\aether-launcher.exe'
+$exe = 'ui\src-tauri\target\release\dendrite-launcher.exe'
 if (-not (Test-Path $exe)) { throw "未找到 $exe" }
 
 # ---- 3. 便携版 ----
 Write-Host '==> 组装便携版' -ForegroundColor Cyan
 $dist = Join-Path $repo 'dist'
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
-$portableDir = Join-Path $dist "Aether-Launcher-$version-portable-x64"
+$portableDir = Join-Path $dist "Dendrite-Launcher-$version-portable-x64"
 if (Test-Path $portableDir) { Remove-Item $portableDir -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $portableDir | Out-Null
 
@@ -93,12 +93,12 @@ Copy-Item $exe $portableDir
 Copy-Item $coreJar (Join-Path $portableDir 'core-all.jar')
 
 @"
-Aether Launcher $version · 便携版
+Dendrite Launcher $version · 便携版
 ================================================
 
 启动方式
 --------
-双击 aether-launcher.exe。
+双击 dendrite-launcher.exe。
 
 运行要求
 --------
@@ -112,15 +112,15 @@ Aether Launcher $version · 便携版
 
 目录说明
 --------
-* 启动器配置（账号、实例、日志）：%APPDATA%\AetherLauncher
+* 启动器配置（账号、实例、日志）：%APPDATA%\DendriteLauncher
   想做成完全绿色版：在本目录放一个空文件 portable.txt，
-  配置就会写到 .\aether-data
+  配置就会写到 .\dendrite-data
 * 游戏文件（.minecraft）：默认 %APPDATA%\.minecraft
-  想用已有的游戏目录：设置环境变量 AETHER_GAME_DIR，或在配置里改 gameDirectory
+  想用已有的游戏目录：设置环境变量 DENDRITE_GAME_DIR，或在配置里改 gameDirectory
 
 文件
 ----
-aether-launcher.exe   外壳（窗口 + 前端，前端已内嵌）
+dendrite-launcher.exe   外壳（窗口 + 前端，前端已内嵌）
 core-all.jar          Java 核心（下载 / 安装 / 启动 / 诊断 / 内容源）
 
 卸载
@@ -133,14 +133,14 @@ core-all.jar          Java 核心（下载 / 安装 / 启动 / 诊断 / 内容�
 常见问题：docs/DEVELOPMENT.md
 "@ | Set-Content (Join-Path $portableDir 'README.txt') -Encoding utf8
 
-$portableZip = Join-Path $dist "Aether-Launcher-$version-portable-x64.zip"
+$portableZip = Join-Path $dist "Dendrite-Launcher-$version-portable-x64.zip"
 if (Test-Path $portableZip) { Remove-Item $portableZip -Force }
 Compress-Archive -Path "$portableDir\*" -DestinationPath $portableZip -CompressionLevel Optimal
 Write-Host "    $(Split-Path $portableZip -Leaf)"
 
 # ---- 4. 安装包归位 ----
 if ($installerPath) {
-    $installerOut = Join-Path $dist "Aether-Launcher-$version-x64-setup.exe"
+    $installerOut = Join-Path $dist "Dendrite-Launcher-$version-x64-setup.exe"
     Copy-Item $installerPath.FullName $installerOut -Force
     Write-Host "    $(Split-Path $installerOut -Leaf)"
 }

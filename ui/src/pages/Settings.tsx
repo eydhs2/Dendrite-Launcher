@@ -975,7 +975,7 @@ function DownloadSettings() {
         <p className="muted">
           这张表按 Core 里真实的镜像规则表生成，不是宣传文案。目前<strong>只读</strong>——镜像顺序由候选回退决定，
           界面还不能改。想用 CurseForge 官方接口（内容更新更及时）时，把 API Key 放在环境变量{" "}
-          <code>AETHER_CURSEFORGE_KEY</code> 里，或写进配置文件的{" "}
+          <code>DENDRITE_CURSEFORGE_KEY</code> 里，或写进配置文件的{" "}
           <code>curseforgeApiKey</code> 字段，重启启动器生效。
         </p>
       </Card>
@@ -1001,7 +1001,7 @@ function describeProxySource(settings: LauncherSettings): string {
   const suffix = settings.httpProxyExplicitDirect ? "（显式关闭代理）" : "";
   switch (settings.httpProxySource) {
     case "system-property":
-      return `启动参数 -Daether.httpProxy${suffix}`;
+      return `启动参数 -Ddendrite.httpProxy${suffix}`;
     case "config":
       return `本页配置${suffix}`;
     case "none":
@@ -1313,7 +1313,7 @@ function AccountSettings() {
         <p className="muted">
           旧的「借官方启动器 client id + 手动粘贴授权码」方案已被微软拦停（授权后会停在
           「你已进入一个通常不会显示的页面」警告页），所以现在只支持自建应用的标准 OAuth。
-          也支持环境变量 <code>AETHER_MS_CLIENT_ID</code>，优先级低于这里的配置。
+          也支持环境变量 <code>DENDRITE_MS_CLIENT_ID</code>，优先级低于这里的配置。
           <br />
           <strong>在 Xbox 开发者计划获批之前</strong>，请用下面的「离线账户」或「外置认证服务器」
           （LittleSkin 等）—— 存档与联机都不受影响，只是没有正版皮肤。

@@ -141,7 +141,7 @@ async function main() {
   const browser = process.env.SHOT_BROWSER || findBrowser();
   const profile = path.join(
     process.env.TEMP || process.env.TMP || ".",
-    `aether-shot-profile-${Date.now()}`,
+    `dendrite-shot-profile-${Date.now()}`,
   );
 
   const child = spawn(

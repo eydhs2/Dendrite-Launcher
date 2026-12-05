@@ -104,7 +104,7 @@ export default function About() {
     };
   }, [core?.running]);
 
-  const lines = [`Aether Launcher v${APP_VERSION}`];
+  const lines = [`Dendrite Launcher v${APP_VERSION}`];
   lines.push(
     core?.coreVersion
       ? `核心：${core.coreVersion}${core.protocol ? `（协议 ${core.protocol}）` : ""}`
@@ -164,7 +164,7 @@ export default function About() {
               <Icon name="sparkle" size={26} />
             </span>
             <div className="about-title">
-              <h2>Aether Launcher</h2>
+              <h2>Dendrite Launcher</h2>
               <div className="about-chips">
                 <Chip icon="package" tone="primary">
                   v{APP_VERSION}
@@ -265,7 +265,7 @@ export default function About() {
           <p className="about-note">
             配置与游戏文件刻意分开：指向已有的 <code>.minecraft</code> 即可复用其中的版本与存档；
             在程序目录放一个 <code>portable.txt</code> 则切到便携模式
-            （<code>&lt;程序目录&gt;/aether-data</code>）。
+            （<code>&lt;程序目录&gt;/dendrite-data</code>）。
           </p>
         </UICard>
 
@@ -338,7 +338,7 @@ export default function About() {
             >
               {licenseOpen ? "收起许可全文" : "阅读完整许可文本"}
             </Button>
-            <a className="about-link" href={agplUrl} download="AETHER-AGPL-3.0.txt">
+            <a className="about-link" href={agplUrl} download="DENDRITE-AGPL-3.0.txt">
               下载 AGPL-3.0 文本
             </a>
           </div>
@@ -414,7 +414,7 @@ export default function About() {
               className="link-button"
               onClick={() => navigate("terms")}
             >
-              「Aether Launcher 服务条款」
+              「Dendrite Launcher 服务条款」
             </button>
             页。
           </p>

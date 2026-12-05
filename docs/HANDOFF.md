@@ -2,18 +2,24 @@
 
 > 用途：把当前进度、验证状态、剩余目标与踩过的坑一次性交给下一个会话。
 > **先读这一份，再读 `docs/ROADMAP.md`（里程碑）与 `docs/FEATURES.md`（功能现状）。**
-> 文档日期：2026-11-08（大改轮次：微软登录重做 / 崩溃判定修正 / 独立安装页 / 加载器收尾 / 深色 UI）。
+> 文档日期：2026-12-05（改名 Dendrite Launcher / 微软登录准入现实 / 优化目标草案）。
 > 工作区：`C:/Users/zyr/Desktop/Minecraft`。
 
 ---
 
 ## 1. 一句话状态
 
-**版本 `1.0.0-preview.2`**。这一轮把上一版里三处"能用但很别扭"的地方连根处理了：
+**版本 `1.0.0-preview.3`**。**本版第一件事是改名：Aether Launcher → Dendrite Launcher（旧名作废）**，
+原因是有重名项目。改名覆盖了品牌、包名（`org.dendrite`）、proto 包（`dendrite.launcher.v1`）、
+环境变量（`DENDRITE_*`，旧 `AETHER_*` 仍兼容读取）、配置目录（`DendriteLauncher`）、
+Cargo crate（`dendrite-launcher`）、Tauri identifier（`org.dendrite.launcher`）与发行包名。
+**旧配置目录不会自动迁移**（见 §7 第 44 条）。
+
+上一版的三大改动仍然有效：
 
 1. **微软登录重做**：旧的「借官方启动器 client id + 手动粘贴回调地址」已被微软拦停在警告页，
    现在只走**自建 Azure 应用**的标准 OAuth（**本机自动回调 + PKCE**，或 **设备码**），
-   用户不再复制任何东西；client id 在 设置 → 账户 填（或环境变量 `AETHER_MS_CLIENT_ID`），
+   用户不再复制任何东西；client id 在 设置 → 账户 填（或环境变量 `DENDRITE_MS_CLIENT_ID`），
    没配时账户页给注册指引而不是死按钮。**仍缺一次真实账号端到端验证（需要你的 client id）**。
 2. **崩溃判定修正**：以前 `exitCode != 0` 就算崩溃，于是"Java 太旧导致启动失败"每次启动都弹崩溃面板。
    现在分开：**游戏侧代码跑起来之后**的非 0 退出才叫崩溃（弹面板）；
@@ -34,21 +40,21 @@
 #       Rust 1.96 + MSVC、Node 24 / pnpm 11、Edge 155（用于 UI 自检）
 
 # 写盘测试使用独立临时配置/游戏目录；不要指向用户真实 .minecraft
-$testRoot = Join-Path $env:TEMP ("aether-tests-" + [guid]::NewGuid())
+$testRoot = Join-Path $env:TEMP ("dendrite-tests-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $testRoot | Out-Null
-$env:AETHER_HOME = Join-Path $testRoot "home"
-$env:AETHER_GAME_DIR = Join-Path $testRoot "minecraft"
-# 先清掉 AETHER_SMOKE 和专项冒烟遗留开关（见 DEVELOPMENT §3/§4）
+$env:DENDRITE_HOME = Join-Path $testRoot "home"
+$env:DENDRITE_GAME_DIR = Join-Path $testRoot "minecraft"
+# 先清掉 DENDRITE_SMOKE 和专项冒烟遗留开关（见 DEVELOPMENT §3/§4）
 ./gradlew.bat :core:build :core:checkVersion   # 编译 + 离线测试 + 四端版本一致
 ./gradlew.bat :core:stageCoreJar               # fat jar → ui/src-tauri/resources/core-all.jar
 ./gradlew.bat :core:smokeClient                # 默认新建临时目录；完整基础冒烟
-$env:AETHER_SMOKE_LAUNCH_FORGE="true"; ./gradlew.bat :core:smokeClient   # Forge 启动 + 原版 1.21.1 + NeoForge 安装/启动
-Remove-Item Env:AETHER_SMOKE_LAUNCH_FORGE -ErrorAction SilentlyContinue
-$env:AETHER_SMOKE="true"; ./gradlew.bat :core:test --tests "*CurseForgeClientTest*" --rerun-tasks
-Remove-Item Env:AETHER_SMOKE -ErrorAction SilentlyContinue
+$env:DENDRITE_SMOKE_LAUNCH_FORGE="true"; ./gradlew.bat :core:smokeClient   # Forge 启动 + 原版 1.21.1 + NeoForge 安装/启动
+Remove-Item Env:DENDRITE_SMOKE_LAUNCH_FORGE -ErrorAction SilentlyContinue
+$env:DENDRITE_SMOKE="true"; ./gradlew.bat :core:test --tests "*CurseForgeClientTest*" --rerun-tasks
+Remove-Item Env:DENDRITE_SMOKE -ErrorAction SilentlyContinue
 
 # 受限网络（官方 maven / resources 需要代理）时先设：
-$env:AETHER_HTTP_PROXY = "http://127.0.0.1:7897"
+$env:DENDRITE_HTTP_PROXY = "http://127.0.0.1:7897"
 
 pnpm --dir ui build                            # tsc 严格模式 + vite → ui/dist
 cargo build --manifest-path ui/src-tauri/Cargo.toml   # 外壳（release 加 --release）
@@ -70,7 +76,7 @@ pwsh -File scripts/build-release.ps1           # 出安装包 + 便携版 + SHA2
 | 生产构建 UI 自检 | **全部 PASS（36 项）**：新增「微软登录向导」「安装页结构」「启动失败不弹崩溃面板」三条断言；令牌断言改为「深色 + 1px 描边 + 跟随 `--ui-card` / `--md-primary`」 |
 | `cargo build` | 通过（proto 改了 `GameExited` / `AuthEvent` / `LauncherSettings`，两侧重新生成） |
 | **启动链路快速复核**（loader-only，17 秒） | **PASS**：原版 1.20.1 达到 IN_GAME（1381 帧 / 失败 0），并新增断言 **「主动停止未被误判为崩溃（无 crash_hint）」** |
-| 联网加载器专项 | **未能完成**：跑 `AETHER_SMOKE=true --tests "*LoaderInstall*"` 时本机代理（127.0.0.1:7897）已关闭，5 项全部 `ConnectException`。**这不是代码问题**——离线用例（399 项）与上一次带代理的联网清单拉取都通过了；下次有代理时重跑即可 |
+| 联网加载器专项 | **未能完成**：跑 `DENDRITE_SMOKE=true --tests "*LoaderInstall*"` 时本机代理（127.0.0.1:7897）已关闭，5 项全部 `ConnectException`。**这不是代码问题**——离线用例（399 项）与上一次带代理的联网清单拉取都通过了；下次有代理时重跑即可 |
 | 版本与出包 | `1.0.0-preview.2` 四处一致；`scripts/build-release.ps1` 全程通过（产物与 SHA256 见 §8） |
 
 历史（2026-11-01 / 11-02 轮次）实测仍可作为回归基线：Forge 47.4.28 与 NeoForge 21.1.265 安装 + IN_GAME、
@@ -89,7 +95,7 @@ pwsh -File scripts/build-release.ps1           # 出安装包 + 便携版 + SHA2
 | 原版安装（client/libraries/natives，镜像回退） | ✓ | 冒烟第 9 步 |
 | Fabric / Quilt 安装（`MetaLoaderInstaller` 一套代码） | ✓ | 冒烟第 8/13 步 |
 | **Forge / NeoForge（官方 installer 无头模式）** | ✓ | Forge 47.4.28 强制 SHA1 重装 13532 帧 + 启动 IN_GAME；**NeoForge 21.1.265 安装 10112 帧 + 启动 IN_GAME（1680 帧 / 失败 0）** |
-| **考古版本（Pre-Classic / Classic / Infdev / Alpha / Beta）** | ✓ | `AETHER_SMOKE_ARCHAEOLOGY` 专项：`c0.30_01c` 安装 + 旧式资源布局 + Java 8 + 启动到 IN_GAME |
+| **考古版本（Pre-Classic / Classic / Infdev / Alpha / Beta）** | ✓ | `DENDRITE_SMOKE_ARCHAEOLOGY` 专项：`c0.30_01c` 安装 + 旧式资源布局 + Java 8 + 启动到 IN_GAME |
 | **失传条目（Indev 等官方从未公开的构建）** | ✓ | 版本列表标 `[已失传]` + 介绍；`InstallGame` 直接拒绝且给出可读原因 |
 | 启动链路（命令构造/进程/日志流/退出/崩溃诊断接入） | 已验 | 原版进主界面；Forge 修复后 IN_GAME；尾栈与阻塞消费者回归已补 |
 | 崩溃诊断（41 个根节点 / 13 分类） | 已验 | 新增 `forge-primary-jar-module-conflict`，真实栈正例与通用模块冲突反例，不误归因 Java |
@@ -110,14 +116,14 @@ pwsh -File scripts/build-release.ps1           # 出安装包 + 便携版 + SHA2
 | 整合包：Modrinth `.mrpack`（本地 + 在线一键） | ✓ | 冒烟第 14 步（含路径穿越被挡） |
 | 整合包：**CurseForge zip**（本地） | ✓（解析与文件回查已验） | `CurseForgeModpackIndexTest` 9 项 + 联网回查 PASS；**整包端到端安装未跑**（需要真实整合包文件） |
 | 本地模组检查（`ModScanner`） | ✓ | `ModScannerTest` 8 项（真实 zip 造数据）+ 生产 UI 断言 |
-| **整合包导出（`ExportModpack` → `.mrpack`）** | ✓ | `ModpackExporterTest` 6 项（真实 zip）+ `AETHER_SMOKE_EXPORT` 端到端（2 文件 / 271735 字节 / sha1 对上）+ 生产 UI 断言 |
+| **整合包导出（`ExportModpack` → `.mrpack`）** | ✓ | `ModpackExporterTest` 6 项（真实 zip）+ `DENDRITE_SMOKE_EXPORT` 端到端（2 文件 / 271735 字节 / sha1 对上）+ 生产 UI 断言 |
 | 材质包 / 光影安装（`ContentTarget`） | ✓ | 单测 + UI 接线 |
 | 发行工程（NSIS + 便携版 + 校验和 + 实装验证） | ✓ | `dist/`，安装后静默安装实测可跑 |
 | UI：伪 3D 头像（内层 + 配饰层）、实例图标、设置两列布局、账户入口唯一 | ✓ | `scripts/ui-check.mjs` 断言 |
 | UI：独立「关于」页（版本/运行环境/目录/隐私/技术构成/AGPL 全文/素材来源/免责） | ✓ | `?page=about` 4 项断言 + 侧栏入口唯一 + 许可副本一致性 |
 | **游戏意外退出排查面板**（本轮） | ✓ | Core 侧透传崩溃报告/日志路径 + 内联分析；Rust `to_launch_event` 新增 3 个字段；UI 8 个动作全部可执行（含 `reveal_path` 打开位置、就地 `scan_mods`）；自检「排查面板」断言全 PASS；dev 垫片 `?crash=1` 可复现 |
 | **Java 一键下载安装 + 并入设置**（本轮） | ✓ | `AdoptiumClient` + `JavaRuntimeInstaller`（9 + 9 项离线单测）+ 3 个 RPC + Rust 命令 + 设置→Java 页签；联网清单、官方 SHA256 与**真实 182 MiB JDK 安装（Java 17.0.21，含自检与扫描闭环）**均已实测通过 |
-| **微软登录重做**（本轮） | ✓ / △ | 自建 Azure 应用 + PKCE 本机回调 / 设备码双通道；`AuthEvent` 加了 `progress`；client id 走 设置 → 账户 或 `AETHER_MS_CLIENT_ID`；旧 `CompleteMicrosoftLogin` 直接回"已停用"。**真实账号 E2E 仍待验**（需要 client id） |
+| **微软登录重做**（本轮） | ✓ / △ | 自建 Azure 应用 + PKCE 本机回调 / 设备码双通道；`AuthEvent` 加了 `progress`；client id 走 设置 → 账户 或 `DENDRITE_MS_CLIENT_ID`；旧 `CompleteMicrosoftLogin` 直接回"已停用"。**真实账号 E2E 仍待验**（需要 client id） |
 | **崩溃 / 启动失败分离**（本轮） | ✓ | `GameExited` 新增 `reached_gameplay` / `launch_failed` / `failure_phase`；`GameProcess.isStopRequested()` 让主动停止不算崩溃；冒烟新增断言「主动停止未被误判为崩溃」PASS |
 | **加载器收尾**（本轮） | ✓ / △ | Legacy Fabric（meta.legacyfabric.net 同构实现）、LiteLoader（实测 dl.liteloader.com 的 md5 与官方清单一致）、Cleanroom / Forbric（GitHub Releases installer 无头运行 + sha256 校验）现在都能真装；**Morrow 如实标注不可自动安装**（官方无 installer、发行物只有 Linux natives） |
 | **下载引擎多文件并发**（本轮） | ✓ | 新增 `download/BatchDownloader`：6 文件并发 + 单文件内部仍分块/续传/镜像回退，连接数由下载器的全局信号量兜住 |
@@ -168,7 +174,7 @@ pwsh -File scripts/build-release.ps1           # 出安装包 + 便携版 + SHA2
   （日志 1451 帧），失败项 0，达到 IN_GAME，退出/独立诊断/EOF 全部消费，GetRunState=false。
   **最新基础全量冒烟已通过**：包括原版 IN_GAME、双源内容、Quilt、`.mrpack` 与 Forge 47.4.28
   强制 SHA1 重装（13532 帧 / installer 日志 13076 帧 / JSON 校验 PASS），Shutdown 后 Core 退出。
-  **扩展全量模式本轮已重跑并通过**（`AETHER_SMOKE_LAUNCH_FORGE=true`，见 §2 表格）；
+  **扩展全量模式本轮已重跑并通过**（`DENDRITE_SMOKE_LAUNCH_FORGE=true`，见 §2 表格）；
   其中 Forge 安装第一次因网络抖动失败、由新加的 installer 重试机制自动救回。
 - **`.mrpack` 的加载器补齐已接线（本轮）**：`ModpackIndex` 把 `forge` / `neoforge` 解析成 `loaderId`
   （不再是 unsupported），`ModpackImporter` 对这两类调 `ForgeInstaller` 跑官方 installer，
@@ -272,7 +278,7 @@ Rust 外壳（Tauri 2）──gRPC(tonic)──> Java 21 Core（无 UI）
 | 位置 | 作用 |
 | --- | --- |
 | `proto/launcher.proto` | **唯一协议源**，改完必须两侧重新生成 |
-| `core/src/main/java/org/aether/core/` | `grpc/`（7 个 ServiceImpl）、`download/`（含 `AdoptiumClient`）、`install/`、`launch/`、`crash/`、`auth/`、`instance/`、`content/`、`fs/`、`java/`（含 `JavaRuntimeInstaller`）、`smoke/` |
+| `core/src/main/java/org/dendrite/core/` | `grpc/`（7 个 ServiceImpl）、`download/`（含 `AdoptiumClient`）、`install/`、`launch/`、`crash/`、`auth/`、`instance/`、`content/`、`fs/`、`java/`（含 `JavaRuntimeInstaller`）、`smoke/` |
 | `ui/src/` | React + M3（迁移中）：`App.tsx`（标题栏/侧栏）、`pages/`（7 个一级页面 + 新建实例向导；`JavaSettings.tsx` 是设置页签、`ExitReport.tsx` 是全局排查面板）、`state/`、`ui.tsx`（基元）、`theme.tsx`（OKLCH 色板）、`nav.ts`（页面标识 + 跨页跳转）、`prefs.ts`（界面偏好）、`build-info.ts`（版本号取自 `package.json`） |
 | `ui/src-tauri/src/` | `lib.rs`（37 个命令）、`grpc_client.rs`、`core_process.rs` |
 | `scripts/` | `build-release.ps1`、`ui-check.mjs`、`screenshot.mjs`、`serve-dist.mjs` |
@@ -280,8 +286,8 @@ Rust 外壳（Tauri 2）──gRPC(tonic)──> Java 21 Core（无 UI）
 | `.reference/HMCL/` | HMCL 上游**完整克隆**（986 个 Java 文件，仅参考，gitignore） |
 | `docs/` | `FEATURES.md`（功能现状）、`PROTOCOL.md`（RPC 状态）、`ARCHITECTURE.md`、`DEVELOPMENT.md`、`RELEASE.md`、`ROADMAP.md`、本文件 |
 
-配置与游戏目录分离：配置 `%APPDATA%\AetherLauncher`（便携模式 `portable.txt` → `.\aether-data`），
-游戏目录默认 `%APPDATA%\.minecraft`，可用 `AETHER_GAME_DIR` 覆盖。
+配置与游戏目录分离：配置 `%APPDATA%\DendriteLauncher`（便携模式 `portable.txt` → `.\dendrite-data`），
+游戏目录默认 `%APPDATA%\.minecraft`，可用 `DENDRITE_GAME_DIR` 覆盖。
 
 ---
 
@@ -289,21 +295,21 @@ Rust 外壳（Tauri 2）──gRPC(tonic)──> Java 21 Core（无 UI）
 
 | 变量 | 作用 |
 | --- | --- |
-| `AETHER_HOME` | 配置目录覆盖 |
-| `AETHER_GAME_DIR` | 游戏目录覆盖；写盘测试显式设临时目录，冒烟子 Core 自动指向隔离目录 |
-| `AETHER_CORE_TOKEN` / `AETHER_CORE_PORT` / `AETHER_CORE_JAR` | Core 令牌 / 端口 / jar 路径 |
-| `AETHER_PARENT_PID` | 父进程看门狗 |
-| `AETHER_CURSEFORGE_KEY` | CurseForge 官方 API Key（不填走免 Key 镜像） |
-| `AETHER_HTTP_PROXY` | 出站 HTTP/SOCKS 代理（如 `http://127.0.0.1:7897`）。同时作用于 Core 的 HttpClient 与官方 installer 子进程；回环地址永远直连。优先级：`-Daether.httpProxy` > 本变量 > `HTTPS_PROXY`/`HTTP_PROXY` > 配置 `httpProxy` |
-| `AETHER_SMOKE_ARCHAEOLOGY` / `AETHER_SMOKE_ARCHAEOLOGY_VERSION` | 考古版本专项：安装 + 启动远古版本（默认 `c0.30_01c`），必须显式设 `AETHER_SMOKE_DIR` |
-| `AETHER_SMOKE` | 开启联网测试用例 |
-| `AETHER_SMOKE_LAUNCH_FORGE` | 完整扩展模式：Forge 启动 + 原版 1.21.1 + NeoForge 21.1.x 安装/启动 |
-| `AETHER_SMOKE_DIR` | 复用已存在的 TEMP 独立子目录；所有复用模式校验符号链接/junction 不逃逸，未设默认新建 temp |
-| `AETHER_SMOKE_LOADER_ONLY` / `AETHER_SMOKE_VERSION_ID` | `true` + 已安装版本 ID，仅快速启动；必须显式设 `AETHER_SMOKE_DIR`，不查询/安装 |
-| `AETHER_SMOKE_NEOFORGE_ONLY` | `true` 时专项补装原版 1.21.1 并安装/启动 NeoForge，必须显式设 `AETHER_SMOKE_DIR`；与 loader-only 互斥 |
-| `AETHER_SMOKE_NEOFORGE_VERSION` | 显式锁定兼容清单中的 NeoForge 版本；本次验收锁 21.1.265，未设使用该次清单推荐项 |
-| `AETHER_SMOKE_JAVA_DOWNLOAD` | `true` 时 `JavaDownloadSmokeTest` **真的下一个 JDK 并安装**（需 `AETHER_SMOKE=true`；约 100–200 MiB，受限网络先配 `AETHER_HTTP_PROXY`） |
-| `AETHER_SMOKE_JAVA_MAJOR` | 上面真下载用例的目标主版本，默认 `17` |
+| `DENDRITE_HOME` | 配置目录覆盖 |
+| `DENDRITE_GAME_DIR` | 游戏目录覆盖；写盘测试显式设临时目录，冒烟子 Core 自动指向隔离目录 |
+| `DENDRITE_CORE_TOKEN` / `DENDRITE_CORE_PORT` / `DENDRITE_CORE_JAR` | Core 令牌 / 端口 / jar 路径 |
+| `DENDRITE_PARENT_PID` | 父进程看门狗 |
+| `DENDRITE_CURSEFORGE_KEY` | CurseForge 官方 API Key（不填走免 Key 镜像） |
+| `DENDRITE_HTTP_PROXY` | 出站 HTTP/SOCKS 代理（如 `http://127.0.0.1:7897`）。同时作用于 Core 的 HttpClient 与官方 installer 子进程；回环地址永远直连。优先级：`-Ddendrite.httpProxy` > 本变量 > `HTTPS_PROXY`/`HTTP_PROXY` > 配置 `httpProxy` |
+| `DENDRITE_SMOKE_ARCHAEOLOGY` / `DENDRITE_SMOKE_ARCHAEOLOGY_VERSION` | 考古版本专项：安装 + 启动远古版本（默认 `c0.30_01c`），必须显式设 `DENDRITE_SMOKE_DIR` |
+| `DENDRITE_SMOKE` | 开启联网测试用例 |
+| `DENDRITE_SMOKE_LAUNCH_FORGE` | 完整扩展模式：Forge 启动 + 原版 1.21.1 + NeoForge 21.1.x 安装/启动 |
+| `DENDRITE_SMOKE_DIR` | 复用已存在的 TEMP 独立子目录；所有复用模式校验符号链接/junction 不逃逸，未设默认新建 temp |
+| `DENDRITE_SMOKE_LOADER_ONLY` / `DENDRITE_SMOKE_VERSION_ID` | `true` + 已安装版本 ID，仅快速启动；必须显式设 `DENDRITE_SMOKE_DIR`，不查询/安装 |
+| `DENDRITE_SMOKE_NEOFORGE_ONLY` | `true` 时专项补装原版 1.21.1 并安装/启动 NeoForge，必须显式设 `DENDRITE_SMOKE_DIR`；与 loader-only 互斥 |
+| `DENDRITE_SMOKE_NEOFORGE_VERSION` | 显式锁定兼容清单中的 NeoForge 版本；本次验收锁 21.1.265，未设使用该次清单推荐项 |
+| `DENDRITE_SMOKE_JAVA_DOWNLOAD` | `true` 时 `JavaDownloadSmokeTest` **真的下一个 JDK 并安装**（需 `DENDRITE_SMOKE=true`；约 100–200 MiB，受限网络先配 `DENDRITE_HTTP_PROXY`） |
+| `DENDRITE_SMOKE_JAVA_MAJOR` | 上面真下载用例的目标主版本，默认 `17` |
 | `SHOT_BASE` / `SHOT_PORT` | UI 自检的目标地址 / CDP 端口 |
 
 ---
@@ -338,7 +344,7 @@ Rust 外壳（Tauri 2）──gRPC(tonic)──> Java 21 Core（无 UI）
 17. **进程 exit 不等于管道 EOF**：先共享 3 秒等 stdout/stderr，再 5 秒排空 dispatcher，
     否则最后的 `Exception` / `Caused by` 会丢。满队列继续丢旧行，超时必须明确警告，不能无限等消费者。
 18. **测试会受环境变量污染，Windows 子 JVM 编码也必须显式设定**：`GameDirectoryTest` 已显式注入
-    空环境测试配置分支，别把 shell 的 `AETHER_GAME_DIR` 当配置结果；联网/专项开关用完及时清掉。
+    空环境测试配置分支，别把 shell 的 `DENDRITE_GAME_DIR` 当配置结果；联网/专项开关用完及时清掉。
     `GameProcessTest` 子 JVM 同时设 `-Dfile.encoding=UTF-8`、`-Dstdout.encoding=UTF-8`、
     `-Dstderr.encoding=UTF-8`，否则中文尾栈断言可能被系统编码破坏。
 19. **HTTP 请求 timeout 不等于整体调用预算**：两个内容 API 共用 `ContentHttp`，用虚拟线程
@@ -346,12 +352,12 @@ Rust 外壳（Tauri 2）──gRPC(tonic)──> Java 21 Core（无 UI）
     超时/中断取消任务；中断不继续尝试后端。不要只包 `sendAsync` 的返回 Future 来假定 DNS 已有界，
     也不要把每次请求预算写成整个多后端调用总共只会等待 30 秒。
 20. **NeoForge 的 SHA1 问题是网络可达性，不是校验逻辑**：受限网络下官方 maven 的 `.sha1` 会超时、
-    BMCL 的 `.sha1`/`.sha256` 是 404。正确处置是配代理（`AETHER_HTTP_PROXY`）让官方端点可达，
+    BMCL 的 `.sha1`/`.sha256` 是 404。正确处置是配代理（`DENDRITE_HTTP_PROXY`）让官方端点可达，
     **不是**跳过校验、也不是用下载字节自算哈希自证。另外官方 installer 用 `HttpURLConnection`，
     必须把 `-Dhttp(s).proxyHost/Port` 传给子进程且放在 `-jar` 之前，否则它在同一网络里继续超时。
 21. **不要并发运行会重编译同一个 Core 输出目录的验证**：一次 `--rerun-tasks` 编译时另一个
     Core 正在用散装 classes 启动，实测出现 MavenCoords ClassNotFoundException。先编译完再跑冒烟。
-    联网开关AETHER_SMOKE必须列为Gradle Test输入，否则可把离线SKIPPED缓存误算联网通过。
+    联网开关DENDRITE_SMOKE必须列为Gradle Test输入，否则可把离线SKIPPED缓存误算联网通过。
 22. **关于页的 AGPL 副本必须与仓库根 `LICENSE` 同步**：前端不能跨 Vite root 直接导入根
     `LICENSE`（dev 下会被 `/@fs` 拦成 403），所以正文复制在
     `ui/src/assets/licenses/AGPL-3.0.txt`；`scripts/ui-check.mjs` 会在跑浏览器检查前逐字比对两者，
@@ -388,7 +394,7 @@ Rust 外壳（Tauri 2）──gRPC(tonic)──> Java 21 Core（无 UI）
     `options.txt / mods / saves/world/level.dat` 写进了**开发机真实的游戏目录**（已清理，
     真实实例的 `1.20.1.jar` 未受影响）。正确写法是 `LauncherConfig.defaults()` +
     `setGameDirectory(tmp)` 再 `GameDirectory.resolve(tmp.resolve("cfg"), config)`，
-    并额外断言 `game.root()` 落在临时目录内——环境里若残留 `AETHER_GAME_DIR`，
+    并额外断言 `game.root()` 落在临时目录内——环境里若残留 `DENDRITE_GAME_DIR`，
     这道守卫会让测试立刻失败而不是静默污染。
 31. **令牌加密的代价要主动说清**：`accounts.json` 的令牌已用本机 `vault.key` 加密，
     所以"只备份 accounts.json"会得到一堆解不开的令牌（表现：账号在、但要重新登录）。
@@ -404,12 +410,12 @@ Rust 外壳（Tauri 2）──gRPC(tonic)──> Java 21 Core（无 UI）
     一旦点到走 Channel 的路径（启动游戏 / 安装 / Java 下载）就抛
     `TypeError: transformCallback is not a function`。**之前一直没暴露，是因为浏览器预览从没点过启动按钮**；
     本轮自检要演示"意外退出"才踩出来。已补上，新写垫片命令时别再漏。
-34. **`AETHER_HOME` / `AETHER_GAME_DIR` 设成测试临时目录之外会让 5 个用例失败**：
+34. **`DENDRITE_HOME` / `DENDRITE_GAME_DIR` 设成测试临时目录之外会让 5 个用例失败**：
     `ModpackExporterTest` 有"游戏目录必须落在 `@TempDir` 内"的守卫（HANDOFF §7 第 30 条那道保险）。
     跑 `:core:test` / `:core:build` 时**清掉这两个变量**即可；冒烟自己会建隔离目录。
     这不是产品缺陷，别去改测试绕过它。
 35. **Adoptium 官方包在 GitHub 资产域，受限网络下必须配代理**：直连时 curl 60 秒只到 278 KB（API
-    `api.adoptium.net` 却正常）。**配 `AETHER_HTTP_PROXY` 后实测 182.3 MiB / 179 秒装完 Java 17**
+    `api.adoptium.net` 却正常）。**配 `DENDRITE_HTTP_PROXY` 后实测 182.3 MiB / 179 秒装完 Java 17**
     （含 SHA256、解压、自检、扫描闭环），所以这是网络可达性问题，**不是产品缺陷**；
     正确处置是配代理或换网络，**不是**跳过 SHA256。
 36. **下载缓存会残留 `.part.json`**：`ResumableDownloader` 的进度线程在落盘后仍会周期性写一次
@@ -431,7 +437,7 @@ Rust 外壳（Tauri 2）──gRPC(tonic)──> Java 21 Core（无 UI）
     并且**排除主动 StopGame**（`GameProcess.isStopRequested()`）——否则每次点"停止游戏"都会刷一条"游戏崩溃"。
 41. **本机回调端口用 `http://localhost:<port>`，不要写 `127.0.0.1`**：Azure 应用里注册的重定向 URI
     是 `http://localhost`，回环 IP 字面量不匹配会直接 `AADSTS50011`（重定向 URI 不匹配）。
-42. **`--force` 重跑联网测试前先确认代理活着**：本轮 `AETHER_SMOKE=true --tests "*LoaderInstall*"`
+42. **`--force` 重跑联网测试前先确认代理活着**：本轮 `DENDRITE_SMOKE=true --tests "*LoaderInstall*"`
     因为代理（127.0.0.1:7897）中途被关，5 项全部 `ConnectException`。看到 `ConnectException` 先测端口，
     不要以为是代码回归。
 43. **自建 Azure 应用要用 `XboxLive.signin`，必须先过 Xbox 开发者计划**（本轮查证）：
@@ -444,12 +450,25 @@ Rust 外壳（Tauri 2）──gRPC(tonic)──> Java 21 Core（无 UI）
     别让微软登录成为唯一路径。证据：
     [Q&A 5768276](https://learn.microsoft.com/en-us/answers/questions/5768276/how-to-get-xboxlive-signin-permission-for-azure-ap)、
     [Q&A 5971906](https://learn.microsoft.com/en-us/answers/questions/5971906/xboxlive-signin-minecraft-services-access-for-an-i)。
+44. **改名会连带一串标识符，别只改界面上的字**：Aether Launcher → Dendrite Launcher 这一轮同时改了
+    品牌文案、Java 包 `org.aether` → `org.dendrite`、proto 包 `aether.launcher.v1` → `dendrite.launcher.v1`、
+    gRPC 服务名、环境变量 `AETHER_*` → `DENDRITE_*`、配置目录 `%APPDATA%\AetherLauncher` →
+    `%APPDATA%\DendriteLauncher`、Cargo crate 与 lib 名、Tauri identifier、发行包名、GitHub 仓库名。
+    两个必须注意的点：
+    (a) **旧环境变量保留兼容读取**（`DataRoot` / `GameDirectory` / `NetworkPolicy` 都是"新名优先、旧名回退"），
+        否则用户的快捷方式、CI、脚本会集体失效；
+    (b) **旧配置目录不自动迁移**：实例列表、账号与加密令牌都在里面，自动搬一旦中途失败会留下两份半残数据。
+        检测到旧目录时只 WARN 一次并给出"手动改名"的步骤（`DataRoot.warnIfLegacyDirectoryMissing`）。
+    另外改名后必跑一遍 `:core:build` —— 硬编码哈希类测试（`GitHubReleaseInstallerTest` 里
+    `sha256("aether")` 那条）会因为输入字符串变了而失败，要同步更新期望值，别误判成实现坏了。
 
 ---
 
 ## 8. 当前工作区状态（新会话先看这里）
 
-- **git 已接入远端**：`origin = https://github.com/eydhs2/Aether-Launcher.git`，默认分支 **`main`**，
+- **git 已接入远端**：origin 当前仍指向旧仓库名 .../Aether-Launcher.git（**待用户在 GitHub 改名**）；
+  产品名与文档已切到 Dendrite Launcher，改名后执行 
+  git remote set-url origin https://github.com/eydhs2/Dendrite-Launcher.git。默认分支 **main**，
   本轮已推送并把工作区提交干净（工作树为空）。提交历史：
   `chore: 移除 JavaFX 版实现…` → `feat: gRPC Core + Tauri 外壳 + React 前端…` → `docs: 补齐…文档`，
   并打了 tag `v1.0.0-preview.1`。
@@ -499,7 +518,7 @@ Rust 外壳（Tauri 2）──gRPC(tonic)──> Java 21 Core（无 UI）
   - 测试新增 `NetworkPolicyTest`、`LegacyCatalogTest`、`LegacyAssetsTest`、`GamePhaseDetectTest`、
     `GameVersionEntriesTest`、`ForgeInstallerRetryTest`、`InstallerChecksumSmokeTest`（联网）、
     `MicrosoftAuthClientTest`（含 3 项联网）、`ModpackExporterTest`（真实 zip，6 项）；
-    冒烟新增 `AETHER_SMOKE_ARCHAEOLOGY` 与 `AETHER_SMOKE_EXPORT` 两个专项。
+    冒烟新增 `DENDRITE_SMOKE_ARCHAEOLOGY` 与 `DENDRITE_SMOKE_EXPORT` 两个专项。
   - **整合包导出（M3 收尾，本轮）**：新增 `content/ModpackExporter`（`indexJson` 只吐
     `formatVersion=1` + `game` + 空 `files[]`；`overrides/` 装 mods/config/resourcepacks/
     shaderpacks/defaultconfigs/scripts + `options.txt` 等白名单文件；`MAX_FILE_BYTES=64 MiB`
@@ -548,19 +567,22 @@ Rust 外壳（Tauri 2）──gRPC(tonic)──> Java 21 Core（无 UI）
     `AUTH_FLOW_BROWSER_REDIRECT` 与 `CompleteMicrosoftLogin`；Rust 新增
     `start_microsoft_login` / `complete_microsoft_login` / `open_external_url`，`AccountDto` 补 `skinUrl`；
     UI 账户页新增微软登录向导与 `msa-*` 样式，`api.ts` / `dev-browser.ts` 同步。
-- **`dist/` 已 gitignore**。本轮已重新出包 `1.0.0-preview.1`（安装包 + 便携版 + `SHA256SUMS.txt`；
-  具体大小与校验和见 `dist/` 与 `docs/RELEASE.md`）。旧版归档在 `dist/previous/`。
-- **版本号**：`1.0.0-preview.1`（四端一致，`:core:checkVersion` 校验）。
+- **`dist/` 已 gitignore**。本轮已出包 `1.0.0-preview.3`（改名后首个版本）：
+  `Dendrite-Launcher-1.0.0-preview.3-x64-setup.exe`（23.51 MB）+
+  `Dendrite-Launcher-1.0.0-preview.3-portable-x64.zip`（25.00 MB），校验和见 `dist/SHA256SUMS.txt`。
+  旧版（含改名前的 `Aether-Launcher-1.0.0-preview.2`）归档在 `dist/previous/`，
+  目录名保留旧品牌是刻意的（历史产物不改名）。
+- **版本号**：`1.0.0-preview.3`（四端一致，`:core:checkVersion` 校验）。
 - **冒烟当前结论（本轮，配代理后完整跑通）**：**基础全量冒烟全部 PASS**（21 分 05 秒）——
   原版 1.20.1 / Fabric / Quilt / 双源内容 / `.mrpack` / **Forge 47.4.28 强制 SHA1 重装
   （35092 帧安装器日志 34166 帧、518 秒、退出码 0、JSON 校验 PASS）**，Shutdown 后 Core 退出；
   另有 **Forge 启动快速复核 PASS**（862 帧 / 失败 0 / IN_GAME / 43 秒，日志 `smoke-*` 全量脱敏）。
-  未跑扩展模式（`AETHER_SMOKE_LAUNCH_FORGE`）与原版 1.21.1 / NeoForge 专项；
+  未跑扩展模式（`DENDRITE_SMOKE_LAUNCH_FORGE`）与原版 1.21.1 / NeoForge 专项；
   它们的历史证据（NeoForge 21.1.265：安装 10112 帧 + 启动 1680 帧 IN_GAME）仍有效。
   **教训**：无代理时 Forge 段会 3×1200 秒超时白等近 3 小时——跑完整冒烟前先确认代理可用。
 - **快速复核**：见 `docs/DEVELOPMENT.md §4.1`，复用 TEMP 安全目录中的已安装版本，
   不重新查清单或安装；游戏全量脱敏日志在该目录的 `smoke-<label>-game.log`。
-  本轮可复用目录：`%TEMP%\aether-core-smoke18176613860675775780`（含 1.20.1 / Fabric / Quilt / Forge 版本）。
+  本轮可复用目录：`%TEMP%\dendrite-core-smoke18176613860675775780`（含 1.20.1 / Fabric / Quilt / Forge 版本）。
 - 接手时只检查与当前测试有关的残留 `java.exe` / `javaw.exe`，核对命令行、PID 与所属目录后
   才决定是否停止；不要宽泛匹配并强杀用户游戏或其它任务。
 
@@ -572,16 +594,16 @@ Rust 外壳（Tauri 2）──gRPC(tonic)──> Java 21 Core（无 UI）
    M4（设置面，含 Java 运行时安装）已完成**；M5 进行中（内容浏览 + Java 页 + 退出面板已重做）。
    下一步是 M5 剩余的视图（世界/数据包、游戏设置页、皮肤库）与代码分割，然后定 `1.0.0-rc.1`。
 2. 检查测试相关残留进程与环境开关；跑 `./gradlew.bat :core:build :core:checkVersion`，
-   记录最近统计，不沿用旧总数。**注意：不要设 `AETHER_HOME` / `AETHER_GAME_DIR` 指向测试临时目录之外**
+   记录最近统计，不沿用旧总数。**注意：不要设 `DENDRITE_HOME` / `DENDRITE_GAME_DIR` 指向测试临时目录之外**
    （会让 `ModpackExporterTest` 等 5 个用例按设计失败，见 §7 第 34 条）。
-3. 网络受限时先设 `AETHER_HTTP_PROXY`（例如 `http://127.0.0.1:7897`），
+3. 网络受限时先设 `DENDRITE_HTTP_PROXY`（例如 `http://127.0.0.1:7897`），
    否则官方 maven / `resources.download.minecraft.net` / GitHub 资产域会超时；
    不要用"跳过校验"来绕过（理由见 §7 第 20 条、第 35 条）。
    **跑 `:core:smokeClient` 前务必先确认代理可用**——Forge 段每轮 3 次 × 1200 秒超时，
    网络不通会白等近 3 小时（2026-11-02 实测）。
 4. 复验顺序建议：`JavaDownloadSmokeTest`（联网，清单 + 官方 SHA256）→ `InstallerChecksumSmokeTest`
    （联网，只验 SHA1 + installer 下载）→ NeoForge 专项 → 考古版本专项 → 基础全量冒烟 → 扩展冒烟
-   （`AETHER_SMOKE_LAUNCH_FORGE`）。
+   （`DENDRITE_SMOKE_LAUNCH_FORGE`）。
 5. 微软登录还需要一次**真实账号**的端到端验证（本项目没有测试账号）：登录 → 启动游戏显示正版皮肤
    → 断网/改系统时间验证 refresh 续期。验完再把 §3 表格里的 △ 改成 ✓。
 6. 每个里程碑收尾都要跑：`:core:build` → `pnpm --dir ui build` → `cargo build` →

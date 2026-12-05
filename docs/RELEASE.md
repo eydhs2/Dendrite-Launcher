@@ -26,8 +26,8 @@ pwsh -File scripts/build-release.ps1 -SkipTests      # 跳过测试（不推荐�
 
 | 产物 | 说明 |
 | --- | --- |
-| `dist/Aether-Launcher-<ver>-x64-setup.exe` | NSIS 安装包，当前用户安装，无需管理员 |
-| `dist/Aether-Launcher-<ver>-portable-x64.zip` | 便携版，解压即用 |
+| `dist/Dendrite-Launcher-<ver>-x64-setup.exe` | NSIS 安装包，当前用户安装，无需管理员 |
+| `dist/Dendrite-Launcher-<ver>-portable-x64.zip` | 便携版，解压即用 |
 | `dist/SHA256SUMS.txt` | 两个产物的 SHA-256 |
 | `dist/RELEASE-NOTES-<ver>.md` | 发行说明（人工撰写） |
 | `dist/previous/<旧版本>/` | 历史版本产物（不参与当前 `SHA256SUMS.txt`） |
@@ -41,7 +41,7 @@ client jar / libraries / assets、加载器本体、模组与整合包一律运�
 ```
 安装版                                   便携版
 <安装目录>/                              <解压目录>/
-├── aether-launcher.exe                  ├── aether-launcher.exe
+├── dendrite-launcher.exe                  ├── dendrite-launcher.exe
 ├── uninstall.exe                        ├── core-all.jar
 └── resources/                           └── README.txt
     └── core-all.jar                     （可选 jre/ —— 打进去就"带得走、跑得对"）
@@ -53,7 +53,7 @@ Rust 外壳启动 Core 时需要回答两个问题：**用哪个 Java**、**跑�
 
 **jar（`locate_core_jar`）**
 
-1. 环境变量 `AETHER_CORE_JAR`
+1. 环境变量 `DENDRITE_CORE_JAR`
 2. 可执行文件旁 `core-all.jar`
 3. 可执行文件旁 `resources/core-all.jar`
 4. 可执行文件旁 `core/*-all.jar` 或 `*-all.jar`（按修改时间从新到旧）
@@ -87,12 +87,12 @@ Rust 外壳启动 Core 时需要回答两个问题：**用哪个 Java**、**跑�
 cd ui; pnpm build; cd ../src-tauri; cargo build
 
 # 2) 联网用例（打真实 API / CDN）
-$env:AETHER_SMOKE="true"
+$env:DENDRITE_SMOKE="true"
 ./gradlew.bat :core:test --tests "*ModrinthClientTest*"
 ./gradlew.bat :core:test --tests "*CurseForgeClientTest*"
 ./gradlew.bat :core:test --tests "*JavaDownloadSmokeTest*"
 # 想连真实 JDK 一起验（约 200 MB 下载，需要能访问 github.com 的资产域）：
-$env:AETHER_SMOKE_JAVA_DOWNLOAD="true"
+$env:DENDRITE_SMOKE_JAVA_DOWNLOAD="true"
 
 # 3) UI 断言自检（必须对生产构建跑）
 node scripts/serve-dist.mjs ui/dist 4174        # 另一个终端
@@ -113,7 +113,7 @@ pwsh -File scripts/build-release.ps1
 第 6 步不能省：「构建成功」和「装完能跑」是两件事，本项目已经吃过一次
 「jar 找到了但是旧版本」的亏。
 
-> **环境变量坑（本项目踩过）**：跑 `:core:test` 时**不要**把 `AETHER_HOME` / `AETHER_GAME_DIR`
+> **环境变量坑（本项目踩过）**：跑 `:core:test` 时**不要**把 `DENDRITE_HOME` / `DENDRITE_GAME_DIR`
 > 设成测试临时目录之外的地方——`ModpackExporterTest` 等用例有"游戏目录必须落在测试临时目录内"
 > 的守卫，会按设计直接失败（这不是产品缺陷，是防污染开发机真实 `.minecraft` 的保险）。
 > 冒烟（`smokeClient`）自己会创建隔离目录，也不需要外部设置。
@@ -131,7 +131,7 @@ pwsh -File scripts/build-release.ps1
 | 组成 | 大小 |
 | --- | --- |
 | `core-all.jar`（Core + Netty/gRPC/Gson 等全部依赖） | 约 22.6 MB |
-| `aether-launcher.exe`（外壳 + 内嵌前端） | 约 7.6 MB |
+| `dendrite-launcher.exe`（外壳 + 内嵌前端） | 约 7.6 MB |
 | 安装包（压缩后） | 约 22.6 MB |
 
 要不要把 Core 的依赖瘦身、或把 jlink 出来的 JRE 一起打进去，是后续优化项；

@@ -1,6 +1,6 @@
 # 功能现状
 
-> 核对基准：`1.0.0-preview.2`（`gradle.properties` / `Cargo.toml` / `tauri.conf.json` / `package.json` 四处一致）。
+> 核对基准：`1.0.0-preview.3`（`gradle.properties` / `Cargo.toml` / `tauri.conf.json` / `package.json` 四处一致）。
 > 历史里程碑：**M1**（Forge 47.4.28 / 1.20.1 与 NeoForge 21.1.265 / 1.21.1 均实测 IN_GAME）、
 > **M1.5 考古兼容层**、**M2 微软正版登录**、**M3 整合包补齐 + 本地内容管理**、
 > **M4 设置面补齐**（代理 / 令牌加密 / 新实例默认值 / 多游戏目录 / 导入其它启动器）。
@@ -46,7 +46,7 @@ UI/UX 已按 HMCL 的信息架构重构（主页启动中心 / 实例管理 / �
 | 整合包导出 | ✓ `ModpackExporter` → Modrinth `.mrpack`（`files[]` 恒空、日志不进包、存档默认不含，见 §2.3.1） | ✓ `export_modpack`（含原生另存为） | ✓ 实例详情抽屉「导出整合包」对话框 |
 | 材质/光影安装 | ✓ `InstallMod` + `ContentTarget` | ✓ `install_mod`（target） | ✓ 下载页直接装进 resourcepacks/ 或 shaderpacks/ |
 | 考古版本（Pre-Classic～Beta） | ✓ 分级识别 + 旧式资源布局 + Java 8 强制（见 §2.5） | ✓ `list_game_versions` 透传 `era` / `lost` / `javaMajor` | ✓ 下载页「考古版本」视图：分级徽标、`[已失传]` 条目与介绍 |
-| 出站代理 | ✓ 所有 HttpClient + installer 子进程（`AETHER_HTTP_PROXY` / `-Daether.httpProxy` / 配置 `httpProxy`） | ✓ `get_launcher_settings` / `update_launcher_settings` | ✓ 设置页「下载」标签「出站代理」卡（校验 + 生效来源回显） |
+| 出站代理 | ✓ 所有 HttpClient + installer 子进程（`DENDRITE_HTTP_PROXY` / `-Ddendrite.httpProxy` / 配置 `httpProxy`） | ✓ `get_launcher_settings` / `update_launcher_settings` | ✓ 设置页「下载」标签「出站代理」卡（校验 + 生效来源回显） |
 
 一句话：**三块面向玩家的主流程（装游戏、开游戏、装模组）已在界面上完全可操作**；
 浏览器预览（`pnpm dev` 直开）内置演示数据垫片，可全流程走通做视觉回归。
@@ -78,8 +78,8 @@ UI/UX 已按 HMCL 的信息架构重构（主页启动中心 / 实例管理 / �
 | 安装流程 | 下载（多连接 + 断点续传，网络失败自动重试 3 次）→ **SHA256 校验** → 解压到 `.tmp`（zip-slip 防护，`../` 条目直接拒绝）→ 拍平顶层目录整体挪位 → 跑一次 `java -version` 自检（主版本必须与请求一致） |
 | 删除 | 只允许删 `jre/` 下的目录；系统安装的 Java 一律拒绝（会破坏其它软件） |
 | 实测（清单） | 真实 API 返回 5 条发布（Java 8/11/17/21/25，均带 64 位官方 SHA256，耗时约 3.5–4.2 s） |
-| **实测（真下载，2026-11-02 补验）** | 配 `AETHER_HTTP_PROXY` 后完整安装 **Java 17 = jdk-17.0.21+9（182.3 MiB）**：下载 179 秒 → SHA256 校验通过 → 解压 → `java -version` 自检 **17.0.21** → `JavaDiscovery` 扫到该运行时；阶段序列 RESOLVING → DOWNLOADING… → VERIFYING → EXTRACTING → PROBING → COMPLETED。**此前"GitHub 资产域不可达"是本机网络问题，配代理即通** |
-| 测试 | `AdoptiumClientTest` 9 项（真实响应结构的解析、缺 checksum 降级、非法 checksum 拒绝、归档类型推导、适用文案）；`JavaRuntimeInstallerTest` 9 项（真包下载 + SHA256 + 解压 + 拍平 + 复用 + zip-slip 拒绝 + 删除边界 + 取消）；`JavaDownloadSmokeTest`（联网 2 项：清单 + 真下载，后者需 `AETHER_SMOKE_JAVA_DOWNLOAD=true`） |
+| **实测（真下载，2026-11-02 补验）** | 配 `DENDRITE_HTTP_PROXY` 后完整安装 **Java 17 = jdk-17.0.21+9（182.3 MiB）**：下载 179 秒 → SHA256 校验通过 → 解压 → `java -version` 自检 **17.0.21** → `JavaDiscovery` 扫到该运行时；阶段序列 RESOLVING → DOWNLOADING… → VERIFYING → EXTRACTING → PROBING → COMPLETED。**此前"GitHub 资产域不可达"是本机网络问题，配代理即通** |
+| 测试 | `AdoptiumClientTest` 9 项（真实响应结构的解析、缺 checksum 降级、非法 checksum 拒绝、归档类型推导、适用文案）；`JavaRuntimeInstallerTest` 9 项（真包下载 + SHA256 + 解压 + 拍平 + 复用 + zip-slip 拒绝 + 删除边界 + 取消）；`JavaDownloadSmokeTest`（联网 2 项：清单 + 真下载，后者需 `DENDRITE_SMOKE_JAVA_DOWNLOAD=true`） |
 
 ### 1.2 系统信息 ✓
 
@@ -90,9 +90,9 @@ OS 名称/版本/家族、CPU 逻辑核心数与型号、总内存与可用内�
 
 | 项 | 现状 |
 | --- | --- |
-| 配置目录 | `%APPDATA%\AetherLauncher`（便携模式 → `<程序目录>/aether-data`，探测 `portable.txt`） |
-| 单写者保护 | OS 级 `FileLock` + `.aether.lock`；第二个实例启动会**明确报错退出**而不是抢锁 |
-| 游戏目录 | 默认 `%APPDATA%\.minecraft`，可被 `AETHER_GAME_DIR` 或配置 `gameDirectory` 覆盖 |
+| 配置目录 | `%APPDATA%\DendriteLauncher`（便携模式 → `<程序目录>/dendrite-data`，探测 `portable.txt`） |
+| 单写者保护 | OS 级 `FileLock` + `.dendrite.lock`；第二个实例启动会**明确报错退出**而不是抢锁 |
+| 游戏目录 | 默认 `%APPDATA%\.minecraft`，可被 `DENDRITE_GAME_DIR` 或配置 `gameDirectory` 覆盖 |
 | 目录骨架 | 首次启动自动建 `versions/ libraries/ assets/ mods/ config/ saves/ logs/` 等 |
 
 ---
@@ -116,7 +116,7 @@ OS 名称/版本/家族、CPU 逻辑核心数与型号、总内存与可用内�
 | **Quilt** | ✓ | 与 Fabric 同构（同一套元数据安装器）：meta 版本列表 → profile → 拉库 → 落版本 JSON |
 | Legacy Fabric | ◻ | 同上（仅老版本可用） |
 | **Forge** | ✓（安装与启动已验） | 官方 installer 以 `--installClient` 无头运行；47.4.28 / 1.20.1 最新强制 SHA1 完整重装通过，修复后启动 IN_GAME |
-| **NeoForge** | ✓（安装与启动已验） | 同一 installer 路径；1.21.1 → 21.1.265 实测安装（10112 帧）并启动 IN_GAME（1680 帧 / 失败 0）；官方 `.sha1` 需网络可达（受限网络配 `AETHER_HTTP_PROXY`） |
+| **NeoForge** | ✓（安装与启动已验） | 同一 installer 路径；1.21.1 → 21.1.265 实测安装（10112 帧）并启动 IN_GAME（1680 帧 / 失败 0）；官方 `.sha1` 需网络可达（受限网络配 `DENDRITE_HTTP_PROXY`） |
 | LiteLoader | ◻ | 已停止维护 |
 | OptiFine | ◻ | 需要官方安装器交互，且分发条款受限 |
 | Cleanroom | ◻ | 仅 1.12.2，生态小 |
@@ -166,7 +166,7 @@ Forge / NeoForge 的 `install_implemented=true` 表示已有实现，**不表示
 - 整合包里没写加载器版本时不做猜测（宁可报错让人补，也不装错版本）。
 
 冒烟实测：自造的最小 `.mrpack` 导入通过，包含一条**路径穿越尝试**
-（`overrides/../../../aether-evil.txt`）被正确挡在实例目录之外。
+（`overrides/../../../dendrite-evil.txt`）被正确挡在实例目录之外。
 
 ### 2.3.1 整合包导出 ✓（实例 → Modrinth `.mrpack`）
 
@@ -183,7 +183,7 @@ Forge / NeoForge 的 `install_implemented=true` 表示已有实现，**不表示
 | 大小上限 | 单文件 `64 MiB`，超了跳过并记 warning（不做静默截断） |
 | 路径安全 | 遍历时逐项 `normalize` 校验，绝不把实例目录之外的东西读进包 |
 
-实测（`AETHER_SMOKE_EXPORT=true` 端到端）：装 `c0.30_01c` → 建隔离实例 → 往 `mods/` `config/`
+实测（`DENDRITE_SMOKE_EXPORT=true` 端到端）：装 `c0.30_01c` → 建隔离实例 → 往 `mods/` `config/`
 `logs/` `saves/` 分别放文件 → 导出 **2 个文件 / 271735 字节**，解包内容正好是
 `[modrinth.index.json, overrides/mods/payload.jar, overrides/config/smoke.json]`；
 `files[]` 为空、`dependencies.minecraft=c0.30_01c`、载荷 sha1 与源 jar 一致，
@@ -206,7 +206,7 @@ Forge / NeoForge 的 `install_implemented=true` 表示已有实现，**不表示
 ### 2.5 考古版本（Pre-Classic / Classic / Indev / Infdev / Alpha / Beta）✓
 
 一条把 2009～2011 的远古版本真正跑起来的兼容层，代码在
-`core/src/main/java/org/aether/core/legacy/`（`LegacyEra` / `LegacyCatalog` / `LegacyAssets`）。
+`core/src/main/java/org/dendrite/core/legacy/`（`LegacyEra` / `LegacyCatalog` / `LegacyAssets`）。
 
 | 分级 | id 前缀 | 官方清单 | 我们 |
 | --- | --- | --- | --- |
@@ -244,12 +244,12 @@ Forge / NeoForge 的 `install_implemented=true` 表示已有实现，**不表示
 
 受限网络下 `maven.neoforged.net`、`files.minecraftforge.net` 这类站点会连接超时，
 而同一个文件走本地代理（如 `127.0.0.1:7897`）是通的。代理统一收在
-`core/src/main/java/org/aether/core/download/NetworkPolicy.java`，作用面有两块：
+`core/src/main/java/org/dendrite/core/download/NetworkPolicy.java`，作用面有两块：
 Core 自己的 `HttpClient`，以及官方 installer 子 JVM 的 `-Dhttp(s).proxyHost`。
 
 | 项 | 现状 |
 | --- | --- |
-| 取值优先级 | `-Daether.httpProxy` > `AETHER_HTTP_PROXY` > `HTTPS_PROXY`/`HTTP_PROXY`（含小写）> `config.json` 的 `httpProxy` |
+| 取值优先级 | `-Ddendrite.httpProxy` > `DENDRITE_HTTP_PROXY` > `HTTPS_PROXY`/`HTTP_PROXY`（含小写）> `config.json` 的 `httpProxy` |
 | 写法 | `host:port`、`http://host:port`、`socks5://host:port`；`none`/`direct`/`off`/`no` = 显式直连 |
 | 回环 | `127.0.0.1` / `localhost` / `::1` / `*.localhost` **永远直连**，不让本地服务出圈 |
 | 认证 | 不支持 `user:pass@host`：明确告警并忽略，而不是发出必然 407 的请求 |
@@ -276,8 +276,8 @@ NeoForge 的 installer SHA1 与整包装载正是靠代理才跑通的（见 §2
 | 启动命令构造 | ✓ 版本 JSON 继承合并（父→子参数顺序）、`os` 规则、natives 路径、classpath 实际 primary jar 首位；无下载元数据的 `client-extra` 等库由 `MavenCoords` 回退 |
 | 变量替换 | ✓ `${...}` 占位符；未知占位符保留原样并告警，便于事后定位 |
 | JVM 参数 | 内存上下限、用户自定义额外参数、编码、启动器署名 |
-| 署名（branding） | ✓ `-Dminecraft.launcher.brand/version/brand.url` + `-Daether.launcher.brand/version/signature/session/instance` |
-| 每次启动的标记 | ✓ 每次启动生成唯一 session；同时写 JVM 参数与环境变量 `AETHER_LAUNCH_ID` 两处（防包装脚本改写） |
+| 署名（branding） | ✓ `-Dminecraft.launcher.brand/version/brand.url` + `-Ddendrite.launcher.brand/version/signature/session/instance` |
+| 每次启动的标记 | ✓ 每次启动生成唯一 session；同时写 JVM 参数与环境变量 `DENDRITE_LAUNCH_ID` 两处（防包装脚本改写） |
 | 进程管理 | ✓ PID 跟踪、优雅停止（先 SIGTERM 等待，超时可强杀）、运行态查询、多开列表 |
 | 日志流 | ✓ 队满丢旧行，**不可阻塞游戏**；退出先共享 3 秒等 stdout/stderr，再 5 秒有界排空 dispatcher，超时明确告警；真实尾栈/阻塞消费者回归已补 |
 | 控制台重连 | ✓ `AttachConsole`：补发历史行 + 续传实时日志 |
@@ -342,13 +342,13 @@ exit / 独立 crash_hint / EOF。主动 stop 后非零退出不应被当作早�
 
 | 流程 | 说明 |
 | --- | --- |
-| 本机自动回调（默认） | Core 在 `127.0.0.1` 随机端口起回调服务（`/aether/callback`），授权页带 PKCE（S256）+ `state`；浏览器登录完成后自动回到启动器，默认 5 分钟超时 |
+| 本机自动回调（默认） | Core 在 `127.0.0.1` 随机端口起回调服务（`/dendrite/callback`），授权页带 PKCE（S256）+ `state`；浏览器登录完成后自动回到启动器，默认 5 分钟超时 |
 | 设备码 | 向 `login.microsoftonline.com/consumers/oauth2/v2.0/devicecode` 申请短码，用户去 `microsoft.com/link` 输一次，Core 轮询结果；本机回调被拦（杀软/防火墙/公司网络）时用这条 |
 
 | 项 | 现状 |
 | --- | --- |
 | 端点 | v2.0：`/oauth2/v2.0/authorize` · `/token` · `/devicecode`；scope `XboxLive.signin offline_access` |
-| client id | **用户自建**（设置 → 账户 可填，或环境变量 `AETHER_MS_CLIENT_ID`），形态校验为 GUID；未配置时账户页给注册指引，而不是给一个点不动的按钮 |
+| client id | **用户自建**（设置 → 账户 可填，或环境变量 `DENDRITE_MS_CLIENT_ID`），形态校验为 GUID；未配置时账户页给注册指引，而不是给一个点不动的按钮 |
 | 令牌链 | MS access token → XBL（v2.0 令牌需要 `d=` 前缀）→ XSTS RETAIL → `login_with_xbox` → `profile`（名字 / UUID / 皮肤） |
 | 续期 | refresh token **绑定 client id**，所以账号里存了 `msClientId`，续期时用当初登录的那个 id；旧方案登录的老账号会明确提示"请重新登录" |
 | 错误可读 | AADSTS700016（应用不在个人账户目录）/ 7000218（没开公共客户端流）/ 65001（未同意）/ 50020（账号类型不符）等都有中文解释；XSTS 2148916233·6235·6238 照旧翻译 |
@@ -490,10 +490,10 @@ refresh token 目前**明文**存在 `accounts.json`，加密落盘属于 M4 的
 
 ```powershell
 # 方式一：环境变量
-$env:AETHER_CURSEFORGE_KEY = "你的 key"
+$env:DENDRITE_CURSEFORGE_KEY = "你的 key"
 
 # 方式二：配置目录 config.json
-#   %APPDATA%\AetherLauncher\config.json
+#   %APPDATA%\DendriteLauncher\config.json
 { "curseforgeApiKey": "你的 key" }
 ```
 
@@ -529,7 +529,7 @@ $env:AETHER_CURSEFORGE_KEY = "你的 key"
 
 **本轮最新真实联网结果**：CurseForge **9 项全部 PASS**，搜索命中50项，文件过滤、可达性、
 第三方分发和跨 Modrinth SHA1 校验均通过。此前搜索/可达性超时在网络恢复后复验通过；
-Gradle已把AETHER_SMOKE纳入测试输入，切换开关不会复用离线SKIPPED结果。
+Gradle已把DENDRITE_SMOKE纳入测试输入，切换开关不会复用离线SKIPPED结果。
 
 **限制**：未做「检测更新 / 禁用模组 / 拖拽导入 / 冲突预检」。
 Modrinth `.mrpack` 已支持本地与在线导入（见 §2.3），CurseForge zip 尚未做。
@@ -583,7 +583,7 @@ Modrinth `.mrpack` 已支持本地与在线导入（见 §2.3），CurseForge zi
 | 形状与密度 | 圆角缩放 0~160%、宽松/紧凑密度、动效开关 |
 | 导航 | 带文字 / 紧凑纯图标 |
 
-存储：`localStorage["aether.appearance.v2"]`（自动从 v1 迁移）；壁纸经由 Tauri asset 协议加载本地文件。
+存储：`localStorage["dendrite.appearance.v2"]`（自动从 v1 迁移）；壁纸经由 Tauri asset 协议加载本地文件。
 
 ---
 
@@ -707,21 +707,21 @@ LiteLoader 安装器（`install/LiteLoaderInstaller`）已经写完并带 7 项�
 
 | 内容 | 是否随包分发 | 说明 |
 | --- | --- | --- |
-| `aether-launcher.exe` / `core-all.jar` | ✓ | 启动器与 Core，AGPL-3.0，我们自己的代码 |
+| `dendrite-launcher.exe` / `core-all.jar` | ✓ | 启动器与 Core，AGPL-3.0，我们自己的代码 |
 | Minecraft client jar / libraries / assets | ✗ | 一律运行时从 Mojang 官方（或镜像）下载，并逐文件校验 SHA1 |
 | 加载器本体（Fabric/Quilt/Forge/NeoForge/LiteLoader…） | ✗ | 同样运行时从各自官方源下载 |
 | JRE | ✗ | 默认用系统已有 Java；只有用户自己往 `jre/` 放才"跟着走"（那是**用户行为**，不是我们分发） |
 | 模组 / 整合包内容 | ✗ | 只做下载与安装，不打包进发行物 |
 
-实测核对：`Aether-Launcher-1.0.0-beta.3-portable-x64.zip` 解包后只有
-`aether-launcher.exe`、`core-all.jar`、`README.txt` 三个文件，**没有任何 `.jar`/`assets`/`libraries`**。
+实测核对：`Dendrite-Launcher-1.0.0-beta.3-portable-x64.zip` 解包后只有
+`dendrite-launcher.exe`、`core-all.jar`、`README.txt` 三个文件，**没有任何 `.jar`/`assets`/`libraries`**。
 
 **为什么**：把游戏本体打进发行物，和"二次分发 Minecraft 客户端"没有实际区别，既违反 Mojang 的
 使用条款，也不是启动器该干的事。**离线急救包**（ROADMAP 阶段四）因此也限定为：
 只打包"启动器 + 用户自己的配置备份"，不含任何游戏文件。
 ### 6.7 服务条款页（`?page=terms`）✓
 
-启动器内独立一页「Aether Launcher 服务条款」：左侧导航「关于」下方新增入口，关于页也有一条跳转。
+启动器内独立一页「Dendrite Launcher 服务条款」：左侧导航「关于」下方新增入口，关于页也有一条跳转。
 
 九节内容，每节先给一句"结论"，再列要点：
 
@@ -737,7 +737,7 @@ LiteLoader 安装器（`install/LiteLoaderInstaller`）已经写完并带 7 项�
 | 八、底线（不可突破） | 禁止：盗版/破解/绕过校验、商业转售与捆绑、去除版权声明后再发布、攻击或采集他人服务器与账号、违反模组许可证再打包 |
 | 九、许可证与变更 | AGPL-3.0（与条款并存，冲突以许可证为准）；实质变更记入发行说明 |
 
-"我已阅读并同意" 只把时间戳写进 `localStorage`（`aether.terms.accepted`），不上传；页面顶部显示已同意时间。
+"我已阅读并同意" 只把时间戳写进 `localStorage`（`dendrite.terms.accepted`），不上传；页面顶部显示已同意时间。
 
 **它不是法律意见**，也不替代游戏 EULA——文案里写明了这一点。
 ### 4.x 崩溃诊断的可执行化（2026-11）

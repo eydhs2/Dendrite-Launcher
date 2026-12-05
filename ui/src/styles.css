@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Aether Launcher — Material Design 3 主题
+   Dendrite Launcher — Material Design 3 主题
    颜色角色由 theme.tsx 在运行时写入 CSS 变量（基于种子色的 OKLCH 色调板）。
    结构与状态在这里定义，不硬编码颜色；背景壁纸 / 面板透明度 / 圆角 /
    密度 / 字号全部由 CSS 变量驱动，换主题零改样式。

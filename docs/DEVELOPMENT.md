@@ -42,7 +42,7 @@ cargo run --manifest-path ui/src-tauri/Cargo.toml     # 拉起窗口 + Core 子�
 一条命令：`pwsh -File scripts/build-release.ps1`。
 
 **Rust 外壳如何找到 Core**：默认在 `core/build/libs/` 里找 `*-all.jar`，
-**按修改时间倒序取最新的**。也可以用 `AETHER_CORE_JAR` 显式指定。
+**按修改时间倒序取最新的**。也可以用 `DENDRITE_CORE_JAR` 显式指定。
 （按文件名排序会拿到改名前的旧 jar，症状是某些 RPC 莫名 `UNIMPLEMENTED` —— 别问我怎么知道的。）
 
 ## 3. 测试
@@ -50,19 +50,19 @@ cargo run --manifest-path ui/src-tauri/Cargo.toml     # 拉起窗口 + Core 子�
 写盘测试先设置独立临时配置/游戏目录；父目录使用系统 `$env:TEMP`，不碰真实 `.minecraft`。
 
 ```powershell
-$testRoot = Join-Path $env:TEMP ("aether-tests-" + [guid]::NewGuid())
+$testRoot = Join-Path $env:TEMP ("dendrite-tests-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $testRoot | Out-Null
-$env:AETHER_HOME = Join-Path $testRoot "home"
-$env:AETHER_GAME_DIR = Join-Path $testRoot "minecraft"
-Remove-Item Env:AETHER_SMOKE -ErrorAction SilentlyContinue   # 防止离线运行意外开启联网
+$env:DENDRITE_HOME = Join-Path $testRoot "home"
+$env:DENDRITE_GAME_DIR = Join-Path $testRoot "minecraft"
+Remove-Item Env:DENDRITE_SMOKE -ErrorAction SilentlyContinue   # 防止离线运行意外开启联网
 ./gradlew.bat :core:build :core:checkVersion                  # 构建、离线测试、版本校验
-./gradlew.bat :core:test --tests "org.aether.core.crash.*"    # 单个包
+./gradlew.bat :core:test --tests "org.dendrite.core.crash.*"    # 单个包
 ./gradlew.bat :core:test --tests "*GameProcessTest*" --tests "*LaunchCommandBuilderTest*"
 ./gradlew.bat :core:test --tests "*ContentHttpTimeoutTest*"
 ```
 
 环境变量仅用于当前测试终端，结束后恢复先前值或关闭终端，不要污染日常启动。
-`GameDirectoryTest` 配置分支已显式注入空环境，不应被 shell 的 `AETHER_GAME_DIR` 覆盖。
+`GameDirectoryTest` 配置分支已显式注入空环境，不应被 shell 的 `DENDRITE_GAME_DIR` 覆盖。
 Windows 子 JVM 的中文输出回归同时设置 `file.encoding` / `stdout.encoding` /
 `stderr.encoding` 为 UTF-8，避免误判真实尾栈。
 
@@ -80,15 +80,15 @@ Windows 子 JVM 的中文输出回归同时设置 `file.encoding` / `stdout.enco
 | `auth` | 离线 UUID 稳定性、外置认证 |
 | `grpc.ContentServiceImplTest` | 参数清洗、哈希校验、排序映射、错误分支、流信封编号 |
 
-**联网测试默认跳过**（`@EnabledIfEnvironmentVariable(AETHER_SMOKE=true)`）：
+**联网测试默认跳过**（`@EnabledIfEnvironmentVariable(DENDRITE_SMOKE=true)`）：
 
 ```powershell
 # 先设置上面的临时目录；改环境开关后用 --rerun-tasks，避免复用跳过联网的旧测试结果
-$env:AETHER_SMOKE="true"
+$env:DENDRITE_SMOKE="true"
 ./gradlew.bat :core:test --tests "*ModrinthClientTest*" --rerun-tasks
 ./gradlew.bat :core:test --tests "*CurseForgeClientTest*" --rerun-tasks
 ./gradlew.bat :core:test --tests "*NetworkSmokeTest*" --rerun-tasks
-Remove-Item Env:AETHER_SMOKE -ErrorAction SilentlyContinue
+Remove-Item Env:DENDRITE_SMOKE -ErrorAction SilentlyContinue
 ```
 
 **联网测试的价值**：JSON 解析错误不影响编译，离线用例也发现不了。
@@ -96,7 +96,7 @@ Remove-Item Env:AETHER_SMOKE -ErrorAction SilentlyContinue
 API 才能暴露，已经被抓到过一次。
 
 本轮最新 CF 真实联网 **9 项全 PASS**；此前搜索与可达性超时在网络恢复后复验通过。
-`:core:test` 已把 `AETHER_SMOKE` 作为输入，切换开关会重跑测试，不会以离线 SKIPPED 冒充联网通过。
+`:core:test` 已把 `DENDRITE_SMOKE` 作为输入，切换开关会重跑测试，不会以离线 SKIPPED 冒充联网通过。
 两个内容 API 共用 `ContentHttp`，以虚拟线程 `FutureTask` 覆盖同步 `send` 内的 DNS 与响应体等待；
 每次请求默认 30 秒 + 100ms 预算，超时/中断取消任务，中断不继续尝试其它后端。
 这不是整个多后端调用总共只等待 30 秒；新增离线超时回归已见通过 XML，不固定整套测试总数。
@@ -160,9 +160,9 @@ node scripts/screenshot.mjs "$env:TEMP\shots" home instances settings
 
 ```powershell
 # 专用终端；清除上一轮遗留的模式开关，确保本次确实是默认全量基础流程
-Remove-Item Env:AETHER_SMOKE_DIR, Env:AETHER_SMOKE_LOADER_ONLY, Env:AETHER_SMOKE_VERSION_ID,
-    Env:AETHER_SMOKE_NEOFORGE_ONLY, Env:AETHER_SMOKE_NEOFORGE_VERSION,
-    Env:AETHER_SMOKE_LAUNCH_FORGE -ErrorAction SilentlyContinue
+Remove-Item Env:DENDRITE_SMOKE_DIR, Env:DENDRITE_SMOKE_LOADER_ONLY, Env:DENDRITE_SMOKE_VERSION_ID,
+    Env:DENDRITE_SMOKE_NEOFORGE_ONLY, Env:DENDRITE_SMOKE_NEOFORGE_VERSION,
+    Env:DENDRITE_SMOKE_LAUNCH_FORGE -ErrorAction SilentlyContinue
 ./gradlew.bat :core:smokeClient
 ```
 
@@ -181,7 +181,7 @@ Remove-Item Env:AETHER_SMOKE_DIR, Env:AETHER_SMOKE_LOADER_ONLY, Env:AETHER_SMOKE
 | 16 / 16b / 16c（扩展开关） | Forge 启动 IN_GAME；原版 1.21.1 安装；NeoForge 21.1.x 安装与启动 |
 | 17 | `Shutdown` 后子 Core 退出 |
 
-整合包**导出**不在默认序列里，用独立专项（§4.3，`AETHER_SMOKE_EXPORT=true`）跑，
+整合包**导出**不在默认序列里，用独立专项（§4.3，`DENDRITE_SMOKE_EXPORT=true`）跑，
 它只要 ~1 MiB 素材、20 秒完成，适合每次改 `content/` 后随手复验。
 
 另有一段**每种模式都会跑**的离线用例 `runLauncherSettingsCase`：读设置 →
@@ -195,10 +195,10 @@ Remove-Item Env:AETHER_SMOKE_DIR, Env:AETHER_SMOKE_LOADER_ONLY, Env:AETHER_SMOKE
 
 ```powershell
 # 与上面的默认模式一样，先清掉 loader-only / neoforge-only 等遗留开关
-$env:AETHER_SMOKE_LAUNCH_FORGE="true"
-$env:AETHER_SMOKE_NEOFORGE_VERSION="21.1.265"   # 本次验收锁定，须存在于兼容清单中
+$env:DENDRITE_SMOKE_LAUNCH_FORGE="true"
+$env:DENDRITE_SMOKE_NEOFORGE_VERSION="21.1.265"   # 本次验收锁定，须存在于兼容清单中
 ./gradlew.bat :core:smokeClient
-Remove-Item Env:AETHER_SMOKE_LAUNCH_FORGE, Env:AETHER_SMOKE_NEOFORGE_VERSION -ErrorAction SilentlyContinue
+Remove-Item Env:DENDRITE_SMOKE_LAUNCH_FORGE, Env:DENDRITE_SMOKE_NEOFORGE_VERSION -ErrorAction SilentlyContinue
 ```
 
 **本轮状态**：Forge 47.4.28 / 1.20.1 修复后已实测 IN_GAME；此前扩展各步通过至 NeoForge 清单失败。
@@ -211,37 +211,37 @@ M1.5 / M2 / M3 已完成，M4 只做了代理设置入口。
 
 ### 4.1 快速启动冒烟（quicksmoke）与 NeoForge 专项
 
-`AETHER_SMOKE_DIR` 必须指向**系统 TEMP 下已存在的独立子目录**，不能用 TEMP 根目录或真实游戏目录。
+`DENDRITE_SMOKE_DIR` 必须指向**系统 TEMP 下已存在的独立子目录**，不能用 TEMP 根目录或真实游戏目录。
 所有复用模式在启动 Core/写入之前检查真实路径及目录内符号链接/Windows junction 不逃逸。
 不要为了复用把真实 `.minecraft` 链接进去；普通模式未设目录时自动新建 temp。
 
 快速入口仅启动已经安装的版本，不查询清单、不运行 installer；先替换下例目录占位符：
 
 ```powershell
-Remove-Item Env:AETHER_SMOKE_NEOFORGE_ONLY, Env:AETHER_SMOKE_LAUNCH_FORGE,
-    Env:AETHER_SMOKE_NEOFORGE_VERSION -ErrorAction SilentlyContinue
-$env:AETHER_SMOKE_DIR = Join-Path $env:TEMP "<既有冒烟目录名>"   # 内含 minecraft/versions/
-$env:AETHER_SMOKE_LOADER_ONLY="true"
-$env:AETHER_SMOKE_VERSION_ID="1.20.1-forge-47.4.28"
+Remove-Item Env:DENDRITE_SMOKE_NEOFORGE_ONLY, Env:DENDRITE_SMOKE_LAUNCH_FORGE,
+    Env:DENDRITE_SMOKE_NEOFORGE_VERSION -ErrorAction SilentlyContinue
+$env:DENDRITE_SMOKE_DIR = Join-Path $env:TEMP "<既有冒烟目录名>"   # 内含 minecraft/versions/
+$env:DENDRITE_SMOKE_LOADER_ONLY="true"
+$env:DENDRITE_SMOKE_VERSION_ID="1.20.1-forge-47.4.28"
 ./gradlew.bat :core:smokeClient
-Remove-Item Env:AETHER_SMOKE_LOADER_ONLY, Env:AETHER_SMOKE_VERSION_ID,
-    Env:AETHER_SMOKE_DIR -ErrorAction SilentlyContinue
+Remove-Item Env:DENDRITE_SMOKE_LOADER_ONLY, Env:DENDRITE_SMOKE_VERSION_ID,
+    Env:DENDRITE_SMOKE_DIR -ErrorAction SilentlyContinue
 ```
 
 NeoForge 专项是**安装/启动**模式，不是仅启动；必须显式设置安全临时目录。
 可复用已有安全目录，或如下先新建独立 TEMP 子目录（仅示例命令，不代表本轮已通过）：
 
 ```powershell
-Remove-Item Env:AETHER_SMOKE_LOADER_ONLY, Env:AETHER_SMOKE_VERSION_ID,
-    Env:AETHER_SMOKE_LAUNCH_FORGE -ErrorAction SilentlyContinue
-$neoRoot = Join-Path $env:TEMP ("aether-neoforge-smoke-" + [guid]::NewGuid())
+Remove-Item Env:DENDRITE_SMOKE_LOADER_ONLY, Env:DENDRITE_SMOKE_VERSION_ID,
+    Env:DENDRITE_SMOKE_LAUNCH_FORGE -ErrorAction SilentlyContinue
+$neoRoot = Join-Path $env:TEMP ("dendrite-neoforge-smoke-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $neoRoot | Out-Null
-$env:AETHER_SMOKE_DIR=$neoRoot
-$env:AETHER_SMOKE_NEOFORGE_ONLY="true"
-$env:AETHER_SMOKE_NEOFORGE_VERSION="21.1.265"
+$env:DENDRITE_SMOKE_DIR=$neoRoot
+$env:DENDRITE_SMOKE_NEOFORGE_ONLY="true"
+$env:DENDRITE_SMOKE_NEOFORGE_VERSION="21.1.265"
 ./gradlew.bat :core:smokeClient
-Remove-Item Env:AETHER_SMOKE_NEOFORGE_ONLY, Env:AETHER_SMOKE_NEOFORGE_VERSION,
-    Env:AETHER_SMOKE_DIR -ErrorAction SilentlyContinue
+Remove-Item Env:DENDRITE_SMOKE_NEOFORGE_ONLY, Env:DENDRITE_SMOKE_NEOFORGE_VERSION,
+    Env:DENDRITE_SMOKE_DIR -ErrorAction SilentlyContinue
 ```
 
 loader-only 与 neoforge-only 互斥。启动全量脱敏日志存为 `<home>/smoke-<label>-game.log`
@@ -255,20 +255,20 @@ deadline/cancellation 不能冒充正常 EOF，主动 stop 后非零退出不能
 ### 4.2 考古版本专项（Pre-Classic～Beta 兼容层）
 
 同样是"安装 + 启动"模式，必须显式给安全临时目录；默认版本 `c0.30_01c`（Classic），
-可用 `AETHER_SMOKE_ARCHAEOLOGY_VERSION` 换其它实测过的远古 id（如 `b1.7.3`、`a1.2.6`、`rd-132211`）：
+可用 `DENDRITE_SMOKE_ARCHAEOLOGY_VERSION` 换其它实测过的远古 id（如 `b1.7.3`、`a1.2.6`、`rd-132211`）：
 
 ```powershell
-Remove-Item Env:AETHER_SMOKE_LOADER_ONLY, Env:AETHER_SMOKE_VERSION_ID,
-    Env:AETHER_SMOKE_NEOFORGE_ONLY -ErrorAction SilentlyContinue
-$archRoot = Join-Path $env:TEMP ("aether-arch-" + [guid]::NewGuid().ToString('N').Substring(0,8))
+Remove-Item Env:DENDRITE_SMOKE_LOADER_ONLY, Env:DENDRITE_SMOKE_VERSION_ID,
+    Env:DENDRITE_SMOKE_NEOFORGE_ONLY -ErrorAction SilentlyContinue
+$archRoot = Join-Path $env:TEMP ("dendrite-arch-" + [guid]::NewGuid().ToString('N').Substring(0,8))
 New-Item -ItemType Directory -Path $archRoot | Out-Null
-$env:AETHER_HTTP_PROXY="http://127.0.0.1:7897"    # 可选：受限网络下走本地代理
-$env:AETHER_SMOKE_DIR=$archRoot
-$env:AETHER_SMOKE_ARCHAEOLOGY="true"
-$env:AETHER_SMOKE_ARCHAEOLOGY_VERSION="c0.30_01c"
+$env:DENDRITE_HTTP_PROXY="http://127.0.0.1:7897"    # 可选：受限网络下走本地代理
+$env:DENDRITE_SMOKE_DIR=$archRoot
+$env:DENDRITE_SMOKE_ARCHAEOLOGY="true"
+$env:DENDRITE_SMOKE_ARCHAEOLOGY_VERSION="c0.30_01c"
 ./gradlew.bat :core:smokeClient
-Remove-Item Env:AETHER_SMOKE_ARCHAEOLOGY, Env:AETHER_SMOKE_ARCHAEOLOGY_VERSION,
-    Env:AETHER_SMOKE_DIR, Env:AETHER_HTTP_PROXY -ErrorAction SilentlyContinue
+Remove-Item Env:DENDRITE_SMOKE_ARCHAEOLOGY, Env:DENDRITE_SMOKE_ARCHAEOLOGY_VERSION,
+    Env:DENDRITE_SMOKE_DIR, Env:DENDRITE_HTTP_PROXY -ErrorAction SilentlyContinue
 ```
 
 它会连做四件事，任一不满足都算失败：
@@ -288,15 +288,15 @@ Remove-Item Env:AETHER_SMOKE_ARCHAEOLOGY, Env:AETHER_SMOKE_ARCHAEOLOGY_VERSION,
 比原版 1.20.1 的 200 MB 快得多），只验打包链路，不启动游戏：
 
 ```powershell
-Remove-Item Env:AETHER_SMOKE_LOADER_ONLY, Env:AETHER_SMOKE_VERSION_ID,
-    Env:AETHER_SMOKE_NEOFORGE_ONLY, Env:AETHER_SMOKE_ARCHAEOLOGY -ErrorAction SilentlyContinue
-$exportRoot = Join-Path $env:TEMP ("aether-export-" + [guid]::NewGuid().ToString('N').Substring(0,8))
+Remove-Item Env:DENDRITE_SMOKE_LOADER_ONLY, Env:DENDRITE_SMOKE_VERSION_ID,
+    Env:DENDRITE_SMOKE_NEOFORGE_ONLY, Env:DENDRITE_SMOKE_ARCHAEOLOGY -ErrorAction SilentlyContinue
+$exportRoot = Join-Path $env:TEMP ("dendrite-export-" + [guid]::NewGuid().ToString('N').Substring(0,8))
 New-Item -ItemType Directory -Path $exportRoot | Out-Null
-$env:AETHER_HTTP_PROXY="http://127.0.0.1:7897"    # 可选：受限网络下走本地代理
-$env:AETHER_SMOKE_DIR=$exportRoot
-$env:AETHER_SMOKE_EXPORT="true"
+$env:DENDRITE_HTTP_PROXY="http://127.0.0.1:7897"    # 可选：受限网络下走本地代理
+$env:DENDRITE_SMOKE_DIR=$exportRoot
+$env:DENDRITE_SMOKE_EXPORT="true"
 ./gradlew.bat :core:smokeClient
-Remove-Item Env:AETHER_SMOKE_EXPORT, Env:AETHER_SMOKE_DIR, Env:AETHER_HTTP_PROXY -ErrorAction SilentlyContinue
+Remove-Item Env:DENDRITE_SMOKE_EXPORT, Env:DENDRITE_SMOKE_DIR, Env:DENDRITE_HTTP_PROXY -ErrorAction SilentlyContinue
 ```
 
 它断言的是"导出没有骗人"，逐条：
@@ -318,30 +318,30 @@ Remove-Item Env:AETHER_SMOKE_EXPORT, Env:AETHER_SMOKE_DIR, Env:AETHER_HTTP_PROXY
 
 | 变量 | 作用 | 默认 |
 | --- | --- | --- |
-| `AETHER_HOME` | 配置目录 | `%APPDATA%\AetherLauncher` |
-| `AETHER_GAME_DIR` | 游戏目录覆盖 | `%APPDATA%\.minecraft` |
-| `AETHER_CORE_TOKEN` | 访问令牌 | 未设则自动生成并随握手行回传 |
-| `AETHER_CORE_PORT` | 期望端口 | `0`（系统分配） |
-| `AETHER_CORE_JAR` | 显式指定 Core jar | 自动按修改时间挑 `*-all.jar` |
-| `AETHER_PARENT_PID` | 父进程 PID，启用看门狗 | 未设则看门狗不启用 |
-| `AETHER_LAUNCH_ID` | 本次启动的唯一标记（写入游戏进程环境） | 每次启动自动生成 |
-| `AETHER_LAUNCH_BRAND` | 启动器标识（写入游戏进程环境） | 品牌名 |
-| `AETHER_SMOKE` | 开启联网测试 | 未设 = 跳过 |
-| `AETHER_SMOKE_LAUNCH_FORGE` | 完整扩展：Forge 启动 + 原版 1.21.1 + NeoForge 安装/启动 | 未设 = 不跑扩展 |
-| `AETHER_SMOKE_DIR` | 复用已存在的 TEMP 安全独立子目录（含链接逃逸校验） | 未设 = 新建 temp；专项入口必须显式设 |
-| `AETHER_SMOKE_LOADER_ONLY` / `AETHER_SMOKE_VERSION_ID` | 已安装版本快速启动，不查询/安装 | `true` 时必须设目录与版本 ID |
-| `AETHER_SMOKE_NEOFORGE_ONLY` | 专项准备原版 1.21.1 并安装/启动 NeoForge | 未设 = 关闭；与 loader-only 互斥 |
-| `AETHER_SMOKE_NEOFORGE_VERSION` | 锁定兼容清单中的 NeoForge 版本 | 未设用该次清单推荐；本次验收显式锁 21.1.265 |
-| `AETHER_SMOKE_ARCHAEOLOGY` | 考古版本专项：安装 + 启动一个 2009～2011 的远古版本 | 未设 = 关闭；与另外三个专项互斥 |
-| `AETHER_SMOKE_ARCHAEOLOGY_VERSION` | 指定考古版本 id | `c0.30_01c` |
-| `AETHER_SMOKE_EXPORT` | 整合包导出专项：装最小版本 → 建实例 → `ExportModpack` → 解包校对 | 未设 = 关闭；须配 `AETHER_SMOKE_DIR` |
-| `AETHER_SMOKE_JAVA_DOWNLOAD` | Java 下载专项：真下一个 JDK 并安装（需 `AETHER_SMOKE=true`） | 未设 = 只验清单与官方 SHA256 |
-| `AETHER_SMOKE_JAVA_MAJOR` | 上面真下载的目标主版本 | `17` |
-| `AETHER_HTTP_PROXY` | 出站 HTTP/SOCKS 代理（如 `http://127.0.0.1:7897`），同时作用于 Core 的 HttpClient 与 installer 子进程 | 未设 = 直连；回环地址永远直连 |
-| `-Daether.httpProxy` | 同上，但优先级最高（临时排障用） | 未设 |
-| `AETHER_CURSEFORGE_KEY` | CurseForge 官方 API Key（覆盖配置文件） | 未设 = 只用免 Key 镜像 |
+| `DENDRITE_HOME` | 配置目录 | `%APPDATA%\DendriteLauncher` |
+| `DENDRITE_GAME_DIR` | 游戏目录覆盖 | `%APPDATA%\.minecraft` |
+| `DENDRITE_CORE_TOKEN` | 访问令牌 | 未设则自动生成并随握手行回传 |
+| `DENDRITE_CORE_PORT` | 期望端口 | `0`（系统分配） |
+| `DENDRITE_CORE_JAR` | 显式指定 Core jar | 自动按修改时间挑 `*-all.jar` |
+| `DENDRITE_PARENT_PID` | 父进程 PID，启用看门狗 | 未设则看门狗不启用 |
+| `DENDRITE_LAUNCH_ID` | 本次启动的唯一标记（写入游戏进程环境） | 每次启动自动生成 |
+| `DENDRITE_LAUNCH_BRAND` | 启动器标识（写入游戏进程环境） | 品牌名 |
+| `DENDRITE_SMOKE` | 开启联网测试 | 未设 = 跳过 |
+| `DENDRITE_SMOKE_LAUNCH_FORGE` | 完整扩展：Forge 启动 + 原版 1.21.1 + NeoForge 安装/启动 | 未设 = 不跑扩展 |
+| `DENDRITE_SMOKE_DIR` | 复用已存在的 TEMP 安全独立子目录（含链接逃逸校验） | 未设 = 新建 temp；专项入口必须显式设 |
+| `DENDRITE_SMOKE_LOADER_ONLY` / `DENDRITE_SMOKE_VERSION_ID` | 已安装版本快速启动，不查询/安装 | `true` 时必须设目录与版本 ID |
+| `DENDRITE_SMOKE_NEOFORGE_ONLY` | 专项准备原版 1.21.1 并安装/启动 NeoForge | 未设 = 关闭；与 loader-only 互斥 |
+| `DENDRITE_SMOKE_NEOFORGE_VERSION` | 锁定兼容清单中的 NeoForge 版本 | 未设用该次清单推荐；本次验收显式锁 21.1.265 |
+| `DENDRITE_SMOKE_ARCHAEOLOGY` | 考古版本专项：安装 + 启动一个 2009～2011 的远古版本 | 未设 = 关闭；与另外三个专项互斥 |
+| `DENDRITE_SMOKE_ARCHAEOLOGY_VERSION` | 指定考古版本 id | `c0.30_01c` |
+| `DENDRITE_SMOKE_EXPORT` | 整合包导出专项：装最小版本 → 建实例 → `ExportModpack` → 解包校对 | 未设 = 关闭；须配 `DENDRITE_SMOKE_DIR` |
+| `DENDRITE_SMOKE_JAVA_DOWNLOAD` | Java 下载专项：真下一个 JDK 并安装（需 `DENDRITE_SMOKE=true`） | 未设 = 只验清单与官方 SHA256 |
+| `DENDRITE_SMOKE_JAVA_MAJOR` | 上面真下载的目标主版本 | `17` |
+| `DENDRITE_HTTP_PROXY` | 出站 HTTP/SOCKS 代理（如 `http://127.0.0.1:7897`），同时作用于 Core 的 HttpClient 与 installer 子进程 | 未设 = 直连；回环地址永远直连 |
+| `-Ddendrite.httpProxy` | 同上，但优先级最高（临时排障用） | 未设 |
+| `DENDRITE_CURSEFORGE_KEY` | CurseForge 官方 API Key（覆盖配置文件） | 未设 = 只用免 Key 镜像 |
 
-代理的取值顺序：`-Daether.httpProxy` > `AETHER_HTTP_PROXY` > `HTTPS_PROXY`/`HTTP_PROXY`
+代理的取值顺序：`-Ddendrite.httpProxy` > `DENDRITE_HTTP_PROXY` > `HTTPS_PROXY`/`HTTP_PROXY`
 （含小写）> `config.json` 的 `httpProxy`。写 `none` / `direct` 表示显式直连；支持
 `host:port`、`http://host:port`、`socks5://host:port`；**不支持**带认证的
 `user:pass@host`（会告警并忽略，而不是发出必然 407 的请求）。
@@ -399,8 +399,8 @@ assertTrue(game.root().startsWith(tmp.toAbsolutePath().normalize()));   // 守�
 | 症状 | 原因与处置 |
 | --- | --- |
 | 界面起来了但所有功能报错 | Core 没起来。看外壳 stderr 里转发的 Core 日志；常见原因：JDK 版本不对、jar 不存在 |
-| 某些 RPC 莫名 `UNIMPLEMENTED` | 极可能是加载了旧 jar。核对 jar 修改时间与实际路径，重新 `fatJar` 或设 `AETHER_CORE_JAR`，不要直接删除缓存 |
-| 启动第二个实例直接失败 | 设计如此：`.aether.lock` 保证单写者。关掉另一个实例 |
+| 某些 RPC 莫名 `UNIMPLEMENTED` | 极可能是加载了旧 jar。核对 jar 修改时间与实际路径，重新 `fatJar` 或设 `DENDRITE_CORE_JAR`，不要直接删除缓存 |
+| 启动第二个实例直接失败 | 设计如此：`.dendrite.lock` 保证单写者。关掉另一个实例 |
 | Core 启动但没握手 | stdout 被污染了。检查是否有代码往 `System.out` 打印（日志必须走 `logback.xml` → stderr） |
 | 游戏目录不对 | 看 Core 日志里「游戏目录来自…」那一行，确认是环境变量、配置文件还是平台默认生效 |
 | `pnpm install` 报代理错误 | 全局 pnpm 配置里的 `proxy`/`httpsProxy` 指向了未启动的代理 |
@@ -409,7 +409,7 @@ assertTrue(game.root().startsWith(tmp.toAbsolutePath().normalize()));   // 守�
 | 大文件被改成了一行 | PowerShell 里 `$a[0] + $a[1..n]` 会 join 字符串与数组（空格分隔），一次手滑就把整个源文件折成一行。用 `edit` 精确替换，或 `[System.IO.File]::ReadAllLines/WriteAllLines` 逐行处理 || 对话框的「关闭 / 取消 / 知道了」点了没反应 | 旧实现只在动作带 `onClick` 时才关窗，已修：任何动作点完都关闭，需要留住时让 `onClick` 返回 `false` |
 | `cargo build` 报 `unknown field 'requireLiteralLeadingDot'` | 本地 `tauri-build` 比 `@tauri-apps/cli` 旧。该字段属较新版本，当前 Rust 侧不认识，已从 `tauri.conf.json` 移除；改用 `assetProtocol.enable + scope` 即可（绝对路径不需要它） |
 | 配置了 `assetProtocol.enable` 却报 `Please add the protocol-asset feature` | `Cargo.toml` 的 `tauri` 依赖必须带 `features = ["protocol-asset"]`，否则本地图片/图标显示不出来 |
-| CurseForge 搜索报 403 / 无结果 | 官方接口要 API Key。不配 Key 时应自动走免 Key 镜像；若镜像也不可用，配 `AETHER_CURSEFORGE_KEY` |
+| CurseForge 搜索报 403 / 无结果 | 官方接口要 API Key。不配 Key 时应自动走免 Key 镜像；若镜像也不可用，配 `DENDRITE_CURSEFORGE_KEY` |
 | esbuild 安装脚本被拦 | 需要 `ui/pnpm-workspace.yaml` 里的 `allowBuilds: esbuild: true` |
 | 前端打包体积 | 本轮约 450 kB（gzip 165 kB），`pnpm build` 与生产 UI 自检已通过，仍在 500 kB 警告线以内 |
 | Forge `ResolutionException`：minecraft 与 `_1._20._1` 重复导出包 | 检查 ignoreList 是否排除了实际原版 primary jar；根因已证实，不归咎 Java 21，见 HANDOFF §4/§7 |

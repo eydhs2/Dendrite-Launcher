@@ -124,7 +124,7 @@
 
 ## 导航结构变更（1.0.0-preview.1）
 - **「Java 管理」不再是一级页面**：侧栏工具组只剩「崩溃诊断」，Java 变成 `设置 → Java` 页签。
-- 跨页跳转一律走 `nav.ts` 的 `navigate(target)`，不再各页面自己 `dispatchEvent("aether:navigate")`；
+- 跨页跳转一律走 `nav.ts` 的 `navigate(target)`，不再各页面自己 `dispatchEvent("dendrite:navigate")`；
   需要落到某个页签时传 `{ page: "settings", tab: "java" }`。`nav.ts` 同时导出 `onNavigate()` 供 Shell 订阅。
 - 深链接支持 `?page=settings&tab=java`（截图与外部直达用），`tab` 只接受 `personalization / general / download / java`。
 - 设置导航现在是**三组**（外观 / 应用 / 运行时）、**四个页签**；`scripts/ui-check.mjs` 会断言这组数字，
@@ -177,7 +177,7 @@
   右列三张卡（安装目标 / 加载器与版本 / 开始安装）。
 - 为什么改：一次安装要选版本、选加载器、选**加载器版本**、选目标，还要盯住上百个文件的进度；
   塞进 560px 弹窗里既挤又容易误关，而且进度无处安放。
-- 下载页的「安装」按钮只负责 `sessionStorage.aether.installVersion = <版本>` 再跳过来，
+- 下载页的「安装」按钮只负责 `sessionStorage.dendrite.installVersion = <版本>` 再跳过来，
   安装页读它做预选——**不要**再在下载页里自己弹安装框。
 - 加载器与版本复用 `LoaderPicker`（`useLoaderAvailability` 会按 `installImplemented` 过滤），
   新增可安装加载器时不用改这个页面。

@@ -1,10 +1,10 @@
 //! 拉起并托管 Java Core 子进程。
 //!
 //! 关键约定与 Core 侧严格对齐：
-//! * Core 把**握手行**写在 stdout，格式 `AETHER_CORE_READY {json}`；
+//! * Core 把**握手行**写在 stdout，格式 `DENDRITE_CORE_READY {json}`；
 //! * 所有日志走 stderr，因此解析 stdout 不会被日志污染；
 //! * 端口由 Core 用 `0` 让系统分配，真实端口通过握手行回传——所以不存在端口冲突；
-//! * 设置 `AETHER_PARENT_PID`，Core 侧看门狗会在外壳消失后自杀（第二道保险）；
+//! * 设置 `DENDRITE_PARENT_PID`，Core 侧看门狗会在外壳消失后自杀（第二道保险）；
 //! * `kill_on_drop(true)` 是外壳侧的第一道保险：应用退出时子进程随之结束。
 
 use serde::Deserialize;
@@ -22,7 +22,7 @@ use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
 
-const HANDSHAKE_PREFIX: &str = "AETHER_CORE_READY ";
+const HANDSHAKE_PREFIX: &str = "DENDRITE_CORE_READY ";
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Deserialize)]
@@ -78,8 +78,8 @@ pub async fn spawn() -> Result<CoreProcess, String> {
         .stderr(Stdio::piped())
         // 外壳退出 → 子进程随之结束（R2 孤儿进程对策的第一层）
         .kill_on_drop(true)
-        .env("AETHER_PARENT_PID", std::process::id().to_string())
-        .env("AETHER_CORE_PORT", "0");
+        .env("DENDRITE_PARENT_PID", std::process::id().to_string())
+        .env("DENDRITE_CORE_PORT", "0");
 
     // 关键：不弹黑窗口。Core 是控制台程序，从 GUI 外壳拉起时会被分配一个新控制台。
     #[cfg(windows)]
@@ -145,18 +145,18 @@ async fn read_handshake(stdout: tokio::process::ChildStdout) -> Result<Handshake
 /// 查找可执行的 Core jar。
 ///
 /// 优先级（**发布期优先**，避免安装版误用开发机上的旧产物）：
-/// 1. 环境变量 `AETHER_CORE_JAR`（显式覆盖）；
+/// 1. 环境变量 `DENDRITE_CORE_JAR`（显式覆盖）；
 /// 2. 可执行文件同级的打包产物 `core-all.jar` / `resources/core-all.jar`
 ///    （由 Tauri `bundle.resources` 打进安装包）；
 /// 3. 可执行文件同级的 `core/*-all.jar` 或任意 `*-all.jar`（便携版手工摆放）；
 /// 4. 仓库开发目录 `core/build/libs/*-all.jar`（`cargo run` 时用）。
 fn locate_core_jar() -> Result<PathBuf, String> {
-    if let Ok(explicit) = std::env::var("AETHER_CORE_JAR") {
+    if let Ok(explicit) = std::env::var("DENDRITE_CORE_JAR") {
         let path = PathBuf::from(&explicit);
         if path.is_file() {
             return Ok(path);
         }
-        return Err(format!("AETHER_CORE_JAR 指向的文件不存在: {explicit}"));
+        return Err(format!("DENDRITE_CORE_JAR 指向的文件不存在: {explicit}"));
     }
 
     let mut candidates: Vec<PathBuf> = Vec::new();
@@ -188,7 +188,7 @@ fn locate_core_jar() -> Result<PathBuf, String> {
     candidates.into_iter().next().ok_or_else(|| {
         "找不到 Core jar。开发期请先在仓库根执行 `gradlew :core:fatJar`；\
              安装版请确认 core-all.jar 与可执行文件在同一目录；\
-             也可以用环境变量 AETHER_CORE_JAR 显式指定"
+             也可以用环境变量 DENDRITE_CORE_JAR 显式指定"
             .to_string()
     })
 }

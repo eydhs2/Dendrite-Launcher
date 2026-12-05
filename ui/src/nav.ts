@@ -29,7 +29,7 @@ export interface NavigateTarget {
   query?: string;
 }
 
-const NAVIGATE_EVENT = "aether:navigate";
+const NAVIGATE_EVENT = "dendrite:navigate";
 
 /** 触发一次跨页跳转（页面内任何地方都能调）。 */
 export function navigate(target: PageId | NavigateTarget): void {

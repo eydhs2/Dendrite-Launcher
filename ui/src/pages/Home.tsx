@@ -13,7 +13,7 @@ import { useStore } from "../state/store";
 import { Badge, Button, EmptyState, IconButton, Skeleton, UICard, UIInput, UIPrimaryButton, useSnackbar } from "../ui";
 import type { PageId } from "../nav";
 
-const FAVORITES_KEY = "aether.favoriteInstances.v1";
+const FAVORITES_KEY = "dendrite.favoriteInstances.v1";
 
 function loadFavorites(): ReadonlySet<string> {
   try {
@@ -228,11 +228,11 @@ function LaunchCenter() {
       setConsoleOpen(true);
       void start(instanceId).catch(() => {});
     };
-    window.addEventListener("aether:openConsole", onOpenConsole);
-    window.addEventListener("aether:launchInstance", onLaunch);
+    window.addEventListener("dendrite:openConsole", onOpenConsole);
+    window.addEventListener("dendrite:launchInstance", onLaunch);
     return () => {
-      window.removeEventListener("aether:openConsole", onOpenConsole);
-      window.removeEventListener("aether:launchInstance", onLaunch);
+      window.removeEventListener("dendrite:openConsole", onOpenConsole);
+      window.removeEventListener("dendrite:launchInstance", onLaunch);
     };
   }, [selectInstance, start]);
 
@@ -322,7 +322,7 @@ function LaunchCenter() {
               variant="text"
               icon="bug"
               onClick={() => {
-                sessionStorage.setItem("aether.crashPrefill", session.lines.slice(-80).map((line) => line.text).join("\n"));
+                sessionStorage.setItem("dendrite.crashPrefill", session.lines.slice(-80).map((line) => line.text).join("\n"));
                 navigate("crash");
               }}
             >

@@ -9,7 +9,7 @@ pluginManagement {
     }
 }
 
-rootProject.name = 'aether-launcher'
+rootProject.name = 'dendrite-launcher'
 
 // 现行架构（Rust Tauri UI + Java 21 无头核心，gRPC 通信）
 include 'core'

@@ -3,12 +3,12 @@ plugins {
 }
 
 ext {
-    appVersion = providers.gradleProperty('aether.version').getOrElse('0.1.0-alpha')
+    appVersion = providers.gradleProperty('dendrite.version').getOrElse('0.1.0-alpha')
     javaRelease = 21
 }
 
 allprojects {
-    group = 'org.aether'
+    group = 'org.dendrite'
     version = rootProject.ext.appVersion
 
     // 仓库在项目级声明：既能在干净环境下独立构建，也不会与用户级 init.gradle 注入的仓库冲突。

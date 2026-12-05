@@ -58,6 +58,6 @@ dist/
 
 # 本地产物与临时文件
 *.mrpack
-aether-*.log
+dendrite-*.log
 forge-installer.jar.log
-aether-neoforge-*-installer.jar.log
+dendrite-neoforge-*-installer.jar.log

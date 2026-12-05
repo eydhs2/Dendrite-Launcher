@@ -61,8 +61,8 @@ tasks.register('fatJar', Jar) {
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     manifest {
         attributes(
-                'Main-Class': 'org.aether.core.CoreMain',
-                'Implementation-Title': 'Aether Launcher Core',
+                'Main-Class': 'org.dendrite.core.CoreMain',
+                'Implementation-Title': 'Dendrite Launcher Core',
                 'Implementation-Version': project.version
         )
     }
@@ -78,7 +78,7 @@ tasks.named('build') {
 }
 
 application {
-    mainClass = 'org.aether.core.CoreMain'
+    mainClass = 'org.dendrite.core.CoreMain'
 }
 
 // ---------------------------------------------------------------------------
@@ -95,7 +95,7 @@ tasks.register('generateBuildInfo') {
     doLast {
         def file = outDir.get().file('build-info.properties').asFile
         file.parentFile.mkdirs()
-        file.text = "version=${buildVersion}\nbrand=Aether Launcher\n"
+        file.text = "version=${buildVersion}\nbrand=Dendrite Launcher\n"
     }
 }
 
@@ -155,18 +155,18 @@ tasks.register('smokeClient', JavaExec) {
     group = 'verification'
     description = '端到端冒烟：验证 Core 启动握手、令牌鉴权、GetJavaEnv、AnalyzeCrash'
     classpath = sourceSets.main.runtimeClasspath
-    mainClass = 'org.aether.core.smoke.CoreSmokeClient'
+    mainClass = 'org.dendrite.core.smoke.CoreSmokeClient'
     // 控制台是中文建议文案，必须显式指定 UTF-8，否则 Windows 默认 GBK 会乱码
     systemProperty 'file.encoding', 'UTF-8'
     systemProperty 'stdout.encoding', 'UTF-8'
     systemProperty 'stderr.encoding', 'UTF-8'
 }
 
-// 网络冒烟测试由环境变量 AETHER_SMOKE=true 开启（见 NetworkSmokeTest）。
+// 网络冒烟测试由环境变量 DENDRITE_SMOKE=true 开启（见 NetworkSmokeTest）。
 // 这里让测试的 stdout 直接出现在控制台，便于人工核对冒烟过程。
 tasks.withType(Test).configureEach {
     // 联网开关属于测试输入；否则离线的 SKIPPED 结果会被 UP-TO-DATE 误当成联网通过。
-    inputs.property('networkSmokeEnabled', providers.environmentVariable('AETHER_SMOKE').orElse('false'))
+    inputs.property('networkSmokeEnabled', providers.environmentVariable('DENDRITE_SMOKE').orElse('false'))
     testLogging {
         showStandardStreams = true
     }

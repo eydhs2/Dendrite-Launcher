@@ -13,7 +13,7 @@
 │  │  Channel<T>     ←──────┼───│  · kill_on_drop 兜底       │  │
 │  └────────────────────────┘   └────────────┬──────────────┘  │
 │                                  grpc_client.rs             │
-│                                   tonic + aether-token      │
+│                                   tonic + dendrite-token      │
 └───────────────────────────────────┬──────────────────────────┘
                                     │ gRPC / HTTP2 · 127.0.0.1:<临时端口>
 ┌───────────────────────────────────┴──────────────────────────┐
@@ -30,12 +30,12 @@
 ## 2. 启动握手
 
 1. Rust 侧 `Command::new(java).arg("-Dfile.encoding=UTF-8").arg("-jar").arg(jar)`
-   设置 `AETHER_PARENT_PID=<外壳 pid>`、`AETHER_CORE_PORT=0`。
+   设置 `DENDRITE_PARENT_PID=<外壳 pid>`、`DENDRITE_CORE_PORT=0`。
    **端口给 0 让系统分配**，所以永远不会撞端口。
 2. Core 加锁配置目录 → 加载决策树 → 起 Netty（`127.0.0.1`，绝不 `0.0.0.0`）
    → 往 **stdout** 打一行：
    ```
-   AETHER_CORE_READY {"port":60959,"pid":21452,"protocol":"v1","token":"fc80..."}
+   DENDRITE_CORE_READY {"port":60959,"pid":21452,"protocol":"v1","token":"fc80..."}
    ```
 3. Rust 读这一行拿到端口与令牌，之后所有 RPC 都带上它。
 4. 超时 60 秒未握手 → 视为启动失败。
@@ -43,18 +43,18 @@
 **stdout 只允许出现这一行**：`logback.xml` 把日志全部定向到 **stderr**，
 Rust 侧才能放心逐行解析。这一条曾经被踩过 —— 日志混进 stdout 会直接把握手解析搞坏。
 
-**令牌来源**：未设置 `AETHER_CORE_TOKEN` 时 Core 自动生成并通过握手行回传（这是默认路径，
+**令牌来源**：未设置 `DENDRITE_CORE_TOKEN` 时 Core 自动生成并通过握手行回传（这是默认路径，
 也是被冒烟测试覆盖的路径）。
 
 ## 3. 鉴权与生命周期
 
 | 机制 | 位置 | 说明 |
 | --- | --- | --- |
-| 令牌校验 | `grpc/TokenInterceptor.java` | 每个 RPC 必须带 `aether-token` metadata；**常量时间比较**避免时序侧信道 |
+| 令牌校验 | `grpc/TokenInterceptor.java` | 每个 RPC 必须带 `dendrite-token` metadata；**常量时间比较**避免时序侧信道 |
 | 仅回环 | `grpc/CoreServer.java` | 只绑 `127.0.0.1`，局域网不可达 |
-| 单写者 | `fs/DataRoot.java` | `.aether.lock` 上的 OS 级 `FileLock`；第二个实例启动即失败并给出原因 |
+| 单写者 | `fs/DataRoot.java` | `.dendrite.lock` 上的 OS 级 `FileLock`；第二个实例启动即失败并给出原因 |
 | 外壳侧兜底 | `core_process.rs` | `kill_on_drop(true)` + `Drop` 里 `start_kill()` |
-| Core 侧兜底 | `CoreServer.startParentWatchdog()` | 每 2 秒查 `AETHER_PARENT_PID` 是否存活，父进程消失则自杀 |
+| Core 侧兜底 | `CoreServer.startParentWatchdog()` | 每 2 秒查 `DENDRITE_PARENT_PID` 是否存活，父进程消失则自杀 |
 
 后两条是刻意的**双保险**：`kill_on_drop` 覆盖正常退出与 panic，
 看门狗覆盖「外壳被任务管理器强杀、Job Object 未生效」这种边角情况。
@@ -67,9 +67,9 @@ Rust 侧才能放心逐行解析。这一条曾经被踩过 —— 日志混进 
 
 | 用途 | 默认位置 | 覆盖方式 |
 | --- | --- | --- |
-| 启动器配置、账号、日志、锁 | `%APPDATA%\AetherLauncher` | `AETHER_HOME` 或 `-Daether.home=` |
-| 便携模式配置 | `<程序目录>/aether-data` | 程序目录放 `portable.txt` |
-| 游戏目录（`.minecraft`） | `%APPDATA%\.minecraft` | `AETHER_GAME_DIR`，或配置 `gameDirectory` |
+| 启动器配置、账号、日志、锁 | `%APPDATA%\DendriteLauncher` | `DENDRITE_HOME` 或 `-Ddendrite.home=` |
+| 便携模式配置 | `<程序目录>/dendrite-data` | 程序目录放 `portable.txt` |
+| 游戏目录（`.minecraft`） | `%APPDATA%\.minecraft` | `DENDRITE_GAME_DIR`，或配置 `gameDirectory` |
 
 **优先级**：环境变量 > 配置文件 > 平台默认。实际生效的来源会写进日志，便于排查
 「为什么它去读了另一份 `.minecraft`」。
@@ -107,7 +107,7 @@ Rust → 前端这一层用 `tauri::ipc::Channel<T>`：命令拿到 tonic 流后
 ## 7. 版本号唯一来源
 
 ```
-gradle.properties  aether.version=1.0.0-beta.3
+gradle.properties  dendrite.version=1.0.0-beta.3
         │
         ├─→ generateBuildInfo ─→ build-info.properties ─→ LauncherBrand.VERSION（运行期）
         └─→ :core:checkVersion ── 校验 Cargo.toml / tauri.conf.json / package.json 是否一致
@@ -142,7 +142,7 @@ JVM 启动参数（`-Dminecraft.launcher.version`）、日志、安装包元数�
 留在这里是为了不再踩第二次：
 
 1. **jar 定位按文件名排序会拿到旧 jar**。改名后目录里同时存在 `org.xycraft` 与
-   `org.aether` 两代产物，按名排序会选中旧的那个（少两个服务，症状是某些 RPC 莫名
+   `org.dendrite` 两代产物，按名排序会选中旧的那个（少两个服务，症状是某些 RPC 莫名
    `UNIMPLEMENTED`）。现在**按修改时间倒序**取最新。
 2. **追加日志/输出不能污染 stdout**。见 §2。
 3. **`-D` 参数必须在 `-jar` 之前**。否则会被当作应用参数传给 `main(String[])` 而静默失效。

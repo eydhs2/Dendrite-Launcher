@@ -1,11 +1,11 @@
 // =============================================================================
-//  Aether Launcher — 唯一协议源 (Single Source of Truth)
+//  Dendrite Launcher — 唯一协议源 (Single Source of Truth)
 //
 //  架构：Rust(Tauri) UI  ──gRPC/HTTP2──▶  Java 21 Headless Core
 //
 //  两端代码生成：
-//    · Java : com.google.protobuf (protobuf-gradle-plugin) → org.aether.proto.v1
-//    · Rust : tonic-prost-build (build.rs)                  → aether::proto::v1
+//    · Java : com.google.protobuf (protobuf-gradle-plugin) → org.dendrite.proto.v1
+//    · Rust : tonic-prost-build (build.rs)                  → dendrite::proto::v1
 //  禁止手工修改任何生成物；本文件是唯一权威。
 //
 // -----------------------------------------------------------------------------
@@ -46,11 +46,11 @@
 
 syntax = "proto3";
 
-package aether.launcher.v1;
+package dendrite.launcher.v1;
 
 import "google/protobuf/empty.proto";
 
-option java_package = "org.aether.proto.v1";
+option java_package = "org.dendrite.proto.v1";
 option java_outer_classname = "LauncherProto";
 option java_multiple_files = true;
 option optimize_for = SPEED;
@@ -203,8 +203,8 @@ service CoreService {
 
   /// 读取启动器设置：目录信息 + 当前出站代理（含"这个代理是从哪来的"）。
   ///
-  /// 为什么需要 RPC 而不是只读 config.json：代理可能被 `-Daether.httpProxy` 或
-  /// `AETHER_HTTP_PROXY` 环境变量覆盖，只有 Core 自己知道最终生效的是哪一个。
+  /// 为什么需要 RPC 而不是只读 config.json：代理可能被 `-Ddendrite.httpProxy` 或
+  /// `DENDRITE_HTTP_PROXY` 环境变量覆盖，只有 Core 自己知道最终生效的是哪一个。
   rpc GetLauncherSettings(google.protobuf.Empty) returns (LauncherSettings);
 
   /// 修改启动器设置（当前只支持出站代理）。校验通过才落盘，返回修改后的完整设置。
@@ -368,7 +368,7 @@ message LauncherSettings {
   string http_proxy = 4;
   /// 实际生效的代理端点；空 = 直连。
   string http_proxy_effective = 5;
-  /// 生效来源："system-property" / "env:AETHER_HTTP_PROXY" / … / "config" / "none"。
+  /// 生效来源："system-property" / "env:DENDRITE_HTTP_PROXY" / … / "config" / "none"。
   string http_proxy_source = 6;
   /// 该来源显式写了 none/direct（而不是根本没配置）。
   bool http_proxy_explicit_direct = 7;
@@ -385,9 +385,9 @@ message LauncherSettings {
   /// 空 = 没配过。**内置 id 不再提供**：旧方案（微软自家启动器 client id +
   /// `login.live.com` 手动粘 code）已被微软拦截，必须用自建应用的标准 OAuth。
   string microsoft_client_id = 11;
-  /// 是否已有可用 client id（配置值，或环境变量 {@code AETHER_MS_CLIENT_ID}）。
+  /// 是否已有可用 client id（配置值，或环境变量 {@code DENDRITE_MS_CLIENT_ID}）。
   bool microsoft_client_configured = 12;
-  /// client id 的实际来源："config" / "env:AETHER_MS_CLIENT_ID" / "none"。
+  /// client id 的实际来源："config" / "env:DENDRITE_MS_CLIENT_ID" / "none"。
   string microsoft_client_source = 13;
 }
 

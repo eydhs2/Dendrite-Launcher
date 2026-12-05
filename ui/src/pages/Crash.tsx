@@ -41,7 +41,7 @@ There is insufficient memory for the Java Runtime Environment to continue.`,
 
 /**
  * 崩溃诊断：动态决策树引擎。支持从主页控制台的「去诊断」带入崩溃日志预填
- * （sessionStorage: aether.crashPrefill）。
+ * （sessionStorage: dendrite.crashPrefill）。
  *
  * 动作的「人话标签 + 落点」集中在 `crash-actions.ts`：
  * 「意外退出」弹窗用的是同一份映射，两处不能各写一套。
@@ -54,10 +54,10 @@ export default function Crash() {
 
   // 从主页控制台带入的日志
   useEffect(() => {
-    const prefill = sessionStorage.getItem("aether.crashPrefill");
+    const prefill = sessionStorage.getItem("dendrite.crashPrefill");
     if (prefill) {
       setLog(prefill);
-      sessionStorage.removeItem("aether.crashPrefill");
+      sessionStorage.removeItem("dendrite.crashPrefill");
     }
   }, []);
 

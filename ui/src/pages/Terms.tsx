@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Button } from "../ui";
 
 /**
- * Aether Launcher 服务条款（**连续文档**）。
+ * Dendrite Launcher 服务条款（**连续文档**）。
  *
  * 为什么不拆成一堆卡片：条款是给人从头读到尾的文本，卡片化会把上下文切碎，
  * 看起来像功能清单。这里是一篇有层级标题、有编号、有排版的文档。
@@ -13,7 +13,7 @@ import { Button } from "../ui";
  * 注意：这是「启动器」的条款，不替代 Minecraft EULA。
  */
 
-export const TERMS_STORAGE_KEY = "aether.terms.accepted";
+export const TERMS_STORAGE_KEY = "dendrite.terms.accepted";
 export const TERMS_VERSION = "2026-11-01";
 
 export function readTermsAccepted(): string {
@@ -40,14 +40,14 @@ export function TermsDocument() {
   return (
     <article className="terms-doc">
       <header className="terms-doc-head">
-        <h1>Aether Launcher 服务条款</h1>
+        <h1>Dendrite Launcher 服务条款</h1>
         <p className="terms-doc-meta">
           版本 {TERMS_VERSION} · 适用于本启动器本体，不替代 Minecraft 最终用户许可协议（EULA）
         </p>
       </header>
 
       <p>
-        在使用 Aether Launcher（下称「本软件」）之前，请完整阅读本条款。你安装、启动或以任何方式使用
+        在使用 Dendrite Launcher（下称「本软件」）之前，请完整阅读本条款。你安装、启动或以任何方式使用
         本软件，即表示你已阅读并同意下列全部内容。若不同意，请停止使用并删除本软件。
       </p>
 
@@ -183,7 +183,7 @@ export function TermsGate({ onAccepted }: { onAccepted: () => void }) {
   }, []);
 
   return (
-    <div className="terms-gate" role="dialog" aria-modal="true" aria-label="Aether Launcher 服务条款">
+    <div className="terms-gate" role="dialog" aria-modal="true" aria-label="Dendrite Launcher 服务条款">
       <div className="terms-gate-panel">
         <div
           className="terms-gate-body scrollbar-slim"
@@ -206,7 +206,7 @@ export function TermsGate({ onAccepted }: { onAccepted: () => void }) {
               onChange={(event) => setChecked(event.target.checked)}
             />
             <span>
-              我已阅读并同意《Aether Launcher 服务条款》，并理解 Minecraft 的使用以官方 EULA 为准。
+              我已阅读并同意《Dendrite Launcher 服务条款》，并理解 Minecraft 的使用以官方 EULA 为准。
               {!scrolledToEnd && <em className="muted">（请先滚动到条款末尾）</em>}
             </span>
           </label>

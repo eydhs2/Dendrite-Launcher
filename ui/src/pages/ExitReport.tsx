@@ -78,7 +78,7 @@ export function ExitReportGate() {
             autoFocus: true,
             onClick: () => {
               window.dispatchEvent(
-                new CustomEvent("aether:launchInstance", { detail: session.instanceId }),
+                new CustomEvent("dendrite:launchInstance", { detail: session.instanceId }),
               );
             },
           },
@@ -104,16 +104,16 @@ function ExitReportBody({ session, instance }: { session: LaunchSession; instanc
   const openLog = () => {
     // 先把会话日志塞进崩溃诊断页，再把主页控制台展开
     const excerpt = session.lines.slice(-120).map((line) => line.text).join("\n");
-    if (excerpt) sessionStorage.setItem("aether.crashPrefill", excerpt);
+    if (excerpt) sessionStorage.setItem("dendrite.crashPrefill", excerpt);
     window.dispatchEvent(
-      new CustomEvent("aether:openConsole", { detail: session.instanceId }),
+      new CustomEvent("dendrite:openConsole", { detail: session.instanceId }),
     );
     navigate("home");
   };
 
   const openCrashPage = () => {
     const excerpt = session.lines.slice(-240).map((line) => line.text).join("\n");
-    if (excerpt) sessionStorage.setItem("aether.crashPrefill", excerpt);
+    if (excerpt) sessionStorage.setItem("dendrite.crashPrefill", excerpt);
     navigate("crash");
   };
 

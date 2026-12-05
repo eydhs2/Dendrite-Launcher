@@ -1,6 +1,9 @@
 # GitHub 仓库文案（可直接复制）
 
-> 仓库地址：https://github.com/eydhs2/Aether-Launcher （已创建）
+> 仓库地址：https://github.com/eydhs2/Dendrite-Launcher
+> （**待办**：在 GitHub 上把仓库从 Aether-Launcher 改名为 Dendrite-Launcher；
+> 改名后旧地址会自动重定向，本地执行 
+> git remote set-url origin https://github.com/eydhs2/Dendrite-Launcher.git 即可）
 
 > 用途：创建仓库时填的 Description、Topics、README 首屏。**不含任何 Modrinth / CurseForge 品牌元素**，
 > 只借鉴它们的布局与信息密度做法。
@@ -43,7 +46,7 @@ fabric  forge  neoforge  quilt  modpack  modrinth  curseforge  windows
 ## 4. README 首屏建议（放在标题下第一段）
 
 ```markdown
-# Aether Launcher
+# Dendrite Launcher
 
 **非官方**的 Minecraft 启动器。Rust + Tauri 2 外壳，Java 21 无 UI Core 通过 gRPC 互联。
 
@@ -64,7 +67,7 @@ fabric  forge  neoforge  quilt  modpack  modrinth  curseforge  windows
 | 默认分支 | `main` |
 | Issues | 开启（模板可后续补：崩溃报告请附「关于」页版本号 + `logs/` + 模组检查报告） |
 | Discussions | 可选开启（FAQ / 使用求助） |
-| Releases | 上传 `dist/Aether-Launcher-<version>-x64-setup.exe` 与 `-portable-x64.zip`，正文用 `RELEASE-NOTES-<version>.md` |
+| Releases | 上传 `dist/Dendrite-Launcher-<version>-x64-setup.exe` 与 `-portable-x64.zip`，正文用 `RELEASE-NOTES-<version>.md` |
 | 建议 `.gitignore` 已含 | `dist/`、`build/`、`target/`、`node_modules/`（现有 `.gitignore` 已覆盖，注意 `dist/` 不进仓库，只发 Releases） |
 
 ## 6. 版本号（预览版）
@@ -72,7 +75,7 @@ fabric  forge  neoforge  quilt  modpack  modrinth  curseforge  windows
 上传前把版本改成预览版，四端同步（`:core:checkVersion` 会校验）：
 
 ```
-gradle.properties      aether.version=1.0.0-preview.1
+gradle.properties      dendrite.version=1.0.0-preview.1
 ui/src-tauri/Cargo.toml        version = "1.0.0-preview.1"
 ui/src-tauri/tauri.conf.json   "version": "1.0.0-preview.1",
 ui/package.json                "version": "1.0.0-preview.1",

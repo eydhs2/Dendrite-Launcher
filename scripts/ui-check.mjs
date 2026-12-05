@@ -284,7 +284,7 @@ const ABOUT_CHECK = `
   const text = page.textContent ?? '';
   const hits = ['xycraft', 'XYCraft'].filter((word) => text.includes(word));
   if (hits.length) problems.push('关于页仍残留：' + hits.join(', '));
-  if (!text.includes('Aether Launcher')) problems.push('缺少应用名称');
+  if (!text.includes('Dendrite Launcher')) problems.push('缺少应用名称');
   if (!text.includes('v${EXPECTED_VERSION}')) problems.push('缺少当前版本号 v${EXPECTED_VERSION}');
   if (!text.includes('Affero')) problems.push('缺少应用许可（AGPL）');
   if (!text.includes('Copyright (C) huangyuhui and contributors')) problems.push('缺少 HMCL 素材版权声明');
@@ -1139,7 +1139,7 @@ const ROOT_SCROLL_CHECK = `
 const TERMS_CHECK = `
   const problems = [];
   const text = document.body.textContent ?? "";
-  if (!text.includes("Aether Launcher 服务条款")) problems.push("没有条款页标题");
+  if (!text.includes("Dendrite Launcher 服务条款")) problems.push("没有条款页标题");
   if (!text.includes("EULA")) problems.push("没有提到 EULA 边界");
   if (!text.includes("非官方")) problems.push("没有声明非官方身份");
   if (!text.includes("不分发") && !text.includes("不提供、不分发")) problems.push("没有声明不提供游戏本体");
@@ -1258,7 +1258,7 @@ async function main() {
   }
 
   const browser = findBrowser();
-  const profile = path.join(process.env.TEMP || ".", `aether-check-${Date.now()}`);
+  const profile = path.join(process.env.TEMP || ".", `dendrite-check-${Date.now()}`);
   const child = spawn(
     browser,
     [

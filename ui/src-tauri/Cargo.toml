@@ -1,12 +1,12 @@
 [package]
-name = "aether-launcher"
-version = "1.0.0-preview.2"
-description = "Aether Launcher — Tauri shell over a Java core"
+name = "dendrite-launcher"
+version = "1.0.0-preview.3"
+description = "Dendrite Launcher — Tauri shell over a Java core"
 edition = "2021"
 rust-version = "1.82"
 
 [lib]
-name = "aether_launcher_lib"
+name = "dendrite_launcher_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

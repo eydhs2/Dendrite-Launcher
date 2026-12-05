@@ -845,7 +845,7 @@ export interface LauncherSettings {
   httpProxy: string;
   /** 实际生效的代理端点；空 = 直连。 */
   httpProxyEffective: string;
-  /** "system-property" / "env:AETHER_HTTP_PROXY" / … / "config" / "none" */
+  /** "system-property" / "env:DENDRITE_HTTP_PROXY" / … / "config" / "none" */
   httpProxySource: string;
   httpProxyExplicitDirect: boolean;
   /** 下载源策略摘要（当前只读，按用途逐条列出实际生效的源/镜像链） */
@@ -858,7 +858,7 @@ export interface LauncherSettings {
   microsoftClientId: string;
   /** 是否已有可用 client id（配置或环境变量） */
   microsoftClientConfigured: boolean;
-  /** "config" / "env:AETHER_MS_CLIENT_ID" / "none" */
+  /** "config" / "env:DENDRITE_MS_CLIENT_ID" / "none" */
   microsoftClientSource: string;
 }
 

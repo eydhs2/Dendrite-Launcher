@@ -1,6 +1,7 @@
-# Aether Launcher
+# Dendrite Launcher
 
-> 仓库：https://github.com/eydhs2/Aether-Launcher · 非官方项目，与 Mojang Studios / Microsoft 无关联
+> 仓库：https://github.com/eydhs2/Dendrite-Launcher（GitHub 仓库改名完成后生效；改名之前旧地址 .../Aether-Launcher 仍然可用）
+> 非官方项目，与 Mojang Studios / Microsoft 无关联
 
 跨语言架构的 Minecraft 启动器：**Rust (Tauri) 前端 + Java 21 无头核心**，两者通过 **gRPC** 通信。
 
@@ -33,7 +34,7 @@
 严格 **SemVer 2.0.0**：`MAJOR.MINOR.PATCH[-PRERELEASE][+BUILD]`，
 预发布后缀允许 `alpha` / `alpha.N` / `beta` / `beta.N` / `rc` / `rc.N` / `preview` / `preview.N`。
 
-唯一来源是 `gradle.properties` 的 `aether.version`；Core 运行时通过 Gradle 生成的
+唯一来源是 `gradle.properties` 的 `dendrite.version`；Core 运行时通过 Gradle 生成的
 `build-info.properties` 读取，不再硬编码。其余三处（`Cargo.toml`、`tauri.conf.json`、
 `package.json`）由任务强制校验同源，不一致直接构建失败：
 
@@ -47,17 +48,17 @@
 
 ```
 # 署名：Minecraft 官方约定的品牌参数，游戏会写进日志与崩溃报告
--Dminecraft.launcher.brand=Aether Launcher
+-Dminecraft.launcher.brand=Dendrite Launcher
 -Dminecraft.launcher.version=1.0.0-beta.3
 -Dminecraft.launcher.brand.url=…
 
 # 标记：自有命名空间，含每次启动唯一的 sessionId
--Daether.launcher.brand / .version / .signature
--Daether.launcher.session=<uuid>    # 反查进程 / 已运行检测 / 孤儿清理
--Daether.launcher.instance=<实例 ID>
+-Ddendrite.launcher.brand / .version / .signature
+-Ddendrite.launcher.session=<uuid>    # 反查进程 / 已运行检测 / 孤儿清理
+-Ddendrite.launcher.instance=<实例 ID>
 ```
 
-同时以环境变量 `AETHER_LAUNCH_ID` 注入一份，即使启动参数被包装脚本改写也能继承。
+同时以环境变量 `DENDRITE_LAUNCH_ID` 注入一份，即使启动参数被包装脚本改写也能继承。
 
 ## 账号与外置认证
 
@@ -91,14 +92,14 @@ LaunchGame → 自动带上 -javaagent:authlib-injector.jar=<api_root>
 ## 目录结构
 
 ```
-aether-launcher/
+dendrite-launcher/
 ├── PROJECT_REQUIREMENTS.md      # 需求与架构基线（含风险矩阵、验收标准）
 ├── docs/                        # 操作型文档（功能现状 / 架构 / 协议 / 开发）
 ├── proto/launcher.proto         # 唯一协议源，双端代码生成
 ├── core/                        # Java 21 无头核心
 │   ├── build.gradle
 │   └── src/
-│       ├── main/java/org/aether/core/
+│       ├── main/java/org/dendrite/core/
 │       │   ├── CoreMain.java            # 进程入口：加锁 → 加载规则 → 启动 gRPC → 握手
 │       │   ├── fs/DataRoot.java         # 数据目录解析 + OS 级单写者锁
 │       │   ├── grpc/                    # 服务端骨架、令牌鉴权、服务实现
@@ -147,9 +148,9 @@ aether-launcher/
 
 ```bash
 # PowerShell
-$env:AETHER_SMOKE="true"; ./gradlew.bat :core:test --tests "*NetworkSmokeTest*"
+$env:DENDRITE_SMOKE="true"; ./gradlew.bat :core:test --tests "*NetworkSmokeTest*"
 # Bash
-AETHER_SMOKE=true ./gradlew :core:test --tests "*NetworkSmokeTest*"
+DENDRITE_SMOKE=true ./gradlew :core:test --tests "*NetworkSmokeTest*"
 ```
 
 ---
@@ -159,21 +160,21 @@ AETHER_SMOKE=true ./gradlew :core:test --tests "*NetworkSmokeTest*"
 Rust 侧拉起 Core 后，从 **stdout** 读取一行握手信息：
 
 ```
-AETHER_CORE_READY {"port":52341,"pid":8123,"protocol":"v1","token":"ca4c8e22…"}
+DENDRITE_CORE_READY {"port":52341,"pid":8123,"protocol":"v1","token":"ca4c8e22…"}
 ```
 
 - 端口为 `0`（系统分配），天然规避端口冲突与多开问题。
 - 所有日志走 **stderr**，stdout 只有握手行与协议数据。
-- 之后每个 RPC 必须带 `aether-token` metadata，否则 `UNAUTHENTICATED`——本机其它进程无法越权调用。
+- 之后每个 RPC 必须带 `dendrite-token` metadata，否则 `UNAUTHENTICATED`——本机其它进程无法越权调用。
 
 环境变量：
 
 | 变量 | 作用 |
 | --- | --- |
-| `AETHER_CORE_TOKEN` | 访问令牌；未设置时自动生成并写入握手行 |
-| `AETHER_CORE_PORT` | 期望端口，默认 `0` |
-| `AETHER_HOME` | 数据根目录 |
-| `AETHER_PARENT_PID` | 父进程 PID，Core 会看门狗监控，父进程消失即自杀 |
+| `DENDRITE_CORE_TOKEN` | 访问令牌；未设置时自动生成并写入握手行 |
+| `DENDRITE_CORE_PORT` | 期望端口，默认 `0` |
+| `DENDRITE_HOME` | 数据根目录 |
+| `DENDRITE_PARENT_PID` | 父进程 PID，Core 会看门狗监控，父进程消失即自杀 |
 
 ## 目录规范：配置与游戏文件分离
 
@@ -183,13 +184,13 @@ AETHER_CORE_READY {"port":52341,"pid":8123,"protocol":"v1","token":"ca4c8e22…"
 
 | 平台 | 默认 |
 | --- | --- |
-| Windows | `%APPDATA%\AetherLauncher` |
-| macOS | `~/Library/Application Support/AetherLauncher` |
-| Linux | `~/.aether` |
-| 便携 | `<程序目录>\aether-data` |
+| Windows | `%APPDATA%\DendriteLauncher` |
+| macOS | `~/Library/Application Support/DendriteLauncher` |
+| Linux | `~/.dendrite` |
+| 便携 | `<程序目录>\dendrite-data` |
 
-内容：`.aether.lock`、`config.json`、`accounts.json`、`jre/`、`logs/`
-优先级：`AETHER_HOME` → `portable.txt` → 平台默认
+内容：`.dendrite.lock`、`config.json`、`accounts.json`、`jre/`、`logs/`
+优先级：`DENDRITE_HOME` → `portable.txt` → 平台默认
 
 **游戏目录**（`data_root`，即 `.minecraft`，**可改变**）
 
@@ -200,7 +201,7 @@ AETHER_CORE_READY {"port":52341,"pid":8123,"protocol":"v1","token":"ca4c8e22…"
 | Linux | `~/.minecraft` |
 
 内容：`versions/ libraries/ assets/ mods/ config/ saves/ crash-reports/ logs/`
-优先级：`AETHER_GAME_DIR` → `config.json` 的 `gameDirectory` → 平台默认
+优先级：`DENDRITE_GAME_DIR` → `config.json` 的 `gameDirectory` → 平台默认
 
 版本隔离默认开启：`mods/config/saves/resourcepacks/shaderpacks` 位于
 `versions/<id>/` 内，多实例互不干扰（与 HMCL 的版本隔离行为一致）。
@@ -218,13 +219,13 @@ AETHER_CORE_READY {"port":52341,"pid":8123,"protocol":"v1","token":"ca4c8e22…"
 - [x] **阶段三**：Tauri 外壳（Core 进程托管 + gRPC 客户端）与 Material Design 3 界面（可自定义主题）
 - [x] **阶段三 · UI/UX 重构**：对齐 HMCL 信息架构（主页启动中心 / 实例管理 / 资源下载 / 账户 / 启动器设置），安装与启动流式进度接入 UI，实例详情编辑 / 克隆 / 删除、Java 选择器、控制台与阶段步进、崩溃诊断联动
 - [x] **阶段三 · 高度自定义**：主题色三来源（预设 / 自定义 / 系统强调色）、壁纸四形态（内置 / 本地 / 网络 + 遮暗 + 模糊）、面板透明度、字体与字号缩放、圆角 / 密度 / 动效 / 导航样式
-- [x] **服务条款页**：启动器内独立「Aether Launcher 服务条款」（非官方声明 / EULA 边界 / 第三方内容责任 / 无担保 / 不可突破的底线 / AGPL），同意记录只存本地
+- [x] **服务条款页**：启动器内独立「Dendrite Launcher 服务条款」（非官方声明 / EULA 边界 / 第三方内容责任 / 无担保 / 不可突破的底线 / AGPL），同意记录只存本地
 - [x] **阶段三 · 关于页**：一级「关于」页（版本与运行环境 / 数据目录 / 数据与隐私 / 技术构成 / AGPL-3.0 全文 / 素材来源与致谢 / 免责声明），设置页的「关于」标签收敛到该页，`GetSystemInfo` 重新用于展示平台信息
 - [x] **阶段二 · 内容生态**：`ContentService`（搜索 / 版本列表 / 模组安装 + 依赖解析 + SHA1 校验）
 - [x] **阶段二 · 双内容源**：Modrinth + **CurseForge**（免 Key 镜像开箱即用，配 Key 走官方；下载走公开 CDN）
 - [x] **阶段二 · 加载器矩阵**：Fabric + **Quilt**（`MetaLoaderInstaller` 一套代码服务两家）+ **Forge / NeoForge**（跑官方 installer 无头模式；Forge 47.4.28 与 NeoForge 21.1.265 均已实测安装并进入游戏）
 - [x] **考古版本兼容层**：Pre-Classic / Classic / Indev / Infdev / Alpha / Beta 分级识别、旧式资源布局（`virtual` / `map_to_resources`）、强制 Java 8、启动阶段识别；官方从未公开的构建（如 Indev）在版本列表标注 **[已失传]** 并给出介绍
-- [x] **出站代理**：`AETHER_HTTP_PROXY`（或 `-Daether.httpProxy` / 配置 `httpProxy`）统一作用于 Core 的 HttpClient 与官方 installer 子进程，回环地址直连；设置页「下载 → 出站代理」可直接编辑并回显实际生效来源
+- [x] **出站代理**：`DENDRITE_HTTP_PROXY`（或 `-Ddendrite.httpProxy` / 配置 `httpProxy`）统一作用于 Core 的 HttpClient 与官方 installer 子进程，回环地址直连；设置页「下载 → 出站代理」可直接编辑并回显实际生效来源
 - [x] **新实例默认值**：设置页「通用」可设默认内存 / 隔离策略 / 窗口尺寸 / 额外参数，越界值由 Core 收敛，只在创建实例时生效
 - [x] **多游戏目录管理**：设置页「通用」登记多份 `.minecraft` 并切换（切换自动重启 Core；有游戏在跑时拒绝；旧实例标「版本缺失」）
 - [x] **从其它启动器导入**：扫描本机 HMCL / Prism·MultiMC / 官方启动器的游戏目录，一键加入清单（只读目录结构，不导入账号与令牌）

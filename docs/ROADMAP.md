@@ -14,11 +14,11 @@ CurseForge zip 导入 + `.mrpack` 导出）、本地模组检查、材质/光影
 **M1.5 考古兼容层**（Pre-Classic～Beta）、**M2 微软正版登录**（免 Azure 注册）、
 **M3 整合包补齐 + 本地内容管理**（仅剩 CurseForge 在线浏览）、**M4 设置面补齐**（含 Java 运行时时装）
 均已完成；**M5 进行中**：资源下载页已按内容平台重做（严禁品牌元素）、Java 已并入设置。
-版本已提到 `1.0.0-preview.2` 并跑完出包脚本。
+版本已提到 `1.0.0-preview.3`（改名 Dendrite Launcher）并跑完出包脚本。
 
 | 差距 | 影响 | 状态 |
 | --- | --- | --- |
-| Forge / NeoForge 安装与启动验收 | 两条路径都已实测 IN_GAME；installer SHA1 需可访问官方 maven（受限网络配 `AETHER_HTTP_PROXY`） | **已完成** |
+| Forge / NeoForge 安装与启动验收 | 两条路径都已实测 IN_GAME；installer SHA1 需可访问官方 maven（受限网络配 `DENDRITE_HTTP_PROXY`） | **已完成** |
 | 考古版本（Pre-Classic/Classic/Indev/Infdev/Alpha/Beta） | 官方清单里的远古版本可装可启动；Indev 与部分构建官方从未公开 → 标注[已失传] | **已完成** |
 | 出站代理 | 所有 HttpClient 与 installer 子进程统一走代理；设置页已可编辑并回显生效来源 | **已完成（能力 + 入口）** |
 | 微软登录 | **已重做**：旧「借官方启动器 client id + 手动粘授权码」被微软拦停，改为自建 Azure 应用的标准 OAuth（PKCE 本机回调 / 设备码双通道）；真实账号 E2E 待用户提供 client id 后验证 | 已完成（代码）/ △ 待真人验证 |
@@ -139,10 +139,10 @@ installer 退出码 0、`versions/neoforge-21.1.265/` 与 JSON 落盘、`launche
 **冒烟与验收边界**：
 - 全量脱敏游戏日志：`<home>/smoke-<label>-game.log`（label 小写）；8 分钟 watchdog + 9 分钟 gRPC deadline。
   达到 IN_GAME 后主动 stop，继续消费 exit / 独立 crash_hint / EOF；主动 stop 非零退出不作早期 crash。
-- `AETHER_SMOKE_LOADER_ONLY=true` + 已安装 `AETHER_SMOKE_VERSION_ID` 可快速复核启动，
-  `AETHER_SMOKE_NEOFORGE_ONLY=true` 可专项安装/启动；两者互斥，均必须显式设安全 `AETHER_SMOKE_DIR`。
+- `DENDRITE_SMOKE_LOADER_ONLY=true` + 已安装 `DENDRITE_SMOKE_VERSION_ID` 可快速复核启动，
+  `DENDRITE_SMOKE_NEOFORGE_ONLY=true` 可专项安装/启动；两者互斥，均必须显式设安全 `DENDRITE_SMOKE_DIR`。
   所有复用目录限定 TEMP 独立子目录并检查符号链接/junction 逃逸；普通冒烟默认新建 temp。
-- 完整扩展模式（`AETHER_SMOKE_LAUNCH_FORGE=true`）额外安装原版 1.21.1 与 NeoForge 21.1.x。
+- 完整扩展模式（`DENDRITE_SMOKE_LAUNCH_FORGE=true`）额外安装原版 1.21.1 与 NeoForge 21.1.x。
   最新基础全量冒烟通过：Forge 47.4.28 强制 SHA1 重装 13532 帧/日志 13076 帧、JSON校验 PASS；
   最新快速启动 1457 帧/失败 0/IN_GAME/GetRunState=false。扩展回归仅剩 NeoForge 可信 SHA1 阻塞。
   CurseForge 最新真实联网 9 项全 PASS；离线 XML 201 项/失败 0/联网默认跳过 11 项。
@@ -225,7 +225,7 @@ Java 选择、退出日志排空、崩溃规则）保持不变，不需要重做
   `ListJavaCandidates` / `InstallJavaRuntime` / `RemoveJavaRuntime` 三个 RPC +
   `download/AdoptiumClient` + `java/JavaRuntimeInstaller`；官方 SHA256 校验、zip-slip 防护、
   装完跑 `java -version` 自检；原「Java 管理」一级页面**并入 `设置 → Java`**。
-  **实测**：配 `AETHER_HTTP_PROXY` 后完整安装 **Java 17（jdk-17.0.21+9 / 182.3 MiB / 179 秒）**，
+  **实测**：配 `DENDRITE_HTTP_PROXY` 后完整安装 **Java 17（jdk-17.0.21+9 / 182.3 MiB / 179 秒）**，
   SHA256 校验、解压、自检 17.0.21、`JavaDiscovery` 扫到该运行时，全链路闭环。
 
 ### M5 · UI/UX 二次重构 + RC（P2，进行中）
@@ -265,7 +265,7 @@ Java 选择、退出日志排空、崩溃规则）保持不变，不需要重做
 
 ## 4. 验证基线（每次里程碑都要过）
 
-以下在仓库根目录执行；**不要**把 `AETHER_HOME` / `AETHER_GAME_DIR` 指向测试临时目录之外
+以下在仓库根目录执行；**不要**把 `DENDRITE_HOME` / `DENDRITE_GAME_DIR` 指向测试临时目录之外
 （会让 `ModpackExporterTest` 等用例按设计失败，见 HANDOFF §7 第 34 条），
 并清理当前 shell 中不需要的联网/专项冒烟开关。**跑冒烟前先确认代理可用**（否则 Forge 段会 3×1200 秒超时）。
 
@@ -274,12 +274,12 @@ Java 选择、退出日志排空、崩溃规则）保持不变，不需要重做
 pnpm --dir ui build                           # tsc 严格模式 + 生产产物
 cargo build --manifest-path ui/src-tauri/Cargo.toml
 
-# 联网用例（受限网络先设 $env:AETHER_HTTP_PROXY="http://127.0.0.1:7897"）
-$env:AETHER_SMOKE="true"
+# 联网用例（受限网络先设 $env:DENDRITE_HTTP_PROXY="http://127.0.0.1:7897"）
+$env:DENDRITE_SMOKE="true"
 ./gradlew.bat :core:test --tests "*CurseForgeClientTest*" --rerun-tasks
 ./gradlew.bat :core:test --tests "*JavaDownloadSmokeTest*" --rerun-tasks
-$env:AETHER_SMOKE_JAVA_DOWNLOAD="true"        # 可选：连真 JDK 一起验（约 100–200 MiB）
-Remove-Item Env:AETHER_SMOKE, Env:AETHER_SMOKE_JAVA_DOWNLOAD -ErrorAction SilentlyContinue
+$env:DENDRITE_SMOKE_JAVA_DOWNLOAD="true"        # 可选：连真 JDK 一起验（约 100–200 MiB）
+Remove-Item Env:DENDRITE_SMOKE, Env:DENDRITE_SMOKE_JAVA_DOWNLOAD -ErrorAction SilentlyContinue
 
 ./gradlew.bat :core:smokeClient                # 基础全量冒烟；还须扩展/专项验收，见 DEVELOPMENT §4
 node scripts/serve-dist.mjs ui/dist 4174       # 单独终端
@@ -294,5 +294,5 @@ pwsh -File scripts/build-release.ps1           # 发布阶段：出包后还要�
 **Forge 启动快速复核 PASS**（862 帧 / IN_GAME / 43 秒）；
 **真实 JDK 安装 PASS**（Java 17 / 182.3 MiB / 179 秒，含 SHA256、解压、自检、扫描闭环）。
 已出包并完成安装版与便携版实装验证。
-**未跑**：扩展模式（`AETHER_SMOKE_LAUNCH_FORGE`）、原版 1.21.1、NeoForge 专项、考古专项
+**未跑**：扩展模式（`DENDRITE_SMOKE_LAUNCH_FORGE`）、原版 1.21.1、NeoForge 专项、考古专项
 （历史证据见 HANDOFF §2，本轮改动未触及这些链路）。

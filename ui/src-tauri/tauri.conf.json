@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Aether Launcher",
-  "version": "1.0.0-preview.2",
-  "identifier": "org.aether.launcher",
+  "productName": "Dendrite Launcher",
+  "version": "1.0.0-preview.3",
+  "identifier": "org.dendrite.launcher",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Aether Launcher",
+        "title": "Dendrite Launcher",
         "width": 1080,
         "height": 700,
         "minWidth": 960,

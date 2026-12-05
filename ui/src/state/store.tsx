@@ -26,7 +26,7 @@ import {
 //  跨 Provider 的刷新级联；单个 store 让「一次操作、一处刷新、全局生效」。
 // ---------------------------------------------------------------------------
 
-const SELECTED_INSTANCE_KEY = "aether.selectedInstance.v1";
+const SELECTED_INSTANCE_KEY = "dendrite.selectedInstance.v1";
 
 interface StoreValue {
   core: CoreStatus | null;

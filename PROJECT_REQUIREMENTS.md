@@ -1,4 +1,4 @@
-# Aether Launcher — 项目需求与架构规格书
+# Dendrite Launcher — 项目需求与架构规格书
 
 | 项目 | 内容 |
 | --- | --- |
@@ -98,7 +98,7 @@
 | R4 | **日志流背压死锁** | **高** | UI 渲染慢 → gRPC 流阻塞 → Core 的读线程阻塞 → 游戏 stdout 管道写满 → **游戏卡死** | Core 侧读游戏输出用**独立线程 + 有界环形缓冲**，消费不上即丢弃中间行并置 `truncated=true`，**绝不阻塞游戏进程** |
 | R5 | 取消语义缺失 | 中 | 用户取消安装，后台仍在下 300MB | 客户端可发 `CancelTask(task_id)`；同时监听 `ServerCallStreamObserver.isCancelled()`，取消即释放下载连接与临时文件 |
 | R6 | proto 双端漂移 | 中 | Java 与 Rust 生成代码不一致，线上字段错乱 | 单一 `proto/launcher.proto` 源 + CI 校验两端都能生成；破坏性变更只能开 `v2` 包名 |
-| R7 | **数据目录并发写** | **高** | 双开启动器同时写 `versions/*.json` → 版本库损坏 | Core 启动即对数据目录取 `.aether.lock`（PID + 时间戳），失败则回 `ERROR_CODE_INSTANCE_LOCKED` 并让 UI 提示"已在运行" |
+| R7 | **数据目录并发写** | **高** | 双开启动器同时写 `versions/*.json` → 版本库损坏 | Core 启动即对数据目录取 `.dendrite.lock`（PID + 时间戳），失败则回 `ERROR_CODE_INSTANCE_LOCKED` 并让 UI 提示"已在运行" |
 | R8 | 内存开销 | 中 | grpc-java + Netty 常驻约 150–250MB，抢占游戏内存 | `-Xmx256m -XX:MaxMetaspaceSize=128m` + `grpc-netty-shaded`；工作队列用虚拟线程，不用大线程池 |
 | R9 | jlink 裁剪踩坑 | 中 | 裁掉 `jdk.unsupported` 后 Netty 的 `sun.misc.Unsafe` 失效，Core 起不来 | jlink 模块白名单固定为 `java.base,java.logging,java.management,java.naming,jdk.unsupported,jdk.crypto.ec`；**打包后跑一次真实冒烟** |
 | R10 | 打包体积 | 低 | 用户下载意愿下降 | jlink 定制 JRE ≈45MB + Core ≈8MB + Tauri ≈12MB ≈ **65MB**（HMCL 完整版约 30MB，可接受） |
@@ -163,7 +163,7 @@
 
 ### 5.2 加载器矩阵（自动下载与安装）
 
-加载器清单集中维护在 `core/src/main/java/org/aether/core/install/LoaderCatalog.java`，
+加载器清单集中维护在 `core/src/main/java/org/dendrite/core/install/LoaderCatalog.java`，
 并通过 `InstallService.ListLoaders` 暴露给 UI（含安装方式分类与已知限制）。
 UI 只列「已支持 / 待支持」，不让用户点了才收到 UNIMPLEMENTED。
 
@@ -255,7 +255,7 @@ UI 只列「已支持 / 待支持」，不让用户点了才收到 UNIMPLEMENTED
 | F5.5 | 凭据安全 | token 永不通过 gRPC 回传 UI（✅ 已实现）；落盘加密（DPAPI / Keychain）待补 | 3 |
 | F5.6 | **外置登录** | ✅ 已实现：登记 authlib-injector 服务器 → Yggdrasil 用户名密码登录 → 启动时自动注入 `-javaagent` 与 `prefetched` meta | 2 |
 
-> **外置认证实现**（`core/src/main/java/org/aether/core/auth/`）
+> **外置认证实现**（`core/src/main/java/org/dendrite/core/auth/`）
 >
 > | 组件 | 职责 |
 > | --- | --- |
@@ -297,7 +297,7 @@ UI 只列「已支持 / 待支持」，不让用户点了才收到 UNIMPLEMENTED
 ## 6. 崩溃诊断引擎设计（独立算法模块）
 
 ```
-core/src/main/java/org/aether/core/crash/
+core/src/main/java/org/dendrite/core/crash/
 ├── CrashAnalyzer.java         # 入口：analyze(CrashInput) → CrashAnalysis（纯函数）
 ├── model/                     # CrashInput / CrashAnalysis / Finding / Evidence / DecisionPath
 ├── tree/
@@ -349,11 +349,11 @@ core/src/main/java/org/aether/core/crash/
 ## 7. 仓库结构（目标态）
 
 ```
-aether-launcher/
+dendrite-launcher/
 ├── PROJECT_REQUIREMENTS.md      # 本文件
 ├── proto/launcher.proto         # 唯一协议源（双端生成）
 ├── core/                        # Java 21 无头核心（阶段 2 新建）
-│   └── src/main/java/org/aether/core/{grpc,install,launch,crash,auth,download,fs}
+│   └── src/main/java/org/dendrite/core/{grpc,install,launch,crash,auth,download,fs}
 ├── ui/                          # Tauri + React（阶段 3 新建）
 │   └── src-tauri/src/{main.rs,grpc/,commands/}
 │   └── src/                     # React
@@ -369,7 +369,7 @@ aether-launcher/
 以下原则在 `proto/launcher.proto` 中逐条落实：
 
 1. **单一源**：只有 `proto/launcher.proto`。Java 用 protobuf-gradle-plugin，Rust 用 `tonic-prost-build`，禁止手改生成物。
-2. **包名带版本**：`aether.launcher.v1`。破坏性变更开 `v2`，两版可并存一个周期。
+2. **包名带版本**：`dendrite.launcher.v1`。破坏性变更开 `v2`，两版可并存一个周期。
 3. **流式优先**：凡是耗时 >300ms 且过程有意义（安装、启动、登录、搜索）一律 server-streaming，绝不让 UI 干等。
 4. **事件信封 + oneof**：所有流统一用 `{ task_id, sequence, timestamp, oneof payload }` 信封，便于 client 统一分发、丢弃、续接。
 5. **`sequence` 单调递增**：允许 UI 在有界缓冲里**主动丢帧**（日志刷屏不卡界面），丢帧时靠 sequence 缺口识别。
@@ -473,16 +473,16 @@ Core 自身日志写 `logs/core-<date>.log`（滚动 10 份 ×10MB）；每条 g
 
 | 平台 | 默认位置 |
 | --- | --- |
-| Windows | `%APPDATA%\AetherLauncher` |
-| macOS | `~/Library/Application Support/AetherLauncher` |
-| Linux | `~/.aether` |
-| 便携模式（程序目录有 `portable.txt`） | `<程序目录>\aether-data` |
+| Windows | `%APPDATA%\DendriteLauncher` |
+| macOS | `~/Library/Application Support/DendriteLauncher` |
+| Linux | `~/.dendrite` |
+| 便携模式（程序目录有 `portable.txt`） | `<程序目录>\dendrite-data` |
 
-优先级：`-Daether.home` / `AETHER_HOME` → `portable.txt` → 平台默认。
+优先级：`-Ddendrite.home` / `DENDRITE_HOME` → `portable.txt` → 平台默认。
 
 ```
 <config_root>/
-├── .aether.lock      # 单写者锁（OS 级 FileLock，进程崩溃自动释放）
+├── .dendrite.lock      # 单写者锁（OS 级 FileLock，进程崩溃自动释放）
 ├── config.json        # 启动器配置（含 gameDirectory 自定义路径）
 ├── accounts.json      # 账号（token 经 OS 凭据库加密）
 ├── jre/               # 启动器自带的 Java 运行时（可选）
@@ -500,7 +500,7 @@ Core 自身日志写 `logs/core-<date>.log`（滚动 10 份 ×10MB）；每条 g
 | Linux | `~/.minecraft` |
 | 便携模式 | `<程序目录>\.minecraft` |
 
-优先级：环境变量 `AETHER_GAME_DIR` → `config.json` 的 `gameDirectory` → 平台默认。
+优先级：环境变量 `DENDRITE_GAME_DIR` → `config.json` 的 `gameDirectory` → 平台默认。
 
 ```
 <game>/
@@ -538,7 +538,7 @@ Core 自身日志写 `logs/core-<date>.log`（滚动 10 份 ×10MB）；每条 g
 严格 **SemVer 2.0.0**：`MAJOR.MINOR.PATCH[-PRERELEASE][+BUILD]`，
 预发布后缀允许 `alpha` / `alpha.N` / `beta` / `beta.N` / `rc` / `rc.N`。
 
-- **唯一来源**：`gradle.properties` 的 `aether.version`；
+- **唯一来源**：`gradle.properties` 的 `dendrite.version`；
 - **运行时读取**：Gradle 的 `generateBuildInfo` 生成 `build-info.properties` 打进 Core 资源，
   `LauncherBrand.VERSION` 读取它——**Java 代码里不再硬编码版本号**；
 - **一致性强制**：`gradlew :core:checkVersion` 校验 `Cargo.toml` / `tauri.conf.json` /
@@ -551,10 +551,10 @@ Core 自身日志写 `logs/core-<date>.log`（滚动 10 份 ×10MB）；每条 g
 | 类别 | 参数 | 作用 |
 | --- | --- | --- |
 | 署名 | `-Dminecraft.launcher.brand` / `.version` / `.brand.url` | Minecraft 官方约定，游戏写进日志与崩溃报告 |
-| 署名 | `-Daether.launcher.brand` / `.version` / `.signature` | 自有命名空间；签名 = 名称+版本+ID 的 SHA-256 前 16 位 |
-| 标记 | `-Daether.launcher.session=<uuid>` | 每次启动唯一；用于进程反查、已运行检测、孤儿清理 |
-| 标记 | `-Daether.launcher.instance=<实例ID>` | 归因到具体实例 |
-| 环境变量 | `AETHER_LAUNCH_ID` / `AETHER_LAUNCH_BRAND` | 即使 JVM 参数被包装脚本改写也能继承 |
+| 署名 | `-Ddendrite.launcher.brand` / `.version` / `.signature` | 自有命名空间；签名 = 名称+版本+ID 的 SHA-256 前 16 位 |
+| 标记 | `-Ddendrite.launcher.session=<uuid>` | 每次启动唯一；用于进程反查、已运行检测、孤儿清理 |
+| 标记 | `-Ddendrite.launcher.instance=<实例ID>` | 归因到具体实例 |
+| 环境变量 | `DENDRITE_LAUNCH_ID` / `DENDRITE_LAUNCH_BRAND` | 即使 JVM 参数被包装脚本改写也能继承 |
 
 > **为什么值得做**：没有署名的崩溃日志无法区分是哪个启动器、哪个版本造成的；
 > 没有标记则无法从一堆 `java.exe` 里认出"这是我们拉起的那个游戏进程"，
@@ -637,12 +637,12 @@ var builder = NettyServerBuilder
         .addService(new CoreServiceImpl())
         .addService(new CrashServiceImpl())
         // 3) 令牌拦截器：任何本机进程没有 token 一律拒绝（对策 R3）
-        .intercept(new TokenInterceptor(System.getenv("AETHER_CORE_TOKEN")));
+        .intercept(new TokenInterceptor(System.getenv("DENDRITE_CORE_TOKEN")));
 
 Server server = builder.build().start();
 
 // 4) stdout 握手：把真实端口告诉 Rust（Rust 解析这一行后才建 Channel）
-System.out.println("AETHER_CORE_READY {\"port\":" + server.getPort()
+System.out.println("DENDRITE_CORE_READY {\"port\":" + server.getPort()
         + ",\"pid\":" + ProcessHandle.current().pid() + "}");
 System.out.flush();
 ```
@@ -692,7 +692,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ```rust
 // src/lib.rs / main.rs
-pub mod proto { tonic::include_proto!("aether.launcher.v1"); }
+pub mod proto { tonic::include_proto!("dendrite.launcher.v1"); }
 ```
 
 **关键差异提醒（跨语言命名不一致，写代码时必踩）**：
@@ -732,7 +732,7 @@ pub mod proto { tonic::include_proto!("aether.launcher.v1"); }
 | 镜像规则引擎 | `core/.../download/MirrorRules.java` | 前缀替换 + 首个匹配优先 + `fallbackOnly` 语义 |
 | 多线程下载器 | `core/.../download/ResumableDownloader.java` | Range 分块 + 虚拟线程 + 信号量限并发 + 断点续传 + SHA1 校验 |
 | 单元测试 | `core/src/test/java/.../download/` | 12 个离线测试，含续传正确性 |
-| 网络冒烟 | `NetworkSmokeTest` | 需 `AETHER_SMOKE=true`，见下 |
+| 网络冒烟 | `NetworkSmokeTest` | 需 `DENDRITE_SMOKE=true`，见下 |
 
 ### E.2 真实网络冒烟实测结果
 
@@ -898,8 +898,8 @@ pub mod proto { tonic::include_proto!("aether.launcher.v1"); }
 
 | 组件 | 位置 | 说明 |
 | --- | --- | --- |
-| REST 客户端 | `core/src/main/java/org/aether/core/content/ModrinthClient.java` | Modrinth v2：`/search`、`/project/{id}/version`、`/project/{id}`；走 `MirrorRules` 候选链路（官方优先，`mod.mcimirror.top` 仅备选） |
-| gRPC 实现 | `core/src/main/java/org/aether/core/grpc/ContentServiceImpl.java` | `SearchMods` / `ListModVersions` / `InstallMod`（流式，复用 `InstallProgress` 信封） |
+| REST 客户端 | `core/src/main/java/org/dendrite/core/content/ModrinthClient.java` | Modrinth v2：`/search`、`/project/{id}/version`、`/project/{id}`；走 `MirrorRules` 候选链路（官方优先，`mod.mcimirror.top` 仅备选） |
+| gRPC 实现 | `core/src/main/java/org/dendrite/core/grpc/ContentServiceImpl.java` | `SearchMods` / `ListModVersions` / `InstallMod`（流式，复用 `InstallProgress` 信封） |
 
 **为什么复用 `InstallProgress` 而不是新开一套进度协议**：UI 的进度条、速度/ETA、
 取消逻辑只写一遍；安装加载器、装原版、装模组三种任务在前端是同一个组件。
@@ -950,8 +950,8 @@ pub mod proto { tonic::include_proto!("aether.launcher.v1"); }
 ```
 
 **测试**：离线 `ContentServiceImplTest`（10 项：清洗/哈希/排序/映射/错误分支/流信封）；
-联网 `ModrinthClientTest`（6 项，`AETHER_SMOKE=true` 时执行）。
-离线套件合计 **124 项全绿**；联网套件另有 7 项（含 `NetworkSmokeTest`）在 `AETHER_SMOKE=true` 下全绿。
+联网 `ModrinthClientTest`（6 项，`DENDRITE_SMOKE=true` 时执行）。
+离线套件合计 **124 项全绿**；联网套件另有 7 项（含 `NetworkSmokeTest`）在 `DENDRITE_SMOKE=true` 下全绿。
 
 **联网测试抓到的真实缺陷**：`/project/{id}` 端点的 `license` 是
 `{id,name,url}` 对象，而 `/search` 命中项里是字符串。原解析直接 `getAsString()`
@@ -970,7 +970,7 @@ pub mod proto { tonic::include_proto!("aether.launcher.v1"); }
 | 未配 Key（默认） | `mod.mcimirror.top/curseforge` | 免 Key 镜像，协议与响应结构同官方 v1 |
 | 配了 Key | `api.curseforge.com` 优先，镜像兜底 | 内容最新且自动容错 |
 
-Key 来源：环境变量 `AETHER_CURSEFORGE_KEY` > 配置 `curseforgeApiKey`。
+Key 来源：环境变量 `DENDRITE_CURSEFORGE_KEY` > 配置 `curseforgeApiKey`。
 `Health.capabilities` 会返回 `curseforge-official` 或 `curseforge-mirror-only`。
 
 **接入中必须处理的三件事**
@@ -1008,19 +1008,19 @@ Key 来源：环境变量 `AETHER_CURSEFORGE_KEY` > 配置 `curseforgeApiKey`。
 | 项 | 实现 |
 | --- | --- |
 | Core jar 内嵌 | `:core:stageCoreJar` → `ui/src-tauri/resources/core-all.jar` → Tauri `bundle.resources` |
-| 查找顺序 | 发布期优先：`AETHER_CORE_JAR` → 同级 `core-all.jar` → `resources/core-all.jar` → 同级 `core/*-all.jar` → 开发目录 |
+| 查找顺序 | 发布期优先：`DENDRITE_CORE_JAR` → 同级 `core-all.jar` → `resources/core-all.jar` → 同级 `core/*-all.jar` → 开发目录 |
 | Java 查找 | 内置 JRE（`jre/` 或 `runtime/`）→ `JAVA_HOME` → `PATH` |
 | 出包脚本 | `scripts/build-release.ps1`：版本校验 → 测试 → Core 打包 → NSIS → 便携版 → SHA256 |
-| 产物 | `Aether-Launcher-<ver>-x64-setup.exe`（22.6 MB）、`…-portable-x64.zip`（23.9 MB）、`SHA256SUMS.txt` |
+| 产物 | `Dendrite-Launcher-<ver>-x64-setup.exe`（22.6 MB）、`…-portable-x64.zip`（23.9 MB）、`SHA256SUMS.txt` |
 
 jar 名叫固定的 `core-all.jar`（不带版本号），这样 `tauri.conf.json` 不必跟着版本改，
 版本同步点依旧是可校验的四处。
 
 **实测**
 
-- 安装包静默安装 → 布局 `aether-launcher.exe` + `resources/core-all.jar` →
+- 安装包静默安装 → 布局 `dendrite-launcher.exe` + `resources/core-all.jar` →
   启动后 Core 被正确拉起（7 个服务，握手成功）
-- 便携版解压 → 布局 `aether-launcher.exe` + `core-all.jar` → 同样正常
+- 便携版解压 → 布局 `dendrite-launcher.exe` + `core-all.jar` → 同样正常
 - 端到端冒烟新增第 12 步：CurseForge 搜索 → 取文件 → 从 forgecdn 下载 → SHA1 与接口上报值一致
 
 **顺带修掉的两个真实缺陷**
@@ -1121,7 +1121,7 @@ JSON），所以新增的 `MetaLoaderInstaller` 是**一个类同时服务两家
   不与现有实例混装。
 - **路径穿越防护**：整合包是外部输入，`files[].path` 里的 `../` 能写到游戏目录之外。
   每个路径都过 `safeResolve()`，越界与绝对路径一律拒绝。冒烟用例里专门塞了一条
-  `overrides/../../../aether-evil.txt` 验证它真的被挡住。
+  `overrides/../../../dendrite-evil.txt` 验证它真的被挡住。
 - **单文件失败不毁整体**：整合包常有边缘 mod，某个文件下载失败时记入 warnings 继续，
   最后如实汇报。
 - **在线整合包也能一键装**：`remote` 分支按项目/版本找到 `.mrpack` 下载到临时目录，

@@ -1,4 +1,4 @@
-# Aether Launcher 文档
+# Dendrite Launcher 文档
 
 面向**使用与二次开发**的操作型文档。设计理由、取舍分析、风险矩阵在
 [`../PROJECT_REQUIREMENTS.md`](../PROJECT_REQUIREMENTS.md)（需求与架构基线），
@@ -17,6 +17,8 @@
 | **[DEVELOPMENT.md](DEVELOPMENT.md)** | 怎么构建、怎么测、怎么端到端冒烟、踩坑清单 | 贡献者 |
 | **[RELEASE.md](RELEASE.md)** | 怎么出安装包、产物布局、发版检查清单 | 发版的人 |
 | **[ROADMAP.md](ROADMAP.md)** | HMCL 功能面盘点、差距分析与里程碑（到 RC） | 想知道下一步做什么的人 |
+| **[MCE-APPID-JUSTIFICATION.md](MCE-APPID-JUSTIFICATION.md)** | 提交 Minecraft Java Edition App ID 审核表用的 Justification（英文正文可直接粘贴） | 提交审核时看 |
+| **[OPTIMIZATION-GOALS.md](OPTIMIZATION-GOALS.md)** | 后续优化目标（下载速度 / 流畅性 / 观感 / 用户体验），只列目标不含实现 | 排期前看 |
 | **[HANDOFF.md](HANDOFF.md)** | 交接文档：现状/验证证据/剩余目标/踩坑清单（也充当换会话的 Prompt 底稿） | **新会话先读这篇** |
 
 ## 一句话现状
@@ -37,7 +39,7 @@
 - Rust 侧：**42 个 Tauri 命令**已暴露给前端。
 - 前端：一级页面 7 个 + 设置页 4 个页签，实例、账号、安装、启动、内容、崩溃诊断、关于都已接线；
   信息架构对齐 HMCL，视觉走 `ui/src/styles/DESIGN_TOKENS.md` 的令牌体系。
-- 网络：受限网络可用 `AETHER_HTTP_PROXY`（或 `-Daether.httpProxy` / 配置 `httpProxy`）走代理，
+- 网络：受限网络可用 `DENDRITE_HTTP_PROXY`（或 `-Ddendrite.httpProxy` / 配置 `httpProxy`）走代理，
   官方 installer 子进程也会带上同样的代理参数。
 
 仍明确未做：CurseForge 在线浏览、世界/数据包视图、皮肤库、按页面代码分割、
@@ -56,7 +58,7 @@ cd ui; pnpm install; pnpm build; cd ..
 cd ui/src-tauri; cargo run
 ```
 
-首次运行会在 `%APPDATA%\AetherLauncher` 建配置目录，并把默认游戏目录
+首次运行会在 `%APPDATA%\DendriteLauncher` 建配置目录，并把默认游戏目录
 指向 `%APPDATA%\.minecraft`（已存在则直接复用，**不会**清空任何东西）。
 
 只想验证后端、不要窗口：
@@ -77,10 +79,10 @@ pwsh -File scripts/build-release.ps1
 
 | 你想找的东西 | 位置 | 能否改 |
 | --- | --- | --- |
-| 启动器配置、账号、日志、锁 | `%APPDATA%\AetherLauncher` | 环境变量 `AETHER_HOME` |
-| 游戏文件（`.minecraft`） | 默认 `%APPDATA%\.minecraft` | 环境变量 `AETHER_GAME_DIR`，或配置里的 `gameDirectory` |
+| 启动器配置、账号、日志、锁 | `%APPDATA%\DendriteLauncher` | 环境变量 `DENDRITE_HOME` |
+| 游戏文件（`.minecraft`） | 默认 `%APPDATA%\.minecraft` | 环境变量 `DENDRITE_GAME_DIR`，或配置里的 `gameDirectory` |
 
-便携模式：在可执行文件同目录放一个 `portable.txt`，配置目录变为 `<程序目录>/aether-data`。
+便携模式：在可执行文件同目录放一个 `portable.txt`，配置目录变为 `<程序目录>/dendrite-data`。
 
 细节见 [ARCHITECTURE.md § 4](ARCHITECTURE.md#4-双目录模型)。
 
@@ -98,5 +100,5 @@ cd ui/src-tauri; cargo build         # Rust 外壳编译
 联网测试默认跳过，需要显式开启：
 
 ```powershell
-$env:AETHER_SMOKE="true"; ./gradlew.bat :core:test --tests "*ModrinthClientTest*"
+$env:DENDRITE_SMOKE="true"; ./gradlew.bat :core:test --tests "*ModrinthClientTest*"
 ```

@@ -1,6 +1,6 @@
 # gRPC 协议速查
 
-唯一协议源：`proto/launcher.proto`（包 `aether.launcher.v1`，`java_package = org.aether.proto.v1`）。
+唯一协议源：`proto/launcher.proto`（包 `dendrite.launcher.v1`，`java_package = org.dendrite.proto.v1`）。
 Java 侧用 `protobuf-gradle-plugin` 生成，Rust 侧用 `tonic-prost-build` + `protoc-bin-vendored`
 （自带 protoc 与 WKT include）。**两侧必须同时重新生成**，否则字段号对不上会出现"字段莫名变空"。
 
@@ -15,7 +15,7 @@ Java 侧用 `protobuf-gradle-plugin` 生成，Rust 侧用 `tonic-prost-build` + 
 
 - 服务 7 个，RPC 51 个，其中 8 个是 server-streaming。
 - 传输：HTTP/2 over loopback 明文（不走 TLS：本机进程间通信，只需防其它本机进程误连，用令牌解决）。
-- 每个 RPC 都必须带 metadata `aether-token`，否则 `UNAUTHENTICATED`。
+- 每个 RPC 都必须带 metadata `dendrite-token`，否则 `UNAUTHENTICATED`。
 
 状态图例：**✓ 已实现** · **△ 部分** · **◻ 仅接口（返回 UNIMPLEMENTED）** · **✗ 未 override**
 
@@ -61,14 +61,14 @@ Java 侧用 `protobuf-gradle-plugin` 生成，Rust 侧用 `tonic-prost-build` + 
 | --- | --- |
 | `http_proxy` | `config.json` 里存的值（空 = 没配过） |
 | `http_proxy_effective` | Core 此刻真正在用的端点（空 = 直连） |
-| `http_proxy_source` | `system-property` / `env:AETHER_HTTP_PROXY` / `env:HTTPS_PROXY` / … / `config` / `none` |
+| `http_proxy_source` | `system-property` / `env:DENDRITE_HTTP_PROXY` / `env:HTTPS_PROXY` / … / `config` / `none` |
 | `http_proxy_explicit_direct` | 该来源显式写了 `none`/`direct`（区别于"根本没配置"） |
 | `download_sources` | 下载源策略摘要（按用途逐条），**从 `MirrorRules` 真实规则表 + CurseForge Key 状态推导**，当前只读 |
 | `curseforge_official` | 是否已配置 CurseForge 官方 Key（决定"官方优先"还是"只走免 Key 镜像"） |
 | `download_source_details` | 原始 host → 镜像映射逐条（界面**默认折叠**；摘要只给条数与镜像域名，避免几十条 URL 撑爆设置页） |
 | `microsoft_client_id` | 微软登录用的 Azure 应用 client id（配置值，可能为空） |
-| `microsoft_client_configured` | 是否已有可用 id（配置或 `AETHER_MS_CLIENT_ID`） |
-| `microsoft_client_source` | `config` / `env:AETHER_MS_CLIENT_ID` / `none` |
+| `microsoft_client_configured` | 是否已有可用 id（配置或 `DENDRITE_MS_CLIENT_ID`） |
+| `microsoft_client_source` | `config` / `env:DENDRITE_MS_CLIENT_ID` / `none` |
 
 `UpdateLauncherSettingsRequest` 现在是**整笔提交**：`http_proxy` 与 `microsoft_client_id` 一起传，
 Core 一起校验、一起落盘（只改一项时另一项要传原值，否则会被当成清空）。
@@ -168,7 +168,7 @@ Core 一起校验、一起落盘（只改一项时另一项要传原值，否则
 下载成功后按实际 URL 标来源，未知源不冒充官方。
 
 **M1 已闭环（2026-11 轮次）**：官方 maven 的 `neoforge-21.1.265-installer.jar.sha1` 在配置
-本地代理（`AETHER_HTTP_PROXY`）后可正常取得，值为 `25ce1d35d619ccfd3080076fa5758c18e11a9778`；
+本地代理（`DENDRITE_HTTP_PROXY`）后可正常取得，值为 `25ce1d35d619ccfd3080076fa5758c18e11a9778`；
 安装器退出码 0，`neoforge-21.1.265` 版本目录与 JSON 落盘，随后启动 **达到 IN_GAME**（安装 10112 帧 + 启动 1680 帧 / 失败 0）。
 installer 子进程会带上 `-Dhttp(s).proxyHost/-Dhttp(s).proxyPort`（必须在 `-jar` 之前），
 否则它自己的 `HttpURLConnection` 会在同一网络里再次超时。
@@ -181,7 +181,7 @@ installer 子进程会带上 `-Dhttp(s).proxyHost/-Dhttp(s).proxyPort`（必须�
 `ListGameVersions` 的 `GameVersionEntry` 新增（向后兼容的可选字段）：
 `era`（`pre_classic`/`classic`/`indev`/`infdev`/`alpha`/`beta`）、`era_label`、`lost`、`notes`、
 `java_major`。失传条目只在 `include_snapshots=true` 时追加，`url` 为空，`type="lost"`。
-另据 `core/src/main/java/org/aether/core/content/ModpackImporter.java`：
+另据 `core/src/main/java/org/dendrite/core/content/ModpackImporter.java`：
 forge / neoforge 交给 `ForgeInstaller`（跑官方 installer），Fabric / Quilt 仍走 `MetaLoaderInstaller`；
 **四类加载器都能在整合包导入时自动补齐**（`.mrpack` 与 CurseForge zip 共用同一份 `PackSpec`）。
 仍未做：整合包没写加载器版本时的猜测、CurseForge 在线浏览/一键导入。
@@ -337,5 +337,5 @@ account{AuthAccount}   ← 成功即写入账号并设为当前
 4. Java 侧加 `ServiceImpl` override；Rust 侧加 `grpc_client.rs` 方法 + `lib.rs` 的
    `#[tauri::command]` + `generate_handler!` 注册。
 5. 前端 `ui/src/api.ts` 加类型与 `invoke` 封装。
-6. 若有联网行为，补一个 `@EnabledIfEnvironmentVariable(AETHER_SMOKE=true)` 的用例。
+6. 若有联网行为，补一个 `@EnabledIfEnvironmentVariable(DENDRITE_SMOKE=true)` 的用例。
 7. 更新本文的状态表与 `docs/FEATURES.md`。

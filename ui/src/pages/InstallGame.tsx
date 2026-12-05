@@ -26,7 +26,7 @@ import {
 import { LoaderPicker } from "../LoaderPicker";
 
 /** 下载页点「安装」时把版本号放这里，安装页读它做预选。 */
-export const INSTALL_VERSION_KEY = "aether.installVersion";
+export const INSTALL_VERSION_KEY = "dendrite.installVersion";
 
 type Scope = "release" | "all" | "archaeology";
 

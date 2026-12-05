@@ -441,8 +441,8 @@ export const DEFAULT_APPEARANCE: Appearance = {
   navStyle: "labeled",
 };
 
-const STORAGE_KEY = "aether.appearance.v2";
-const LEGACY_STORAGE_KEY = "aether.appearance.v1";
+const STORAGE_KEY = "dendrite.appearance.v2";
+const LEGACY_STORAGE_KEY = "dendrite.appearance.v1";
 
 function loadAppearance(): Appearance {
   const load = (raw: string | null): Appearance | null => {

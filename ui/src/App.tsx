@@ -179,7 +179,7 @@ function TitleBar() {
         <span className="brand-mark">
           <Logo size={18} />
         </span>
-        <span className="brand-name">Aether Launcher</span>
+        <span className="brand-name">Dendrite Launcher</span>
       </div>
 
       <AccountCapsule />
