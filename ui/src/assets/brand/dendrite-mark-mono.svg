@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"
+     fill="currentColor" role="img" aria-labelledby="dendrite-mark-mono-title">
+  <!--
+    Dendrite Launcher · 单色标志
+
+    只有树突，没有方块底板：所有形状都是 currentColor，
+    由使用处（标题栏、水印、单色印刷）自己决定颜色。
+    几何与 dendrite-mark.svg 里方块上的树突逐点一致，改形请两边同时改。
+
+    推荐取值：
+      深色底   #F2FFF8（信号白） 或 #A8F5E2（薄荷）
+      浅色底   #12301F（深板岩墨） 或 #2F6B45（深草绿）
+  -->
+  <title id="dendrite-mark-mono-title">Dendrite Launcher</title>
+  <path d="M7 2h2v6H7ZM2 4h2v2H2ZM12 4h2v2h-2ZM3 6h2v1H3ZM11 6h2v1h-2ZM4 7h2v1H4ZM10 7h2v1h-2ZM5 8h6v1H5ZM6 9h4v2H6ZM7 11h2v3H7Z"/>
+</svg>

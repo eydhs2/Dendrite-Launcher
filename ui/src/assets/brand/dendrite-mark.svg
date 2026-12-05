@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"
+     role="img" aria-labelledby="dendrite-mark-title">
+  <!--
+    Dendrite Launcher · 主标志（品牌标志 = 应用图标，同一份矢量）
+
+    构成：
+      · 方块底板  —— Minecraft 的方块语言：16 单位栅格上的圆角方块，顶面一条更亮的草绿
+                      （大尺寸才看得出，16px 下退化成 2px 的顶面暗示）
+      · 树突      —— 一个「胞体 + 分叉」的三叉树突：三条 2 单位宽的枝从上方起，
+                      收成主干，主干落回方块里。所有拐点都在整数格上，
+                      16px 落地时每条边都压在整像素上，没有半像素灰边。
+
+    品牌色（改动时同步 scripts/build-icons.mjs 里的说明与 docs/design/icon-preview.png）：
+      --dendrite-grass        #63B33E   草方块绿，方块本体 / 品牌主色
+      --dendrite-grass-top    #77C94A   顶面高光，方块顶面
+      --dendrite-ink          #12301F   深板岩墨，方块上的树突
+      --dendrite-signal       #F2FFF8   信号白，深色底上的树突（单色版由 currentColor 继承）
+      --dendrite-diamond      #4FDCC0   钻石青，UI 次级强调色（不进入标志本体）
+
+    用法：
+      · 应用图标 / 标题栏标志：直接使用本文件（自带方块底板，任何底色上都成立）
+      · 只有一笔颜色的场合（水印、小尺寸内联）：用 dendrite-mark-mono.svg（currentColor）
+      · 16 是设计单位不是像素限制：viewBox 放大到 1024 仍由同一份几何栅格化
+  -->
+  <title id="dendrite-mark-title">Dendrite Launcher</title>
+  <defs>
+    <!-- id 在整页内联时理论上可能重复；几何完全一致，重复引用不会出错 -->
+    <clipPath id="dendrite-mark-clip"><rect width="16" height="16" rx="3"/></clipPath>
+  </defs>
+  <g clip-path="url(#dendrite-mark-clip)">
+    <rect width="16" height="16" fill="#63B33E"/>
+    <rect width="16" height="2" fill="#77C94A"/>
+    <!-- 树突：2 单位的枝，收束到 2 单位的主干；全部端点落在整格线上 -->
+    <path fill="#12301F" d="M7 2h2v6H7ZM2 4h2v2H2ZM12 4h2v2h-2ZM3 6h2v1H3ZM11 6h2v1h-2ZM4 7h2v1H4ZM10 7h2v1h-2ZM5 8h6v1H5ZM6 9h4v2H6ZM7 11h2v3H7Z"/>
+  </g>
+</svg>
