@@ -205,7 +205,7 @@ export default function JavaSettings() {
           <span className="muted">
             覆盖 JAVA_HOME、PATH、Windows 注册表、各发行商目录与其它启动器自带运行时。
           </span>
-          <Button icon="refresh" loading={scanning} onClick={() => void scan(true)}>
+          <Button variant="outlined" icon="refresh" loading={scanning} onClick={() => void scan(true)}>
             重新扫描
           </Button>
         </div>
@@ -443,7 +443,7 @@ function JavaCandidateRow({
             系统中已存在
           </span>
         ) : (
-          <Button icon="download" disabled={busy} onClick={onInstall}>
+          <Button variant="outlined" icon="download" disabled={busy} onClick={onInstall}>
             安装
           </Button>
         )}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   cloneInstance,
   createInstance,
@@ -11,27 +11,27 @@ import {
   installGame,
   installLoader,
   installModpack,
-  listLoaderVersions,
   listGameVersions,
+  listLoaderVersions,
   loaderLabel,
   pickFile,
   scanMods,
   updateInstance,
+  type ExportModpackResult,
   type GameVersion,
   type Instance,
-  type ExportModpackResult,
-  type ModScanReport,
   type JavaRuntime,
   type LoaderVersion,
+  type ModScanReport,
 } from "../api";
 import { Icon } from "../icons";
 import { InstanceIcon } from "../InstanceIcon";
-import { useStore } from "../state/store";
+import { navigate } from "../nav";
 import { useLaunch } from "../state/launch";
+import { useStore } from "../state/store";
 import {
   Badge,
   Button,
-  EmptyState,
   IconButton,
   Segmented,
   Select,
@@ -42,27 +42,57 @@ import {
   useDialog,
   useSnackbar,
 } from "../ui";
+import { EmptyState, ErrorState, LoadingState, PageShell, SectionHeader } from "../design";
 import { useInstallRunner } from "./InstallDialog";
 
 /**
- * 实例管理（对应 HMCL 的版本列表 + 版本设置）：
- * 网格卡片 + 右侧详情抽屉（游戏设置 / Java / 高级）+ 新建 / 克隆 / 删除。
+ * 实例管理（Operate 语法：固定槽位的实例表，不是等大卡片墙）。
+ *
+ * 每行 40 高、列固定：图标 · 名称 · 版本 · 加载器 · 上次游玩 · 状态 · 行内动作。
+ * 详情 / 模组检查 / 克隆 / 导出 / 删除都在抽屉与操作菜单里完成，
+ * 列表本身保持安静，方便一眼扫出「哪个实例有问题」。
  */
 export default function Instances() {
-  const { instances, instancesLoading, reloadInstances, selectInstance } = useStore();
+  const {
+    instances,
+    instancesLoading,
+    reloadInstances,
+    selectInstance,
+    coreError,
+    reconnect,
+  } = useStore();
+  const { start } = useLaunch();
   const [detailId, setDetailId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<StatusFilter>("all");
   const notify = useSnackbar();
   const dialog = useDialog();
   const runner = useInstallRunner();
 
   const detail = detailId ? instances.find((item) => item.instanceId === detailId) ?? null : null;
+  const runningCount = instances.filter((instance) => instance.isRunning).length;
+  const missingCount = instances.filter((instance) => instance.versionInstalled === false).length;
+
+  const filtered = useMemo(() => {
+    const keyword = query.trim().toLowerCase();
+    return instances
+      .filter((instance) => {
+        if (filter === "running" && !instance.isRunning) return false;
+        if (filter === "missing" && instance.versionInstalled !== false) return false;
+        if (!keyword) return true;
+        return (
+          instance.name.toLowerCase().includes(keyword) ||
+          instance.gameVersion.toLowerCase().includes(keyword) ||
+          loaderLabel(instance.loader).toLowerCase().includes(keyword)
+        );
+      })
+      .sort((a, b) => b.lastPlayedAtMs - a.lastPlayedAtMs);
+  }, [instances, filter, query]);
 
   /**
    * 模组检查：本地只读、不联网，所以可以随手点。
-   *
-   * 结果按严重级别排序展示，每条都带文件名和"为什么"——
-   * 只给结论不附证据的诊断等于让用户猜。
+   * 结果按严重级别排序展示，每条都带文件名和「为什么」——只给结论不附证据等于让用户猜。
    */
   const openModScan = async (instance: Instance) => {
     let report: ModScanReport;
@@ -94,11 +124,10 @@ export default function Instances() {
     });
   };
 
-  /** 选一个本地 .mrpack 导入：后端会连带补齐原版/加载器并建实例。 */
-  const importModpack = async () => {
+  /** 选一个本地 .mrpack 导入：后端会连带补齐原版 / 加载器并建实例。 */
+  const importModpackFile = async () => {
     const path = await pickFile("选择整合包", ["mrpack", "zip"]);
     if (!path) return;
-    // 两种格式都由 Core 识别：.mrpack 读 modrinth.index.json，CurseForge zip 读 manifest.json
     runner({
       title: "导入整合包",
       run: (onEvent) => installModpack(onEvent, { modpackPath: path }),
@@ -106,63 +135,174 @@ export default function Instances() {
     });
   };
 
+  const launchInstance = (instance: Instance) => {
+    selectInstance(instance.instanceId);
+    void start(instance.instanceId).catch((error) =>
+      notify(`启动失败：${String(error)}`, "error"),
+    );
+  };
+
+  /** 删除确认：先问「文件怎么处理」，再执行；不可逆动作必须走确认框。 */
+  const removeInstance = async (instance: Instance) => {
+    let deleteFiles = false;
+    const confirmed = await dialog.confirm({
+      title: `删除实例「${instance.name}」`,
+      message: <DeleteModeBody onChange={(value) => { deleteFiles = value; }} />,
+      confirmLabel: "删除",
+      danger: true,
+    });
+    if (!confirmed) return;
+    try {
+      const result = await deleteInstance(instance.instanceId, deleteFiles);
+      if (result.deleted) {
+        notify("实例已删除");
+        setDetailId((current) => (current === instance.instanceId ? null : current));
+        void reloadInstances();
+      } else {
+        notify(`未能删除：${result.reason}`, "error");
+      }
+    } catch (error) {
+      notify(`删除失败：${String(error)}`, "error");
+    }
+  };
+
+  const empty = !instancesLoading && instances.length === 0;
+
   return (
-    <div className="page">
-      <header className="page-header">
-        <div>
-          <h1>实例管理</h1>
-          <p className="page-subtitle">
-            每个实例都是一份独立或共享的游戏目录；版本隔离默认开启，多实例互不干扰。
-          </p>
-        </div>
-        <div className="page-actions">
-          <Button variant="tonal" icon="plus" onClick={() => setCreateOpen(true)}>
+    <PageShell
+      title="实例管理"
+      subtitle="每个实例是一份独立的版本 + 加载器 + 模组组合。"
+      actions={
+        <>
+          <Button
+            variant={empty ? "outlined" : "filled"}
+            icon="plus"
+            onClick={() => setCreateOpen(true)}
+          >
             新建实例
           </Button>
-          <Button variant="outlined" icon="package" onClick={() => void importModpack()}>
+          <Button variant="outlined" icon="package" onClick={() => void importModpackFile()}>
             导入整合包
           </Button>
-          <Button variant="outlined" icon="refresh" onClick={() => void reloadInstances()}>
-            刷新
+          <IconButton
+            icon="refresh"
+            label="刷新实例列表"
+            onClick={() => void reloadInstances()}
+          />
+        </>
+      }
+      toolbar={
+        instances.length > 0 ? (
+          <div className="inst-toolbar">
+            <label className="search-field inst-search">
+              <Icon name="search" size={16} />
+              <input
+                type="search"
+                aria-label="搜索实例"
+                placeholder="搜索实例、版本或加载器"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+            </label>
+            <Segmented<StatusFilter>
+              value={filter}
+              onChange={setFilter}
+              options={[
+                { value: "all", label: `全部 ${instances.length}` },
+                { value: "running", label: `运行中 ${runningCount}` },
+                { value: "missing", label: `版本缺失 ${missingCount}` },
+              ]}
+            />
+            <span className="inst-toolbar-hint">按上次游玩排序</span>
+          </div>
+        ) : undefined
+      }
+    >
+      {coreError && instances.length > 0 && (
+        <div className="banner banner-error" role="alert">
+          <Icon name="warning" size={16} />
+          <span className="grow">Core 未连接：下面的实例是上次读取的结果，启动与编辑暂不可用。</span>
+          <Button variant="text" icon="refresh" onClick={() => void reconnect()}>
+            重新连接
           </Button>
-        </div>
-      </header>
-
-      {instancesLoading && (
-        <div className="instance-grid">
-          {[0, 1, 2, 3].map((index) => (
-            <Skeleton height={148} key={index} />
-          ))}
         </div>
       )}
 
-      {!instancesLoading && instances.length === 0 && (
+      {instancesLoading ? (
+        <LoadingState label="正在读取实例…" rows={4} />
+      ) : coreError && instances.length === 0 ? (
+        <ErrorState
+          title="无法读取实例列表"
+          message="实例数据保存在 Core 里；Core 断开时启动器只保留界面。连接恢复后列表会自动出现，也可以点「重试」立即重连。"
+          onRetry={() => void reconnect()}
+        />
+      ) : instances.length === 0 ? (
         <EmptyState
-          icon="grid"
           title="还没有实例"
-          description="新建一个实例绑定游戏版本，或到「资源下载」页安装游戏。"
+          description="实例 = 版本 + 加载器 + 模组目录。先安装一个游戏版本，启动器会为它建一个实例；也可以手动新建。"
           action={
-            <Button icon="plus" onClick={() => setCreateOpen(true)}>
-              新建实例
+            <Button variant="filled" icon="download" onClick={() => navigate("download")}>
+              安装第一个版本
+            </Button>
+          }
+          secondaryAction={
+            <Button variant="outlined" icon="plus" onClick={() => setCreateOpen(true)}>
+              手动新建
             </Button>
           }
         />
-      )}
-
-      <div className="instance-grid">
-        {instances.map((instance) => (
-          <InstanceCard
-            key={instance.instanceId}
-            instance={instance}
-            onOpen={() => setDetailId(instance.instanceId)}
-            onScanMods={() => void openModScan(instance)}
+      ) : (
+        <section className="inst-section">
+          <SectionHeader
+            title="全部实例"
+            count={filtered.length}
+            subtitle={
+              filter === "all" && !query.trim()
+                ? "行内动作直接可用；点名称打开设置抽屉。"
+                : `筛选结果：${filtered.length} / ${instances.length} 个实例。`
+            }
           />
-        ))}
-        <button type="button" className="instance-add" onClick={() => setCreateOpen(true)}>
-          <Icon name="plus" size={22} />
-          <span>新建实例</span>
-        </button>
-      </div>
+
+          {filtered.length === 0 ? (
+            <div className="inst-no-match" role="status">
+              <Icon name="search" size={16} />
+              <span className="grow">没有匹配的实例：换个关键词，或清除筛选条件。</span>
+              <Button
+                variant="text"
+                onClick={() => {
+                  setQuery("");
+                  setFilter("all");
+                }}
+              >
+                清除筛选
+              </Button>
+            </div>
+          ) : (
+            <div className="inst-table">
+              <div className="inst-table-head" aria-hidden="true">
+                <div className="inst-table-head-main">
+                  <span>名称</span>
+                  <span>版本</span>
+                  <span>加载器</span>
+                  <span>上次游玩</span>
+                  <span className="inst-col-status">状态</span>
+                </div>
+                <div className="inst-table-head-actions">操作</div>
+              </div>
+              {filtered.map((instance) => (
+                <InstanceRow
+                  key={instance.instanceId}
+                  instance={instance}
+                  onOpen={() => setDetailId(instance.instanceId)}
+                  onLaunch={() => launchInstance(instance)}
+                  onScan={() => void openModScan(instance)}
+                  onDelete={() => void removeInstance(instance)}
+                />
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       {detail && (
         <InstanceDetailDrawer
@@ -170,10 +310,7 @@ export default function Instances() {
           instance={detail}
           onClose={() => setDetailId(null)}
           onChanged={() => void reloadInstances()}
-          onDeleted={() => {
-            setDetailId(null);
-            void reloadInstances();
-          }}
+          onDelete={() => void removeInstance(detail)}
         />
       )}
 
@@ -187,76 +324,191 @@ export default function Instances() {
           }}
         />
       )}
-    </div>
+    </PageShell>
   );
 }
 
+type StatusFilter = "all" | "running" | "missing";
+
 // ---------------------------------------------------------------------------
-//  实例卡片
+//  列表行
 // ---------------------------------------------------------------------------
 
-function InstanceCard({
+function InstanceRow({
   instance,
   onOpen,
-  onScanMods,
+  onLaunch,
+  onScan,
+  onDelete,
 }: {
   instance: Instance;
   onOpen: () => void;
-  onScanMods: () => void;
+  onLaunch: () => void;
+  onScan: () => void;
+  onDelete: () => void;
 }) {
-  const { start } = useLaunch();
-  const { selectInstance } = useStore();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuUp, setMenuUp] = useState(false);
+
+  const status = instance.isRunning
+    ? { tone: "success", label: "运行中" }
+    : instance.versionInstalled === false
+      ? { tone: "danger", label: "版本缺失" }
+      : { tone: "idle", label: "已停止" };
+
+  const loaderText =
+    instance.loader === "vanilla"
+      ? "原版"
+      : `${loaderLabel(instance.loader)}${instance.loaderVersion ? ` ${instance.loaderVersion}` : ""}`;
+
+  const closeMenu = () => setMenuOpen(false);
 
   return (
-    <article className={`instance-card${instance.isRunning ? " running" : ""}`}>
-      <header className="instance-card-head" onClick={onOpen} role="button" tabIndex={0}
-        onKeyDown={(event) => { if (event.key === "Enter") onOpen(); }}>
+    <article className="instance-card">
+      <div
+        className="instance-card-head"
+        role="button"
+        tabIndex={0}
+        aria-label={`打开实例「${instance.name}」的设置`}
+        onClick={onOpen}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            onOpen();
+          }
+        }}
+      >
         <InstanceIcon
           loader={instance.loader}
           gameVersion={instance.gameVersion}
           iconDataUrl={instance.iconDataUrl}
           defaultIconKey={instance.defaultIconKey}
           seed={instance.instanceId}
-          size={40}
+          size={20}
         />
-        <div className="instance-card-title">
-          <div className="instance-card-name" title={instance.name}>{instance.name}</div>
-          <div className="instance-card-meta">
-            {instance.gameVersion}
-            {instance.loader !== "vanilla" && ` · ${loaderLabel(instance.loader)}`}
-          </div>
-        </div>
-        {instance.isRunning && <Badge tone="success">运行中</Badge>}
-        {instance.versionInstalled === false && <Badge tone="error">版本缺失</Badge>}
-      </header>
-
-      <div className="instance-card-body">
-        <span className="chip">{instance.modCount} 模组</span>
-        <span className="chip">内存 {instance.maxMemoryMb} MB</span>
-        <span className="chip">{instance.isolated ? "隔离" : "共享"}</span>
+        <span className="inst-name" title={instance.name}>
+          {instance.name}
+        </span>
+        <span className="inst-cell inst-version tabular" title={`游戏版本 ${instance.gameVersion}`}>
+          {instance.gameVersion}
+        </span>
+        <span className="inst-cell inst-loader" title={loaderText}>
+          {loaderText}
+        </span>
+        <span className="inst-cell inst-played tabular">
+          {instance.lastPlayedAtMs > 0 ? formatRelativeTime(instance.lastPlayedAtMs) : "从未游玩"}
+        </span>
+        <span className={`inst-cell inst-status is-${status.tone}`}>
+          <span className="inst-status-dot" aria-hidden="true" />
+          {status.label}
+        </span>
       </div>
 
-      <footer className="instance-card-foot">
-        <span className="muted">
-          {instance.lastPlayedAtMs > 0
-            ? `上次游玩 ${formatRelativeTime(instance.lastPlayedAtMs)} · ${formatPlayTime(instance.totalPlayTimeMs)}`
-            : "从未游玩"}
-        </span>
-        <div className="instance-card-actions">
-          <IconButton
-            icon="play"
-            label="启动"
-            filled
-            onClick={() => {
-              selectInstance(instance.instanceId);
-              void start(instance.instanceId);
+      <div className="instance-card-actions">
+        <IconButton
+          icon="play"
+          label="启动"
+          size={16}
+          disabled={instance.isRunning}
+          onClick={onLaunch}
+        />
+        <IconButton icon="bug" label="检查模组" size={16} onClick={onScan} />
+        <IconButton
+          icon="moreH"
+          label="更多操作"
+          size={16}
+          active={menuOpen}
+          onClick={(event) => {
+            setMenuUp(window.innerHeight - event.currentTarget.getBoundingClientRect().bottom < 220);
+            setMenuOpen((open) => !open);
+          }}
+        />
+        {menuOpen && (
+          <RowMenu
+            up={menuUp}
+            onClose={closeMenu}
+            onLaunch={() => {
+              closeMenu();
+              onLaunch();
+            }}
+            onScan={() => {
+              closeMenu();
+              onScan();
+            }}
+            onEdit={() => {
+              closeMenu();
+              onOpen();
+            }}
+            onDelete={() => {
+              closeMenu();
+              onDelete();
             }}
           />
-          <IconButton icon="bug" label="检查模组" onClick={onScanMods} />
-          <IconButton icon="pen" label="设置" onClick={onOpen} />
-        </div>
-      </footer>
+        )}
+      </div>
     </article>
+  );
+}
+
+function RowMenu({
+  up,
+  onLaunch,
+  onScan,
+  onEdit,
+  onDelete,
+  onClose,
+}: {
+  up: boolean;
+  onLaunch: () => void;
+  onScan: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const onPointerDown = (event: MouseEvent) => {
+      if (ref.current && event.target instanceof Node && !ref.current.contains(event.target)) {
+        onClose();
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [onClose]);
+
+  return (
+    <div className={`inst-menu${up ? " is-up" : ""}`} role="menu" aria-label="实例操作" ref={ref}>
+      <button type="button" role="menuitem" className="inst-menu-item" onClick={onLaunch}>
+        <Icon name="play" size={16} />
+        启动
+      </button>
+      <button type="button" role="menuitem" className="inst-menu-item" onClick={onScan}>
+        <Icon name="bug" size={16} />
+        检查模组
+      </button>
+      <button type="button" role="menuitem" className="inst-menu-item" onClick={onEdit}>
+        <Icon name="pen" size={16} />
+        编辑实例
+      </button>
+      <div className="inst-menu-sep" />
+      <button
+        type="button"
+        role="menuitem"
+        className="inst-menu-item is-danger"
+        onClick={onDelete}
+      >
+        <Icon name="trash" size={16} />
+        删除实例
+      </button>
+    </div>
   );
 }
 
@@ -270,12 +522,12 @@ function InstanceDetailDrawer({
   instance,
   onClose,
   onChanged,
-  onDeleted,
+  onDelete,
 }: {
   instance: Instance;
   onClose: () => void;
   onChanged: () => void;
-  onDeleted: () => void;
+  onDelete: () => void;
 }) {
   const [tab, setTab] = useState<DetailTab>("game");
   const notify = useSnackbar();
@@ -290,7 +542,8 @@ function InstanceDetailDrawer({
     [draft, instance],
   );
 
-  const patch = (partial: Partial<InstanceDraft>) => setDraft((current) => ({ ...current, ...partial }));
+  const patch = (partial: Partial<InstanceDraft>) =>
+    setDraft((current) => ({ ...current, ...partial }));
 
   const save = async () => {
     setSaving(true);
@@ -318,44 +571,9 @@ function InstanceDetailDrawer({
     }
   };
 
-  const confirmDelete = async () => {
-    const deleteFiles = await dialog.confirm({
-      title: `删除实例「${instance.name}」`,
-      message: (
-        <div className="dialog-message">
-          <p>决定如何处理磁盘上的游戏文件：</p>
-          <label className="dialog-option">
-            <input type="radio" name="delete-mode" defaultChecked={false} id="delete-keep" />
-            仅从列表移除（保留文件，之后可重新扫描）
-          </label>
-          <label className="dialog-option">
-            <input type="radio" name="delete-mode" id="delete-files" />
-            同时删除版本目录（version JSON / 模组 / 存档）
-          </label>
-        </div>
-      ),
-      confirmLabel: "删除",
-      danger: true,
-    });
-    if (!deleteFiles) return;
-    const deleteGameFiles =
-      document.querySelector<HTMLInputElement>("#delete-files")?.checked ?? false;
-    try {
-      const result = await deleteInstance(instance.instanceId, deleteGameFiles);
-      if (result.deleted) {
-        notify("实例已删除");
-        onDeleted();
-      } else {
-        notify(`未能删除：${result.reason}`, "error");
-      }
-    } catch (error) {
-      notify(`删除失败：${String(error)}`, "error");
-    }
-  };
-
   const openClone = () => {
     let name = `${instance.name} 副本`;
-    const close = dialog.showDialog({
+    dialog.showDialog({
       title: "克隆实例",
       children: (
         <CloneBody
@@ -382,7 +600,6 @@ function InstanceDetailDrawer({
         },
       ],
     });
-    void close;
   };
 
   const downloadFiles = () => {
@@ -394,9 +611,7 @@ function InstanceDetailDrawer({
   };
 
   /**
-   * 导出整合包。
-   *
-   * 包名与版本号是给「别人装的时候」看的元数据，所以先问清楚；
+   * 导出整合包：包名与版本号是给「别人装的时候」看的元数据，所以先问清楚；
    * 真正的落盘位置交给原生另存为对话框（用户取消就什么都不做）。
    */
   const runExport = async (form: ExportForm) => {
@@ -457,15 +672,15 @@ function InstanceDetailDrawer({
   return (
     <>
       <div className="drawer-overlay" onClick={onClose} />
-      <aside className="drawer scrollbar-slim">
+      <aside className="drawer" aria-label={`实例设置 · ${instance.name}`}>
         <header className="drawer-head">
           <InstanceIcon
             loader={instance.loader}
             gameVersion={instance.gameVersion}
             iconDataUrl={instance.iconDataUrl}
-          defaultIconKey={instance.defaultIconKey}
+            defaultIconKey={instance.defaultIconKey}
             seed={instance.instanceId}
-            size={44}
+            size={36}
           />
           <div className="drawer-title">
             <h2>{instance.name}</h2>
@@ -473,6 +688,12 @@ function InstanceDetailDrawer({
               {instance.gameVersion}
               {instance.loader !== "vanilla" &&
                 ` · ${loaderLabel(instance.loader)}${instance.loaderVersion ? " " + instance.loaderVersion : ""}`}
+              {instance.isRunning && (
+                <>
+                  {" · "}
+                  <Badge tone="success">运行中</Badge>
+                </>
+              )}
             </p>
           </div>
           <IconButton icon="close" label="关闭" onClick={onClose} />
@@ -490,17 +711,22 @@ function InstanceDetailDrawer({
             启动
           </Button>
           {instance.loader === "vanilla" && (
-            <Button variant="tonal" icon="download" onClick={downloadFiles}>
+            <Button variant="outlined" icon="download" onClick={downloadFiles}>
               下载游戏文件
             </Button>
           )}
-          <Button variant="tonal" icon="copy" onClick={openClone}>
+          <Button variant="outlined" icon="copy" onClick={openClone}>
             克隆
           </Button>
-          <Button variant="tonal" icon="package" onClick={openExport}>
+          <Button variant="outlined" icon="package" onClick={openExport}>
             导出整合包
           </Button>
-          <Button variant="danger" icon="trash" onClick={() => void confirmDelete()}>
+          <Button
+            variant="text"
+            className="inst-danger-text"
+            icon="trash"
+            onClick={onDelete}
+          >
             删除
           </Button>
         </div>
@@ -518,11 +744,11 @@ function InstanceDetailDrawer({
         <div className="drawer-body">
           {tab === "game" && (
             <>
-              <div className="setting-row">
+              <div className="setting-row static">
                 <span className="setting-text">
                   <span className="setting-label">实例图标</span>
                   <span className="setting-desc">
-                    不设图标时，按加载器与版本号自动生成辨识色块。
+                    不设图标时，按加载器与版本号自动生成辨识图标。
                   </span>
                 </span>
                 <div className="setting-control icon-picker">
@@ -531,10 +757,10 @@ function InstanceDetailDrawer({
                     gameVersion={instance.gameVersion}
                     iconPath={draft.iconPath}
                     seed={instance.instanceId}
-                    size={44}
+                    size={32}
                   />
                   <Button
-                    variant="tonal"
+                    variant="outlined"
                     icon="image"
                     onClick={async () => {
                       const path = await pickFile("选择实例图标", ["png", "jpg", "jpeg", "webp"]);
@@ -562,7 +788,6 @@ function InstanceDetailDrawer({
                 step={256}
                 value={draft.maxMemoryMb}
                 onChange={(maxMemoryMb) => patch({ maxMemoryMb })}
-                format={(value) => `${value} MB`}
               />
               <Slider
                 label="最小内存 (MB)"
@@ -571,7 +796,6 @@ function InstanceDetailDrawer({
                 step={128}
                 value={Math.min(draft.minMemoryMb, draft.maxMemoryMb)}
                 onChange={(minMemoryMb) => patch({ minMemoryMb })}
-                format={(value) => `${value} MB`}
               />
               <div className="field-pair">
                 <TextField
@@ -593,10 +817,19 @@ function InstanceDetailDrawer({
                 checked={draft.isolated}
                 onChange={(isolated) => patch({ isolated })}
               />
-              <div className="setting-row">
+              <div className="setting-row static">
                 <span className="setting-text">
                   <span className="setting-label">游戏目录</span>
                   <span className="setting-desc mono selectable">{instance.minecraftDir}</span>
+                </span>
+              </div>
+              <div className="setting-row static">
+                <span className="setting-text">
+                  <span className="setting-label">游玩记录</span>
+                  <span className="setting-desc">
+                    上次游玩 {formatRelativeTime(instance.lastPlayedAtMs)} · 累计{" "}
+                    <span className="tabular">{formatPlayTime(instance.totalPlayTimeMs)}</span>
+                  </span>
                 </span>
               </div>
             </>
@@ -661,7 +894,7 @@ interface InstanceDraft {
   notes: string;
   extraJvmArgs: string;
   extraGameArgs: string;
-  /** 空串 = 使用自动生成的加载器色块。 */
+  /** 空串 = 使用自动生成的加载器图标。 */
   iconPath: string;
 }
 
@@ -686,6 +919,40 @@ function splitArgs(text: string): string[] {
     .split("\n")
     .map((line) => line.trim())
     .filter((line) => line.length > 0);
+}
+
+/** 删除确认里的「文件怎么处理」选项。 */
+function DeleteModeBody({ onChange }: { onChange: (deleteFiles: boolean) => void }) {
+  const [mode, setMode] = useState<"keep" | "files">("keep");
+  return (
+    <div className="dialog-message">
+      <p>决定如何处理磁盘上的游戏文件：</p>
+      <label className="dialog-option">
+        <input
+          type="radio"
+          name="delete-mode"
+          checked={mode === "keep"}
+          onChange={() => {
+            setMode("keep");
+            onChange(false);
+          }}
+        />
+        仅从列表移除（保留文件，之后可重新扫描）
+      </label>
+      <label className="dialog-option">
+        <input
+          type="radio"
+          name="delete-mode"
+          checked={mode === "files"}
+          onChange={() => {
+            setMode("files");
+            onChange(true);
+          }}
+        />
+        同时删除版本目录（版本 JSON / 模组 / 存档）
+      </label>
+    </div>
+  );
 }
 
 /** 导出表单的当前值（对话框动作里读的就是这一份）。 */
@@ -736,7 +1003,13 @@ function ExportBody({ initialName, form }: { initialName: string; form: ExportFo
   );
 }
 
-function CloneBody({ initialName, onChange }: { initialName: string; onChange: (value: string) => void }) {
+function CloneBody({
+  initialName,
+  onChange,
+}: {
+  initialName: string;
+  onChange: (value: string) => void;
+}) {
   const [name, setName] = useState(initialName);
   return (
     <div className="dialog-form">
@@ -776,7 +1049,12 @@ function JavaPicker({
   }, [gameVersion]);
 
   if (runtimes === null) {
-    return <Skeleton height={120} />;
+    return (
+      <div className="java-picker">
+        <Skeleton height={32} />
+        <Skeleton height={120} />
+      </div>
+    );
   }
 
   return (
@@ -794,7 +1072,13 @@ function JavaPicker({
           </option>
         ))}
       </Select>
+
       <div className="java-list">
+        {runtimes.length === 0 && (
+          <div className="java-list-empty muted">
+            没有扫描到 Java。去「设置 → Java」安装一个，再回来选择。
+          </div>
+        )}
         {runtimes.map((runtime) => (
           <button
             key={runtime.path}
@@ -802,7 +1086,15 @@ function JavaPicker({
             className={`java-row${value === runtime.path ? " selected" : ""}`}
             onClick={() => onChange(runtime.path)}
           >
-            <span className={`java-badge score-${runtime.suitabilityScore >= 80 ? "good" : runtime.suitabilityScore >= 50 ? "fair" : "poor"}`}>
+            <span
+              className={`java-badge score-${
+                runtime.suitabilityScore >= 80
+                  ? "good"
+                  : runtime.suitabilityScore >= 50
+                    ? "fair"
+                    : "poor"
+              } tabular`}
+            >
               {runtime.majorVersion}
             </span>
             <span className="java-row-main">
@@ -810,12 +1102,15 @@ function JavaPicker({
                 {runtime.vendor} · {runtime.versionString}
                 {runtime.isRecommended && <span className="chip chip-primary">推荐</span>}
               </span>
-              <span className="java-row-path mono">{runtime.path}</span>
+              <span className="java-row-path" title={runtime.path}>
+                {runtime.path}
+              </span>
             </span>
-            <span className="muted tabular">{runtime.suitabilityScore} 分</span>
+            <span className="java-row-score muted tabular">{runtime.suitabilityScore} 分</span>
           </button>
         ))}
       </div>
+
       <TextField
         label="自定义 Java 路径"
         placeholder="留空使用上面的选择"
@@ -857,7 +1152,6 @@ function CreateInstanceDialog({
   const runner = useInstallRunner();
 
   // 用设置页里的「新实例默认值」预填：用户不动就等于接受默认，动了就覆盖。
-  // 拿不到时静默退回本地缺省，不拦创建流程。
   useEffect(() => {
     let alive = true;
     void getInstanceDefaults()
@@ -914,7 +1208,8 @@ function CreateInstanceDialog({
       return;
     }
     setBusy(true);
-    const instanceName = name.trim() || defaultInstanceName(selectedVersion.id, loader, loaderVersion);
+    const instanceName =
+      name.trim() || defaultInstanceName(selectedVersion.id, loader, loaderVersion);
     void (async () => {
       try {
         const instance = await createInstance(instanceName, selectedVersion.id, memory);
@@ -948,14 +1243,21 @@ function CreateInstanceDialog({
   };
 
   return (
-    <div className="dialog-overlay" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <div className="dialog" style={{ width: 640 }} role="dialog" aria-label="新建实例">
+    <div
+      className="dialog-overlay"
+      onMouseDown={(event) => event.target === event.currentTarget && onClose()}
+    >
+      <div className="dialog" style={{ width: 680 }} role="dialog" aria-label="新建实例">
         <header className="dialog-head">
           <div>
             <h2 className="dialog-title">新建实例</h2>
             <p className="dialog-subtitle">
               选择游戏版本与加载器；文件可以在创建后立即下载。
-              {source && <span className="muted">（清单来源：{source === "bmclapi" ? "BMCLAPI 镜像" : "Mojang 官方"}）</span>}
+              {source && (
+                <span className="muted">
+                  （清单来源：{source === "bmclapi" ? "BMCLAPI 镜像" : "Mojang 官方"}）
+                </span>
+              )}
             </p>
           </div>
           <IconButton icon="close" label="关闭" onClick={onClose} />
@@ -973,19 +1275,20 @@ function CreateInstanceDialog({
                     { value: "all", label: "含快照" },
                   ]}
                 />
-                <div className="search-field slim">
+                <label className="search-field slim">
                   <Icon name="search" size={14} />
                   <input
                     placeholder="搜索版本…"
+                    aria-label="搜索版本"
                     value={versionQuery}
                     onChange={(event) => setVersionQuery(event.target.value)}
                   />
-                </div>
+                </label>
               </div>
               <div className="version-list scrollbar-slim">
                 {versions === null && <Skeleton height={200} />}
                 {versions !== null && filteredVersions.length === 0 && (
-                  <div className="muted" style={{ padding: 12 }}>没有匹配的版本</div>
+                  <div className="version-empty muted">没有匹配的版本</div>
                 )}
                 {filteredVersions.map((version) => (
                   <button
@@ -994,11 +1297,17 @@ function CreateInstanceDialog({
                     className={`version-row${selectedVersion?.id === version.id ? " selected" : ""}`}
                     onClick={() => setSelectedVersion(version)}
                   >
-                    <span className="version-row-id">{version.id}</span>
+                    <span className="version-row-id tabular">{version.id}</span>
                     <span className={`version-kind kind-${version.kind}`}>
-                      {version.kind === "release" ? "正式" : version.kind === "snapshot" ? "快照" : "旧版"}
+                      {version.kind === "release"
+                        ? "正式"
+                        : version.kind === "snapshot"
+                          ? "快照"
+                          : "旧版"}
                     </span>
-                    <span className="muted">{new Date(version.releasedAtMs).toLocaleDateString()}</span>
+                    <span className="version-row-date muted tabular">
+                      {new Date(version.releasedAtMs).toLocaleDateString()}
+                    </span>
                   </button>
                 ))}
               </div>
@@ -1021,7 +1330,11 @@ function CreateInstanceDialog({
 
               <TextField
                 label="实例名称"
-                placeholder={selectedVersion ? defaultInstanceName(selectedVersion.id, loader, loaderVersion) : "先选择版本"}
+                placeholder={
+                  selectedVersion
+                    ? defaultInstanceName(selectedVersion.id, loader, loaderVersion)
+                    : "先选择版本"
+                }
                 value={name}
                 onChange={(event) => setName(event.target.value)}
               />
@@ -1041,8 +1354,10 @@ function CreateInstanceDialog({
               {loader !== "vanilla" && (
                 <Select
                   label={
-                    loader === "fabric" ? "Fabric Loader 版本"
-                      : loader === "quilt" ? "Quilt Loader 版本"
+                    loader === "fabric"
+                      ? "Fabric Loader 版本"
+                      : loader === "quilt"
+                        ? "Quilt Loader 版本"
                         : "Forge 版本"
                   }
                   value={loaderVersion}
@@ -1078,7 +1393,11 @@ function CreateInstanceDialog({
               />
               <Switch
                 label="立即下载游戏文件"
-                description={loader === "fabric" ? "原版与 Fabric 将依次下载安装" : "创建后立即开始下载（可跳过，稍后在实例里下载）"}
+                description={
+                  loader === "fabric"
+                    ? "原版与 Fabric 将依次下载安装"
+                    : "创建后立即开始下载（可跳过，稍后在实例里下载）"
+                }
                 checked={installNow}
                 onChange={setInstallNow}
               />
@@ -1099,7 +1418,11 @@ function CreateInstanceDialog({
   );
 }
 
-function defaultInstanceName(versionId: string, loader: CreateLoader, loaderVersion: string): string {
+function defaultInstanceName(
+  versionId: string,
+  loader: CreateLoader,
+  loaderVersion: string,
+): string {
   if (loader === "vanilla" || !loaderVersion) {
     return versionId;
   }
@@ -1108,11 +1431,12 @@ function defaultInstanceName(versionId: string, loader: CreateLoader, loaderVers
     ? `${versionId}-forge-${loaderVersion}`
     : `${versionId}-${loader}-${loaderVersion}`;
 }
+
 // ---------------------------------------------------------------------------
 //  模组检查报告
 // ---------------------------------------------------------------------------
 
-/** 把报告按严重级别渲染；每条都给出文件名与原因，而不是只说"有问题"。 */
+/** 把报告按严重级别渲染；每条都给出文件名与原因，而不是只说「有问题」。 */
 function ModScanBody({ report }: { report: ModScanReport }) {
   if (report.issues.length === 0) {
     return (
@@ -1137,7 +1461,13 @@ function ModScanBody({ report }: { report: ModScanReport }) {
         >
           <div className="modscan-head">
             <Icon
-              name={issue.severity === "FATAL" ? "error" : issue.severity === "WARNING" ? "warning" : "info"}
+              name={
+                issue.severity === "FATAL"
+                  ? "error"
+                  : issue.severity === "WARNING"
+                    ? "warning"
+                    : "info"
+              }
               size={16}
             />
             <span className="modscan-title">{issue.title}</span>

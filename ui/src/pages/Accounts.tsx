@@ -20,15 +20,13 @@ import {
 import { Icon } from "../icons";
 import { navigate } from "../nav";
 import { useStore } from "../state/store";
+import { EmptyState as DesignEmptyState, PageShell, LoadingState, SectionHeader } from "../design";
 import {
   Badge,
   Button,
   Card,
-  CardTitle,
-  EmptyState,
   IconButton,
   ListRow,
-  Skeleton,
   TextField,
   useDialog,
   useSnackbar,
@@ -36,8 +34,11 @@ import {
 import { PlayerHead } from "../PlayerHead";
 
 /**
- * 账户（对应 HMCL 账户页）：离线账户 + 外置认证（authlib-injector）。
+ * 账户（对应 HMCL 账户页）：微软正版 + 离线账户 + 外置认证（authlib-injector）。
  * 令牌只在 Core 侧流转，界面永远看不到。
+ *
+ * 主次：整页只有一个填充主操作「微软正版登录」；离线账户是次按钮，
+ * 添加认证服务器是文本动作——不再出现三个同权重的填色按钮。
  */
 export default function Accounts() {
   const { accounts, reloadAccounts } = useStore();
@@ -61,7 +62,7 @@ export default function Accounts() {
     dialog.showDialog({
       title: "添加离线账户",
       subtitle: "UUID 由用户名派生（与官方启动器/HMCL 规则一致），存档互通。",
-      width: 420,
+      width: 480,
       children: (
         <div className="dialog-form">
           <TextField
@@ -119,7 +120,7 @@ export default function Accounts() {
             value={state.name}
             onChange={(event) => (state.name = event.target.value)}
           />
-          <p className="muted">登记时会联网探测服务器元数据；之后即可用该服务器的账号登录。</p>
+          <p className="dialog-help">登记时会联网探测服务器元数据；之后即可用该服务器的账号登录。</p>
         </div>
       ),
       actions: [
@@ -158,8 +159,8 @@ export default function Accounts() {
   const openMicrosoftLogin = () => {
     const close = dialog.showDialog({
       title: "微软正版登录",
-      subtitle: "用你自己的 Azure 应用走标准 OAuth：浏览器登录完成后自动回到启动器。",
-      width: 620,
+      subtitle: "标准 OAuth 两种流程：浏览器登录完成后自动回到启动器，不用复制任何东西。",
+      width: 560,
       children: (
         <MicrosoftLoginWizard
           onSuccess={(account) => {
@@ -178,7 +179,7 @@ export default function Accounts() {
     dialog.showDialog({
       title: `登录 ${server.name}`,
       subtitle: server.apiRoot,
-      width: 440,
+      width: 480,
       children: (
         <div className="dialog-form">
           <TextField
@@ -195,7 +196,7 @@ export default function Accounts() {
             onChange={(event) => (state.password = event.target.value)}
             icon="key"
           />
-          <p className="muted">
+          <p className="dialog-help">
             密码只发送给该服务器（Yggdrasil authenticate）；令牌由 Core 保管，界面不会显示。
             没有账号？
             <a className="selectable" href={server.registerUrl} target="_blank" rel="noreferrer">
@@ -228,124 +229,138 @@ export default function Accounts() {
   };
 
   return (
-    <div className="page">
-      <header className="page-header">
-        <div>
-          <h1>账户</h1>
-          <p className="page-subtitle">
-            支持微软正版、离线账户与 authlib-injector 外置认证；令牌只在 Core 内，界面永远看不到。
-          </p>
-        </div>
-        <div className="page-actions">
-          <Button variant="tonal" icon="server" onClick={openAddServer}>
+    <PageShell
+      title="账户"
+      subtitle="微软正版、离线账户与 authlib-injector 外置认证；令牌只在 Core 内，界面永远看不到。"
+      actions={
+        <>
+          <Button variant="text" icon="server" onClick={openAddServer}>
             添加认证服务器
           </Button>
-          <Button variant="tonal" icon="user" onClick={openAddOffline}>
+          <Button variant="outlined" icon="user" onClick={openAddOffline}>
             添加离线账户
           </Button>
-          <Button icon="shield" onClick={openMicrosoftLogin}>
+          <Button variant="filled" icon="shield" onClick={openMicrosoftLogin}>
             微软正版登录
           </Button>
-        </div>
-      </header>
-
+        </>
+      }
+    >
       <div className="accounts-layout">
-        <Card>
-          <CardTitle icon="user">账户列表</CardTitle>
-          {accounts.length === 0 && (
-            <EmptyState
-              icon="user"
-              title="还没有账户"
-              description="用微软账号登录可用正版皮肤与联机；不想登录就加一个离线账户。"
-              action={
-                <Button variant="tonal" icon="shield" onClick={openMicrosoftLogin}>
-                  微软正版登录
-                </Button>
-              }
-            />
-          )}
-          <div className="account-list">
-            {accounts.map((account) => (
-              <AccountRow
-                key={account.accountId}
-                account={account}
-                onChanged={() => void reloadAccounts()}
-                onRefresh={async () => {
-                  try {
-                    await refreshAccount(account.accountId);
-                    notify(`已刷新 ${account.username} 的令牌`);
-                    void reloadAccounts();
-                  } catch (error) {
-                    notify(`刷新失败：${String(error)}`, "error");
-                  }
-                }}
-              />
-            ))}
-          </div>
-        </Card>
-
-        <Card>
-          <CardTitle icon="server">外置认证服务器</CardTitle>
-          {servers === null && <Skeleton height={80} />}
-          {servers !== null && servers.length === 0 && (
-            <EmptyState
-              icon="server"
-              title="尚未登记服务器"
-              description="把 LittleSkin 等外置认证站的 API Root 登记到这里。"
-              action={
-                <Button variant="tonal" icon="server" onClick={openAddServer}>
-                  添加服务器
-                </Button>
-              }
-            />
-          )}
-          <div className="account-list">
-            {servers?.map((server) => (
-              <ListRow
-                key={server.serverId}
-                icon={<Icon name="server" size={19} />}
-                title={
-                  <span className="row-title-wrap">
-                    {server.name}
-                    {server.reachable ? (
-                      <Badge tone="success">可达</Badge>
-                    ) : (
-                      <Badge tone="danger">不可达</Badge>
-                    )}
-                  </span>
+        <section className="accounts-section">
+          <SectionHeader
+            title="账户列表"
+            count={accounts.length > 0 ? String(accounts.length) : undefined}
+            subtitle="当前使用的账户决定启动游戏时的身份与皮肤。"
+          />
+          <Card>
+            {accounts.length === 0 ? (
+              <DesignEmptyState
+                title="还没有账户"
+                description="用微软账号登录可用正版皮肤与联机；不想登录就加一个离线账户，存档与联机都不受影响。"
+                action={
+                  <Button variant="filled" icon="shield" onClick={openMicrosoftLogin}>
+                    微软正版登录
+                  </Button>
                 }
-                subtitle={<span className="mono">{server.apiRoot}</span>}
-                trailing={
-                  <span className="row-actions">
-                    <Button variant="tonal" icon="key" onClick={() => openLogin(server)}>
-                      登录
-                    </Button>
-                    <IconButton
-                      icon="trash"
-                      label="移除服务器"
-                      onClick={() =>
-                        void dialog
-                          .confirm({
-                            title: `移除 ${server.name}`,
-                            message: "只移除登记信息，不影响已登录的账户。",
-                            confirmLabel: "移除",
-                            danger: true,
-                          })
-                          .then((yes) => {
-                            if (yes) {
-                              void removeExternalServer(server.serverId).then(() => loadServers());
-                            }
-                          })
+                secondaryAction={
+                  <Button variant="text" icon="user" onClick={openAddOffline}>
+                    添加离线账户
+                  </Button>
+                }
+              />
+            ) : (
+              <div className="account-list">
+                {accounts.map((account) => (
+                  <AccountRow
+                    key={account.accountId}
+                    account={account}
+                    onChanged={() => void reloadAccounts()}
+                    onRefresh={async () => {
+                      try {
+                        await refreshAccount(account.accountId);
+                        notify(`已刷新 ${account.username} 的令牌`);
+                        void reloadAccounts();
+                      } catch (error) {
+                        notify(`刷新失败：${String(error)}`, "error");
                       }
-                    />
-                  </span>
+                    }}
+                  />
+                ))}
+              </div>
+            )}
+          </Card>
+        </section>
+
+        <section className="accounts-section">
+          <SectionHeader
+            title="外置认证服务器"
+            count={servers && servers.length > 0 ? String(servers.length) : undefined}
+            subtitle="authlib-injector 站点（如 LittleSkin）：登记后可用该站账号登录。"
+          />
+          <Card>
+            {servers === null && <LoadingState label="正在读取已登记的认证服务器…" rows={2} />}
+            {servers !== null && servers.length === 0 && (
+              <DesignEmptyState
+                title="尚未登记服务器"
+                description="把 LittleSkin 等外置认证站的 API Root 登记到这里，就能用该站账号登录。"
+                action={
+                  <Button variant="outlined" icon="server" onClick={openAddServer}>
+                    添加认证服务器
+                  </Button>
                 }
               />
-            ))}
-          </div>
-        </Card>
+            )}
+            {servers !== null && servers.length > 0 && (
+              <div className="account-list">
+                {servers.map((server) => (
+                  <ListRow
+                    key={server.serverId}
+                    icon={<Icon name="server" size={20} />}
+                    title={
+                      <span className="server-title">
+                        {server.name}
+                        {server.reachable ? (
+                          <Badge tone="success">可达</Badge>
+                        ) : (
+                          <Badge tone="danger">不可达</Badge>
+                        )}
+                      </span>
+                    }
+                    subtitle={<span className="mono">{server.apiRoot}</span>}
+                    trailing={
+                      <span className="row-actions">
+                        <Button variant="text" icon="key" onClick={() => openLogin(server)}>
+                          登录
+                        </Button>
+                        <IconButton
+                          icon="trash"
+                          label="移除服务器"
+                          onClick={() =>
+                            void dialog
+                              .confirm({
+                                title: `移除 ${server.name}`,
+                                message: "只移除登记信息，不影响已登录的账户。",
+                                confirmLabel: "移除",
+                                danger: true,
+                              })
+                              .then((yes) => {
+                                if (yes) {
+                                  void removeExternalServer(server.serverId).then(() => loadServers());
+                                }
+                              })
+                          }
+                        />
+                      </span>
+                    }
+                  />
+                ))}
+              </div>
+            )}
+          </Card>
+        </section>
       </div>
-    </div>
+    </PageShell>
   );
 }
 
@@ -443,7 +458,7 @@ function MicrosoftLoginWizard({ onSuccess }: { onSuccess: (account: Account) => 
   if (checking) {
     return (
       <div className="msa-wizard">
-        <Skeleton height={72} />
+        <LoadingState label="正在读取登录配置…" rows={2} />
       </div>
     );
   }
@@ -452,12 +467,13 @@ function MicrosoftLoginWizard({ onSuccess }: { onSuccess: (account: Account) => 
     return (
       <div className="msa-wizard">
         <div className="banner banner-warning">
-          <Icon name="key" size={17} />
+          <Icon name="key" size={16} />
           <span>
             还没有配置 Azure 应用 ID。微软已经拦停「借别家启动器 client id + 手动粘贴授权码」的旧做法，
             所以现在必须用你自己的应用；而自建应用又要 Xbox 开发者计划获批才能登录 Minecraft。
           </span>
         </div>
+        <div className="msa-section-title">注册一个 Azure 应用（6 步）</div>
         <ol className="msa-steps">
           <li>
             打开 <code className="selectable">portal.azure.com</code> → 「Microsoft Entra ID」→
@@ -482,12 +498,9 @@ function MicrosoftLoginWizard({ onSuccess }: { onSuccess: (account: Account) => 
           </li>
           <li>把「应用程序(客户端) ID」这串 GUID 填到 设置 → 账户。</li>
         </ol>
-        <div className="row-actions">
-          <Button icon="settings" onClick={() => navigate({ page: "settings", tab: "accounts" })}>
-            去设置里填写
-          </Button>
+        <div className="msa-links">
           <Button
-            variant="tonal"
+            variant="outlined"
             icon="external"
             onClick={() =>
               void openExternalUrl("https://developer.microsoft.com/games/publish").catch(() => {})
@@ -495,10 +508,29 @@ function MicrosoftLoginWizard({ onSuccess }: { onSuccess: (account: Account) => 
           >
             Xbox 开发者计划
           </Button>
+          <Button
+            variant="text"
+            icon="external"
+            onClick={() => void openExternalUrl("https://aka.ms/AppRegInfo").catch(() => {})}
+          >
+            应用注册说明
+          </Button>
+          <Button
+            variant="text"
+            icon="external"
+            onClick={() => void openExternalUrl("https://portal.azure.com").catch(() => {})}
+          >
+            Azure 门户
+          </Button>
         </div>
-        <p className="muted">
-          在获批之前，离线账户与外置认证（LittleSkin 等）照常可用 —— 只是没有正版皮肤。
-        </p>
+        <div className="msa-foot">
+          <span className="msa-note">
+            在获批之前，离线账户与外置认证（LittleSkin 等）照常可用 —— 只是没有正版皮肤。
+          </span>
+          <Button icon="settings" onClick={() => navigate({ page: "settings", tab: "accounts" })}>
+            去设置里填写
+          </Button>
+        </div>
       </div>
     );
   }
@@ -509,22 +541,24 @@ function MicrosoftLoginWizard({ onSuccess }: { onSuccess: (account: Account) => 
         <button
           type="button"
           className={`msa-flow${flow === "loopback" ? " active" : ""}`}
+          aria-pressed={flow === "loopback"}
           onClick={() => setFlow("loopback")}
           disabled={phase === "running"}
         >
           <span className="msa-flow-title">
-            <Icon name="globe" size={15} /> 本机自动回调（推荐）
+            <Icon name="globe" size={16} /> 本机自动回调（推荐）
           </span>
           <span className="msa-flow-hint">浏览器登录完自动回来，不用抄任何东西</span>
         </button>
         <button
           type="button"
           className={`msa-flow${flow === "deviceCode" ? " active" : ""}`}
+          aria-pressed={flow === "deviceCode"}
           onClick={() => setFlow("deviceCode")}
           disabled={phase === "running"}
         >
           <span className="msa-flow-title">
-            <Icon name="key" size={15} /> 设备码
+            <Icon name="key" size={16} /> 设备码
           </span>
           <span className="msa-flow-hint">浏览器里输一次短码；本机回调被拦时用这个</span>
         </button>
@@ -539,11 +573,11 @@ function MicrosoftLoginWizard({ onSuccess }: { onSuccess: (account: Account) => 
 
       {userCode && (
         <div className="msa-code">
-          <span className="muted">在浏览器里输入这个代码</span>
-          <code className="msa-code-value selectable">{userCode}</code>
-          <div className="row-actions">
+          <span className="msa-code-label">在浏览器里输入这个代码</span>
+          <code className="msa-code-value selectable tabular">{userCode}</code>
+          <div className="msa-links">
             <Button
-              variant="tonal"
+              variant="outlined"
               icon="copy"
               onClick={() => {
                 void navigator.clipboard
@@ -556,7 +590,7 @@ function MicrosoftLoginWizard({ onSuccess }: { onSuccess: (account: Account) => 
             </Button>
             {verifyUri && (
               <Button
-                variant="tonal"
+                variant="text"
                 icon="external"
                 onClick={() => void openExternalUrl(verifyUri).catch(() => {})}
               >
@@ -569,31 +603,31 @@ function MicrosoftLoginWizard({ onSuccess }: { onSuccess: (account: Account) => 
 
       {browserUrl && (
         <div className="msa-url">
-          <span className="muted">登录页地址（没自动打开就点右边）</span>
+          <span className="msa-code-label">登录页地址（没自动打开就点右边）</span>
           <code className="selectable">{browserUrl}</code>
-          <span className="row-actions">
+          <div className="msa-links">
             <Button
-              variant="tonal"
+              variant="text"
               icon="external"
               onClick={() => void openExternalUrl(browserUrl).catch(() => {})}
             >
               重新打开
             </Button>
-          </span>
+          </div>
         </div>
       )}
 
       {phase === "failed" && (
         <div className="banner banner-error">
-          <Icon name="error" size={17} />
+          <Icon name="error" size={16} />
           <span>{error}</span>
         </div>
       )}
 
       {phase === "failed" && /Xbox 开发者|app registration|应用 ID 不被微软|未被批准/i.test(error) && (
-        <div className="row-actions">
+        <div className="msa-links">
           <Button
-            variant="tonal"
+            variant="text"
             icon="external"
             onClick={() =>
               void openExternalUrl("https://developer.microsoft.com/games/publish").catch(() => {})
@@ -602,7 +636,7 @@ function MicrosoftLoginWizard({ onSuccess }: { onSuccess: (account: Account) => 
             去看 Xbox 开发者计划
           </Button>
           <Button
-            variant="tonal"
+            variant="text"
             icon="external"
             onClick={() => void openExternalUrl("https://aka.ms/AppRegInfo").catch(() => {})}
           >
@@ -611,8 +645,8 @@ function MicrosoftLoginWizard({ onSuccess }: { onSuccess: (account: Account) => 
         </div>
       )}
 
-      <div className="card-foot">
-        <span className="muted">
+      <div className="msa-foot">
+        <span className="msa-note">
           {phase === "running"
             ? "等待浏览器完成授权…（最多等 5 分钟）"
             : "令牌只保存在本机 Core 内，界面永远看不到；登录后长期无需重复登录，到期会自动续期。"}
@@ -622,7 +656,7 @@ function MicrosoftLoginWizard({ onSuccess }: { onSuccess: (account: Account) => 
           disabled={phase === "running"}
           onClick={() => {
             if (phase === "running") return;
-            setPhase("failed" === phase ? "idle" : phase);
+            setPhase("idle");
             startedRef.current = false;
             begin();
           }}
@@ -663,15 +697,16 @@ function AccountRow({
           {account.isActive && <Badge tone="primary">当前使用</Badge>}
           {!account.tokenValid && <Badge tone="danger">令牌失效</Badge>}
         </span>
-        <span className="account-row-meta muted">
+        <span className="account-row-meta">
           {KIND_LABELS[account.kind] ?? account.kind}
-          {account.serverName && ` · ${account.serverName}`} · UUID <span className="mono selectable">{account.uuid}</span>
+          {account.serverName && ` · ${account.serverName}`} · UUID{" "}
+          <span className="mono selectable">{account.uuid}</span>
         </span>
       </span>
       <span className="account-row-actions">
         {!account.isActive && (
           <Button
-            variant="tonal"
+            variant="text"
             icon="check"
             onClick={() =>
               void setActiveAccount(account.accountId)

@@ -22,8 +22,18 @@ import { ThemeProvider } from "./theme";
 import { PlayerHead } from "./PlayerHead";
 
 /**
- * 页面组件表（设置页需要页签参数，单独处理，见 ActivePage）。
+ * 外壳（Graphite Instrument / 石墨仪器）。
+ *
+ * 结构固定（见 /DESIGN.md「Layout」）：
+ *   标题栏 40（可拖拽：品牌标记 + 账户胶囊 + Core 状态 + 窗口控制）
+ *   ├ 侧栏 216（分组导航：36 高行、选中 = surface-2 + 2px accent 左条）
+ *   └ 内容区（唯一滚动容器；PageShell 负责页面标题与内容宽 1120）
+ *
+ * 外壳不做页面级排版：标题、padding、最大宽都在 PageShell 里；
+ * 这里只放"窗口是什么"——品牌、身份、进程状态、导航。
  */
+
+/** 页面组件表（设置页需要页签参数，单独处理，见 ActivePage）。 */
 const PAGES: Record<Exclude<PageId, "settings">, ComponentType> = {
   home: () => <Home />,
   instances: () => <Instances />,
@@ -46,31 +56,41 @@ interface NavItem {
   icon: IconName;
 }
 
-const NAV_MAIN: NavItem[] = [
-  { id: "home", label: "主页", icon: "gamepad" },
-  { id: "instances", label: "实例管理", icon: "grid" },
-  { id: "download", label: "资源下载", icon: "store" },
-  { id: "accounts", label: "账户", icon: "user" },
-  { id: "settings", label: "启动器设置", icon: "settings" },
+/**
+ * 导航按「任务对象」分组，而不是平铺七个入口：
+ * 游戏 = 玩什么；工具 = 身份、排障与配置；说明 = 读完就走的内容。
+ * 分组小标题 11/500/muted（不大写），组间 1px 分隔线。
+ */
+const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
+  {
+    title: "游戏",
+    items: [
+      { id: "home", label: "主页", icon: "gamepad" },
+      { id: "instances", label: "实例管理", icon: "grid" },
+      { id: "download", label: "资源下载", icon: "store" },
+    ],
+  },
+  {
+    title: "工具",
+    items: [
+      { id: "accounts", label: "账户", icon: "user" },
+      { id: "crash", label: "崩溃诊断", icon: "bug" },
+      { id: "settings", label: "启动器设置", icon: "settings" },
+    ],
+  },
 ];
 
 /**
- * 工具分组只剩崩溃诊断。
+ * 关于 / 服务条款只放在侧栏底部一处。
  *
- * 「Java 管理」已并入设置页的 Java 页签（见 pages/Settings.tsx）：
- * 运行时属于配置项，跟"下载 / 通用"放一起比单独挂一个一级入口更合理。
- */
-const NAV_TOOLS: NavItem[] = [{ id: "crash", label: "崩溃诊断", icon: "bug" }];
-
-/**
- * 关于只放在侧栏最底部一处。
- *
- * 设置页曾经有一个「关于」标签，两处入口展示同一批版本与许可信息，改一处忘另一处就会
- * 出现"设置页说 GPLv3、关于页说 AGPL"这种事故。现在说明性内容只在关于页，
+ * 设置页曾经也有一个「关于」标签，两处入口展示同一批版本与许可信息，改一处忘另一处
+ * 就会出现"设置页说 GPLv3、关于页说 AGPL"这种事故。现在说明性内容只在关于页，
  * 设置页只留下真正可以改的选项。
  */
-const NAV_ABOUT: NavItem = { id: "about", label: "关于", icon: "info" };
-const NAV_TERMS: NavItem = { id: "terms", label: "服务条款", icon: "shield" };
+const NAV_INFO: NavItem[] = [
+  { id: "about", label: "关于", icon: "info" },
+  { id: "terms", label: "服务条款", icon: "shield" },
+];
 
 export default function App() {
   return (
@@ -124,7 +144,7 @@ function Shell() {
 
   return (
     <div className="app">
-        {!termsAccepted && <TermsGate onAccepted={() => setTermsAccepted(true)} />}
+      {!termsAccepted && <TermsGate onAccepted={() => setTermsAccepted(true)} />}
       {/* 背景层：壁纸（内置/本地/网络）+ 遮暗 + 模糊 */}
       <div className="app-bg" aria-hidden="true" />
 
@@ -133,9 +153,7 @@ function Shell() {
         <div className="app-body">
           <NavRail page={page} onNavigate={setPage} />
           <main className="app-content">
-            <div className="page-enter h-full">
-              <ActivePage page={page} settingsTab={settingsTab} onSettingsTabChange={setSettingsTab} />
-            </div>
+            <ActivePage page={page} settingsTab={settingsTab} onSettingsTabChange={setSettingsTab} />
           </main>
         </div>
       </div>
@@ -163,7 +181,7 @@ function ActivePage({
 }
 
 // ---------------------------------------------------------------------------
-//  标题栏：品牌 + 页面标题 + Core 状态 + 窗口控制
+//  标题栏 40：品牌 + 账户胶囊 + Core 状态 + 窗口控制
 // ---------------------------------------------------------------------------
 
 function TitleBar() {
@@ -172,12 +190,16 @@ function TitleBar() {
   const notify = useSnackbar();
 
   const state = coreError ? "error" : core?.running ? "online" : "connecting";
+  const stateLabel =
+    state === "online" ? "Core 已连接" : state === "error" ? "Core 未连接" : "连接中…";
 
   return (
     <header className="title-bar" data-tauri-drag-region>
       <div className="brand" data-tauri-drag-region>
         <span className="brand-mark">
-          <Logo size={18} />
+          {/* 品牌标记是「物品」：草方块绿只属于它，周围不加 accent 底色。
+              16px 是 16 单位栅格的整数倍（1:1），标题栏里每一个方块边都落整像素。 */}
+          <Logo size={16} />
         </span>
         <span className="brand-name">Dendrite Launcher</span>
       </div>
@@ -196,12 +218,10 @@ function TitleBar() {
               ? `Core ${core.coreVersion} 已连接 · PID ${core.pid}`
               : "正在连接 Core…"
         }
-        onClick={() =>
-          void reconnect().then(() => notify("已尝试重新连接 Core"))
-        }
+        onClick={() => void reconnect().then(() => notify("已尝试重新连接 Core"))}
       >
         <span className="core-dot" />
-        {state === "online" ? "Core 已连接" : state === "error" ? "Core 未连接" : "连接中…"}
+        {stateLabel}
       </button>
 
       <div className="window-controls">
@@ -212,7 +232,7 @@ function TitleBar() {
           className="window-btn"
           onClick={() => void win.minimize()}
         >
-          <Icon name="minimize" size={13} />
+          <Icon name="minimize" size={14} />
         </button>
         <button
           type="button"
@@ -221,7 +241,7 @@ function TitleBar() {
           className="window-btn"
           onClick={() => void win.toggleMaximize()}
         >
-          <Icon name="maximize" size={13} />
+          <Icon name="maximize" size={14} />
         </button>
         <button
           type="button"
@@ -230,23 +250,18 @@ function TitleBar() {
           className="window-btn danger"
           onClick={() => void win.close()}
         >
-          <Icon name="close" size={13} />
+          <Icon name="close" size={14} />
         </button>
       </div>
     </header>
   );
 }
 
-// ---------------------------------------------------------------------------
-//  导航侧栏（HMCL 的左栏结构：主导航分组 + 工具分组）
-// ---------------------------------------------------------------------------
-
 /**
- * 标题栏左上角的账户胶囊。
+ * 标题栏上的账户胶囊（全站唯一账户入口）。
  *
- * 之前账户入口出现了两次（侧栏底部胶囊 + 主页迷你卡），既啰嗦又抢焦点。
- * 现在只保留这一个，放在左上角：头部区域一眼能看到"当前是谁在玩"，
- * 换账户也只需要点一下。位置符合"标签栏即身份区"的习惯。
+ * 未登录时不画头像：没有皮肤会渲染成一块棕色占位块，看着像贴图丢了。
+ * 放在标题栏左上角：头部区域一眼能看到"当前是谁在玩"，换账户只需要点一下。
  */
 function AccountCapsule() {
   const { activeAccount } = useStore();
@@ -256,9 +271,11 @@ function AccountCapsule() {
     <button
       type="button"
       className="title-account"
-      title={activeAccount
-        ? `当前账户：${activeAccount.username}（${accountKindLabel(activeAccount.kind)}）· 点击管理`
-        : "尚未登录，点击添加账户"}
+      title={
+        activeAccount
+          ? `当前账户：${activeAccount.username}（${accountKindLabel(activeAccount.kind)}）· 点击管理`
+          : "尚未登录，点击添加账户"
+      }
       onClick={() => {
         navigate("accounts");
         notify(activeAccount ? "已打开账户管理" : "去添加一个账户");
@@ -266,9 +283,8 @@ function AccountCapsule() {
     >
       <span className="title-account-avatar">
         {activeAccount ? (
-          <PlayerHead size={32} skinUrl={activeAccount.skinUrl} />
+          <PlayerHead size={24} skinUrl={activeAccount.skinUrl} />
         ) : (
-          // 未登录时不画头像：没有皮肤会渲染成一块棕色占位块，看着像贴图丢了
           <span className="title-account-avatar-empty" aria-hidden="true">
             <Icon name="user" size={16} />
           </span>
@@ -278,6 +294,10 @@ function AccountCapsule() {
     </button>
   );
 }
+
+// ---------------------------------------------------------------------------
+//  导航侧栏 216：三组（游戏 / 工具 / 说明）+ 36 高导航行
+// ---------------------------------------------------------------------------
 
 function NavRail({ page, onNavigate }: { page: PageId; onNavigate: (page: PageId) => void }) {
   const { appearance } = useTheme();
@@ -296,7 +316,7 @@ function NavRail({ page, onNavigate }: { page: PageId; onNavigate: (page: PageId
       >
         <span className="nav-indicator" />
         <span className="nav-icon">
-          <Icon name={item.icon} size={labeled ? 19 : 21} />
+          <Icon name={item.icon} size={labeled ? 20 : 20} />
         </span>
         {labeled && <span className="nav-label">{item.label}</span>}
       </button>
@@ -304,21 +324,23 @@ function NavRail({ page, onNavigate }: { page: PageId; onNavigate: (page: PageId
   };
 
   return (
-    <aside className={`nav-rail ${labeled ? "nav-labeled" : "nav-compact"}`}>
-      <nav className="nav-group">{NAV_MAIN.map(renderItem)}</nav>
-
-      <div className="nav-sep" />
-
-      <nav className="nav-group">{NAV_TOOLS.map(renderItem)}</nav>
+    <aside className={`nav-rail${labeled ? "" : " nav-compact"}`} aria-label="主导航">
+      {NAV_GROUPS.map((group) => (
+        <nav key={group.title} className="nav-group" aria-label={group.title}>
+          <div className="nav-group-title">{group.title}</div>
+          {group.items.map(renderItem)}
+        </nav>
+      ))}
 
       <div className="nav-flex" />
 
-      {/* 关于固定在侧栏底部：说明性内容进关于页，不占主功能区的位置 */}
       <div className="nav-sep" />
 
-      <nav className="nav-group">{renderItem(NAV_ABOUT)}{renderItem(NAV_TERMS)}</nav>
-
-      {/* 账户入口统一放在标题栏左上角（见 TitleBar），这里不再重复出现 */}
+      {/* 说明性内容固定在侧栏底部：不占主功能区的视线终点 */}
+      <nav className="nav-group" aria-label="说明">
+        <div className="nav-group-title">说明</div>
+        {NAV_INFO.map(renderItem)}
+      </nav>
     </aside>
   );
 }

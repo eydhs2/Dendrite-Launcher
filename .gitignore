@@ -35,6 +35,7 @@ desktop.ini
 .smoke/
 
 # 前端视觉回归截图（本地生成，不入库）
+ui/dist-*/
 ui/shots/
 ui/.screenshots/
 

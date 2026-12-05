@@ -1,0 +1,512 @@
+/* ==========================================================================
+   layout — 外壳（标题栏 / 侧栏 / 内容区）与页面骨架
+   --------------------------------------------------------------------------
+   窗口：标题栏 40（可拖拽）+ 侧栏 216 + 内容区（唯一滚动容器）。
+   页面骨架：PageShell（h1 26/600 + 副标题 13/muted + 右侧操作区 + 内容 1120）。
+   滚动只发生在内容区与 .page 内，外壳固定。
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   外壳框架
+   -------------------------------------------------------------------------- */
+.app {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  background: var(--ds-canvas);
+  color: var(--ds-text);
+}
+
+/* 壁纸层：位于画布之上、面板之下；面板一律纯色，壁纸只在内容区空隙可见 */
+.app-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background-image: var(--ds-bg-image);
+  background-size: cover;
+  background-position: center;
+  pointer-events: none;
+}
+
+.app-bg::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgb(11 13 15 / var(--ds-bg-dim));
+  backdrop-filter: blur(var(--ds-bg-blur));
+}
+
+.app-frame {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.app-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.app-content {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* --------------------------------------------------------------------------
+   标题栏 40：品牌标记 + 账户胶囊 + Core 状态 + 窗口控制
+   品牌标记是「物品」，不加 accent 底色；交互强调留给青绿。
+   -------------------------------------------------------------------------- */
+.title-bar {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--ds-space-3);
+  height: var(--ds-titlebar-height);
+  padding: 0 var(--ds-space-2) 0 var(--ds-space-4);
+  border-bottom: 1px solid var(--ds-border);
+  background: var(--ds-surface-1);
+  user-select: none;
+  -webkit-app-region: drag;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+}
+
+/* 品牌标记容器：不加底色、不加圆角容器，标记自己承担方形像素语言 */
+.brand-mark {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  color: var(--ds-brand-ink);
+}
+
+.brand-mark .logo-svg,
+.logo-svg {
+  display: block;
+}
+
+.brand-name {
+  font-size: var(--ds-text-13);
+  font-weight: var(--ds-weight-semibold);
+  letter-spacing: 0;
+  color: var(--ds-text);
+  white-space: nowrap;
+}
+
+.title-bar-drag {
+  flex: 1;
+  height: 100%;
+}
+
+/* Core 状态胶囊：12/500 + 6px 状态点；不是按钮主色，悬停才提亮边界 */
+.core-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+  height: var(--ds-control-sm);
+  padding: 0 var(--ds-space-3);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-control);
+  background: var(--ds-surface-2);
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-12);
+  font-weight: var(--ds-weight-medium);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    border-color var(--ds-dur-fast) var(--ds-ease),
+    color var(--ds-dur-fast) var(--ds-ease);
+  -webkit-app-region: no-drag;
+}
+
+.core-pill:hover {
+  border-color: var(--ds-border-strong);
+  color: var(--ds-text);
+}
+
+.core-dot {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--ds-text-muted);
+}
+
+.core-online .core-dot {
+  background: var(--ds-success);
+}
+
+.core-error {
+  color: var(--ds-danger);
+  border-color: color-mix(in srgb, var(--ds-danger) 40%, var(--ds-border));
+}
+
+.core-error .core-dot {
+  background: var(--ds-danger);
+}
+
+.window-controls {
+  display: flex;
+  gap: 2px;
+  margin-left: var(--ds-space-2);
+  -webkit-app-region: no-drag;
+}
+
+.window-btn {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: var(--ds-control-sm);
+  border-radius: var(--ds-radius-control);
+  color: var(--ds-text-secondary);
+  cursor: pointer;
+  transition:
+    background var(--ds-dur-fast) var(--ds-ease),
+    color var(--ds-dur-fast) var(--ds-ease);
+}
+
+.window-btn:hover {
+  background: var(--ds-surface-2);
+  color: var(--ds-text);
+}
+
+.window-btn.danger:hover {
+  background: var(--ds-danger);
+  color: var(--ds-canvas);
+}
+
+/* 标题栏左侧账户胶囊：只此一处账户入口 */
+.title-account {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+  height: var(--ds-control-md);
+  margin-left: var(--ds-space-2);
+  padding: 0 var(--ds-space-2) 0 0;
+  border-radius: var(--ds-radius-control);
+  color: var(--ds-text);
+  font-size: var(--ds-text-12);
+  font-weight: var(--ds-weight-medium);
+  cursor: pointer;
+  transition: background var(--ds-dur-fast) var(--ds-ease);
+  -webkit-app-region: no-drag;
+}
+
+.title-account:hover {
+  background: var(--ds-surface-2);
+}
+
+.title-account:focus-visible {
+  outline: 2px solid var(--ds-focus-color);
+  outline-offset: 2px;
+}
+
+.title-account-avatar {
+  display: grid;
+  place-items: center;
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  overflow: visible;
+  border-radius: var(--ds-radius-sm);
+  background: transparent;
+}
+
+.title-account-avatar-empty {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-sm);
+  color: var(--ds-text-muted);
+}
+
+.title-account-name {
+  max-width: 132px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* --------------------------------------------------------------------------
+   侧栏 216：分组（11/500 小标题）+ 36 高导航行
+   选中 = surface-2 底 + 左侧 2px accent 条 + accent 图标/文字
+   -------------------------------------------------------------------------- */
+.nav-rail {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+  width: var(--ds-sidebar-width);
+  padding: var(--ds-space-3) var(--ds-space-2);
+  border-right: 1px solid var(--ds-border);
+  background: var(--ds-surface-1);
+  overflow-y: auto;
+}
+
+.nav-rail.nav-compact {
+  width: var(--ds-sidebar-width-compact);
+  padding-inline: var(--ds-space-2);
+}
+
+.nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.nav-sep {
+  height: 1px;
+  margin: var(--ds-space-2) var(--ds-space-3);
+  background: var(--ds-border);
+}
+
+.nav-flex {
+  flex: 1;
+}
+
+.nav-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-3);
+  width: 100%;
+  height: var(--ds-nav-row-height);
+  padding: 0 var(--ds-space-3);
+  border-radius: var(--ds-radius-control);
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-13);
+  font-weight: var(--ds-weight-regular);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--ds-dur-fast) var(--ds-ease),
+    color var(--ds-dur-fast) var(--ds-ease);
+}
+
+.nav-compact .nav-item {
+  justify-content: center;
+  padding: 0;
+}
+
+.nav-item:hover {
+  background: var(--ds-surface-2);
+  color: var(--ds-text);
+}
+
+/* 选中态：面 + 左条 + 颜色三件事同时成立，不靠加粗硬撑层级 */
+.nav-item.active {
+  background: var(--ds-surface-2);
+  color: var(--ds-accent-text);
+}
+
+.nav-indicator {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 2px;
+  height: 0;
+  border-radius: 0 2px 2px 0;
+  background: var(--ds-accent);
+  transform: translateY(-50%);
+  transition: height var(--ds-dur-base) var(--ds-ease);
+}
+
+.nav-item.active .nav-indicator {
+  height: 16px;
+}
+
+.nav-icon {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  flex: 0 0 20px;
+  color: inherit;
+}
+
+.nav-label {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* --------------------------------------------------------------------------
+   页面骨架（临时 .page 与正式 .ds-page 共享同一套度量）
+   -------------------------------------------------------------------------- */
+.page {
+  height: 100%;
+  overflow-y: auto;
+  padding: var(--ds-page-gutter);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-page-head-gap);
+}
+
+.page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--ds-space-4);
+}
+
+.page-header h1 {
+  font-size: var(--ds-text-26);
+  font-weight: var(--ds-weight-semibold);
+  letter-spacing: var(--ds-tracking-title);
+  line-height: var(--ds-leading-title);
+  color: var(--ds-text);
+}
+
+.page-subtitle {
+  margin-top: var(--ds-space-1);
+  max-width: 72ch;
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-13);
+  line-height: var(--ds-leading-body);
+}
+
+.page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-2);
+}
+
+/* --------------------------------------------------------------------------
+   PageShell（页面重构后的唯一页面骨架）
+   -------------------------------------------------------------------------- */
+.ds-page {
+  height: 100%;
+  overflow-y: auto;
+  background: transparent;
+}
+
+.ds-page-inner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-page-head-gap);
+  width: 100%;
+  max-width: var(--ds-content-max);
+  margin: 0 auto;
+  padding: var(--ds-page-gutter);
+}
+
+.ds-page-inner.is-wide {
+  max-width: none;
+}
+
+.ds-page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--ds-space-4);
+}
+
+.ds-page-heading {
+  min-width: 0;
+}
+
+.ds-page-title {
+  font-size: var(--ds-text-26);
+  font-weight: var(--ds-weight-semibold);
+  letter-spacing: var(--ds-tracking-title);
+  line-height: var(--ds-leading-title);
+  color: var(--ds-text);
+}
+
+.ds-page-subtitle {
+  margin-top: var(--ds-space-1);
+  max-width: 72ch;
+  color: var(--ds-text-muted);
+  /* 副标题走 12 级（辅助说明的尺寸档）；muted 已抬色到 ≥4.5:1（canvas 4.98）。 */
+  font-size: var(--ds-text-12);
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+}
+
+.ds-page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-2);
+  flex: 0 0 auto;
+}
+
+/* 工具栏：标题与内容之间的一条控件带（搜索/筛选/视图切换） */
+.ds-page-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-2);
+  padding-bottom: var(--ds-space-4);
+  border-bottom: 1px solid var(--ds-border);
+}
+
+.ds-page-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-6);
+  min-height: 0;
+}
+
+/* 区块与区块之间 32，同区块内的卡片/行按各自 gap */
+.ds-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-4);
+}
+
+.ds-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-4);
+}
+
+.ds-row {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+}
+
+.ds-row-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-space-4);
+}
+
+/* 卡片网格：列宽随可用宽度自适应，至少 280px；卡片间距 16 */
+.ds-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: var(--ds-card-gap);
+  align-items: start;
+}
+
+.ds-grid > .ds-card + .ds-card {
+  margin-top: 0;
+}
+
+/* --------------------------------------------------------------------------
+   响应式：最小窗口 960×620；窄窗只收边距，不改结构
+   -------------------------------------------------------------------------- */
+@media (max-width: 1040px) {
+  :root {
+    --ds-page-gutter: var(--ds-space-5);
+  }
+}

@@ -33,6 +33,7 @@ import { Icon, type IconName } from "../icons";
 import type { SettingsTabId } from "../nav";
 import { useExitReportPrefs } from "../prefs";
 import { useStore } from "../state/store";
+import { PageShell, SectionHeader } from "../design";
 import JavaSettings from "./JavaSettings";
 import {
   Button,
@@ -44,6 +45,7 @@ import {
   Slider,
   Switch,
   TextField,
+  useDialog,
   useSnackbar,
 } from "../ui";
 
@@ -61,9 +63,7 @@ interface TabDef {
  * 外观改的是**看起来什么样**，应用改的是**跑起来怎么样**，
  * 运行时（Java）改的是**用什么跑游戏**。
  *
- * 原本「Java 管理」是侧栏里的一级页面，现已并入这里（见 pages/JavaSettings.tsx）：
- * 装/换运行时本质上是配置项，跟"下载 / 通用"放一起更容易被想起来。
- *
+ * 「Java 管理」原本是侧栏里的一级页面，现已并入这里（见 pages/JavaSettings.tsx）。
  * 说明性内容（版本 / 许可 / 素材来源）不在设置里，收敛在侧栏底部的「关于」页。
  */
 const NAV_GROUPS: { title: string; tabs: TabDef[] }[] = [
@@ -90,11 +90,9 @@ const NAV_GROUPS: { title: string; tabs: TabDef[] }[] = [
 /**
  * 启动器设置。
  *
- * 布局约定（重构后）：
- *  · 左侧一级导航分组 + 每个标签带一行说明，避免"个性化/通用"这种词看不出差别；
- *  · 右侧是**两列卡片网格**，同类选项放同一张卡，卡片内一律"左说明 / 右控件"的行式排布；
- *  · 需要横跨整行的内容（色板、壁纸缩略图）用 `.span-2` 显式声明，
- *    而不是靠内容自己撑开导致两列高度错位。
+ * 布局：PageShell 提供 h1 / 副标题；内容区是「左侧分组导航 + 右侧设置卡」两列。
+ * 设置卡之间用卡片分组，卡内一律"左说明 / 右控件"的行式排布，行间 1px 分隔线
+ * （.setting-row 自带），不把每一行做成一张卡。
  */
 export default function Settings({
   tab,
@@ -106,18 +104,17 @@ export default function Settings({
   const active = NAV_GROUPS.flatMap((group) => group.tabs).find((item) => item.id === tab);
 
   return (
-    <div className="page settings-page">
-      <header className="page-header">
-        <div>
-          <h1>启动器设置</h1>
-          <p className="page-subtitle">
-            {active ? `${active.label} · ${active.hint}` : "所有改动即时生效并自动保存在本机。"}
-          </p>
-        </div>
-      </header>
-
+    <PageShell
+      className="settings-page"
+      title="启动器设置"
+      subtitle={
+        active
+          ? `${active.label} · ${active.hint}；所有改动即时生效并保存在本机。`
+          : "所有改动即时生效并保存在本机；版本、许可与数据边界在「关于」页。"
+      }
+    >
       <div className="settings-layout">
-        <nav className="settings-nav panel">
+        <nav className="settings-nav" aria-label="设置分组">
           {NAV_GROUPS.map((group) => (
             <div key={group.title} className="settings-nav-group">
               <div className="settings-nav-title">{group.title}</div>
@@ -126,13 +123,12 @@ export default function Settings({
                   key={item.id}
                   type="button"
                   className={`settings-nav-item${item.id === tab ? " active" : ""}`}
+                  aria-current={item.id === tab ? "page" : undefined}
+                  title={item.hint}
                   onClick={() => onTabChange(item.id)}
                 >
-                  <Icon name={item.icon} size={17} />
-                  <span className="settings-nav-text">
-                    <span>{item.label}</span>
-                    <span className="settings-nav-hint">{item.hint}</span>
-                  </span>
+                  <Icon name={item.icon} size={16} />
+                  <span>{item.label}</span>
                 </button>
               ))}
             </div>
@@ -157,7 +153,7 @@ export default function Settings({
           {tab === "accounts" && <AccountSettings />}
         </div>
       </div>
-    </div>
+    </PageShell>
   );
 }
 
@@ -167,11 +163,30 @@ export default function Settings({
 
 function Personalization() {
   const { appearance, update, reset, systemAccent } = useTheme();
+  const dialog = useDialog();
+
+  const confirmReset = () => {
+    void dialog
+      .confirm({
+        title: "恢复默认外观？",
+        message:
+          "主题色、背景、字体、圆角、信息密度与动效都会回到出厂值；不影响实例与账户，但当前外观设置无法撤销。",
+        confirmLabel: "恢复默认外观",
+        danger: true,
+      })
+      .then((yes) => {
+        if (yes) reset();
+      });
+  };
 
   return (
     <div className="settings-grid">
       <Card className="span-2">
         <CardTitle icon="palette">主题色</CardTitle>
+        <p className="settings-help">
+          主题色<strong>只影响强调色</strong>（主按钮、焦点环、选中条与进度条）。石墨中性色、
+          文字色与语义色是锁定的，保证对比度与「强调色面积 ≤ 3%」不会被配色带偏。
+        </p>
         <SettingRow label="取色方式" description="预设一组常用色，或直接用取色器指定任意颜色">
           <Segmented<ColorSource>
             value={appearance.colorSource}
@@ -193,10 +208,11 @@ function Personalization() {
                 className={`seed-swatch${appearance.seed === preset.seed ? " selected" : ""}`}
                 style={{ ["--swatch" as string]: preset.seed }}
                 title={preset.label}
+                aria-pressed={appearance.seed === preset.seed}
                 onClick={() => update({ seed: preset.seed, colorSource: "preset" })}
               >
                 <span className="seed-dot" />
-                <span>{preset.label}</span>
+                <span className="seed-name">{preset.label}</span>
               </button>
             ))}
           </div>
@@ -219,22 +235,19 @@ function Personalization() {
                 if (/^#[0-9a-fA-F]{6}$/.test(value)) update({ seed: value });
               }}
             />
-            <div className="seed-preview" style={{ background: appearance.seed }}>
-              {appearance.seed}
-            </div>
+            <span
+              className="seed-preview"
+              style={{ background: appearance.seed }}
+              title={appearance.seed}
+              aria-hidden="true"
+            />
           </div>
         )}
 
         {appearance.colorSource === "system" && (
-          <p className="muted">
+          <p className="settings-help">
             正在使用系统强调色
-            {systemAccent && (
-              <>
-                {" "}
-                <span className="mono">{systemAccent}</span>
-                <span className="seed-preview tiny" style={{ background: systemAccent }} />
-              </>
-            )}
+            {systemAccent && <code className="mono selectable"> {systemAccent}</code>}
             （仅 Windows 支持；其它平台自动回退默认色）
           </p>
         )}
@@ -256,7 +269,7 @@ function Personalization() {
       </Card>
 
       <Card>
-        <CardTitle icon="sliders">信息密度</CardTitle>
+        <CardTitle icon="sliders">信息密度与动效</CardTitle>
         <SettingRow label="列表与卡片间距" description="紧凑模式一屏能多看几行">
           <Segmented<Density>
             value={appearance.density}
@@ -269,7 +282,7 @@ function Personalization() {
         </SettingRow>
         <Switch
           label="启用动效"
-          description="页面切换与元素过渡动画（关闭后界面零动画）"
+          description="页面切换与元素过渡（关闭后界面零动画）"
           checked={appearance.motion}
           onChange={(motion) => update({ motion })}
         />
@@ -277,7 +290,7 @@ function Personalization() {
 
       <Card className="span-2">
         <CardTitle icon="image">背景壁纸</CardTitle>
-        <SettingRow label="背景来源" description="壁纸垫在内容层下方；面板为纯色，壁纸只在内容区空隙可见">
+        <SettingRow label="背景来源" description="壁纸垫在内容层下方；面板为纯色，只在内容区空隙可见">
           <Segmented<BackgroundType>
             value={appearance.backgroundType}
             onChange={(backgroundType) => update({ backgroundType })}
@@ -298,12 +311,13 @@ function Personalization() {
                 type="button"
                 className={`bg-swatch${appearance.builtinBackground === preset.id ? " selected" : ""}`}
                 style={{ background: preset.css }}
+                aria-pressed={appearance.builtinBackground === preset.id}
                 onClick={() => update({ builtinBackground: preset.id })}
               >
-                {preset.label}
+                <span className="bg-swatch-label">{preset.label}</span>
                 {appearance.builtinBackground === preset.id && (
                   <span className="bg-check">
-                    <Icon name="check" size={13} />
+                    <Icon name="check" size={14} />
                   </span>
                 )}
               </button>
@@ -321,7 +335,7 @@ function Personalization() {
               className="grow"
             />
             <Button
-              variant="tonal"
+              variant="outlined"
               icon="folder"
               className="bg-pick"
               onClick={async () => {
@@ -360,27 +374,25 @@ function Personalization() {
         )}
 
         {appearance.backgroundType !== "none" && appearance.backgroundType !== "builtin" && (
-          <div className="settings-grid nested">
-            <div>
-              <Slider
-                label="背景遮暗"
-                min={0}
-                max={0.85}
-                step={0.05}
-                value={appearance.backgroundDim}
-                onChange={(backgroundDim) => update({ backgroundDim })}
-                format={(value) => `${Math.round(value * 100)}%`}
-              />
-              <Slider
-                label="背景模糊"
-                min={0}
-                max={24}
-                step={1}
-                value={appearance.backgroundBlur}
-                onChange={(backgroundBlur) => update({ backgroundBlur })}
-                format={(value) => `${value} px`}
-              />
-            </div>
+          <div className="bg-tune">
+            <Slider
+              label="背景遮暗"
+              min={0}
+              max={0.85}
+              step={0.05}
+              value={appearance.backgroundDim}
+              onChange={(backgroundDim) => update({ backgroundDim })}
+              format={(value) => `${Math.round(value * 100)}%`}
+            />
+            <Slider
+              label="背景模糊"
+              min={0}
+              max={24}
+              step={1}
+              value={appearance.backgroundBlur}
+              onChange={(backgroundBlur) => update({ backgroundBlur })}
+              format={(value) => `${value} px`}
+            />
           </div>
         )}
       </Card>
@@ -432,23 +444,29 @@ function Personalization() {
         </SettingRow>
       </Card>
 
-      <Card className="span-2">
-        <CardTitle icon="refresh">恢复默认</CardTitle>
-        <SettingRow
-          label="重置全部外观项"
-          description="主题色、背景、字体、圆角、密度与动效一起回到出厂值；不影响实例与账户。"
-        >
-          <Button variant="outlined" icon="refresh" onClick={reset}>
-            恢复默认外观
-          </Button>
-        </SettingRow>
-      </Card>
+      {/* 危险操作单独分区：不混进普通设置行 */}
+      <div className="span-2 settings-danger">
+        <SectionHeader
+          title="危险操作"
+          subtitle="以下操作会覆盖当前配置，无法撤销；实例与账户不受影响。"
+        />
+        <Card>
+          <SettingRow
+            label="重置全部外观项"
+            description="主题色、背景、字体、圆角、密度与动效一起回到出厂值。"
+          >
+            <Button variant="outlined" icon="refresh" onClick={confirmReset}>
+              恢复默认外观
+            </Button>
+          </SettingRow>
+        </Card>
+      </div>
     </div>
   );
 }
 
 // ---------------------------------------------------------------------------
-//  通用 / 下载 / 关于
+//  通用 / 下载
 // ---------------------------------------------------------------------------
 
 /**
@@ -522,8 +540,9 @@ function InstanceDefaultsSettings() {
     <div className="settings-grid">
       <Card className="span-2">
         <CardTitle icon="grid">新实例默认值</CardTitle>
-        <p className="muted">
-          只在<strong>创建实例那一刻</strong>抄进实例；之后改这里不会影响已有实例——改已有实例请到实例详情。
+        <p className="settings-help">
+          只在<strong>创建实例那一刻</strong>抄进实例；之后改这里不会影响已有实例——
+          改已有实例请到实例详情。
         </p>
         <Slider
           label="默认内存 (MB)"
@@ -577,14 +596,17 @@ function InstanceDefaultsSettings() {
             {error}
           </p>
         )}
-        <div className="proxy-editor">
-          <Button variant="tonal" icon="check" loading={saving} onClick={() => void save()}>
+        <div className="settings-actions">
+          <Button variant="outlined" icon="check" loading={saving} onClick={() => void save()}>
             保存默认值
           </Button>
           {defaults && (
-            <span className="muted">
-              当前生效：{defaults.maxMemoryMb} MB · {defaults.isolation === "shared" ? "共享" : "独立"} ·{" "}
-              {defaults.windowWidth}×{defaults.windowHeight}
+            <span className="settings-help settings-help-inline">
+              当前生效：<span className="mono tabular">{defaults.maxMemoryMb} MB</span> ·{" "}
+              {defaults.isolation === "shared" ? "共享" : "独立"} ·{" "}
+              <span className="mono tabular">
+                {defaults.windowWidth}×{defaults.windowHeight}
+              </span>
             </span>
           )}
         </div>
@@ -670,9 +692,9 @@ function GameDirectoriesCard() {
 
   return (
     <>
-      <p className="muted">
+      <p className="settings-help">
         同时只有一个目录生效；切换会<strong>重启 Core</strong>（游戏在跑时不允许切换）。
-        只想复用某个现成的 <code>.minecraft</code> 时，直接把它加进来切过去即可。
+        只想复用某个现成的 <code className="mono">.minecraft</code> 时，直接把它加进来切过去即可。
       </p>
       {list === null ? (
         <p className="muted">读取中…</p>
@@ -685,14 +707,14 @@ function GameDirectoriesCard() {
                 <div className="dir-chips">
                   {dir.isActive && <span className="chip chip-primary">生效</span>}
                   {dir.isPlatformDefault && <span className="chip">平台默认</span>}
-                  <span className="chip">{dir.versionCount} 个版本</span>
-                  {!dir.exists && <span className="chip chip-warn">目录不存在</span>}
+                  <span className="chip tabular">{dir.versionCount} 个版本</span>
+                  {!dir.exists && <span className="chip chip-warning">目录不存在</span>}
                 </div>
               </div>
               <div className="dir-actions">
                 {!dir.isActive && (
                   <Button
-                    variant="tonal"
+                    variant="text"
                     icon="check"
                     loading={busyPath === dir.path}
                     disabled={!dir.exists}
@@ -722,7 +744,7 @@ function GameDirectoriesCard() {
           {error}
         </p>
       )}
-      <div className="proxy-editor">
+      <div className="settings-actions">
         <Button variant="outlined" icon="plus" loading={busyPath !== ""} onClick={() => void add()}>
           添加目录…
         </Button>
@@ -737,6 +759,7 @@ function GameDirectoriesCard() {
     </>
   );
 }
+
 /**
  * 从其它启动器导入游戏目录。
  *
@@ -786,9 +809,9 @@ function ExternalLauncherImport({
 
   return (
     <div className="import-block">
-      <div className="setting-label">从其它启动器导入</div>
-      <p className="muted">
-        只扫描它们的目录结构，用来把现成的 <code>.minecraft</code> 加进上面的清单；
+      <div className="import-title">从其它启动器导入</div>
+      <p className="settings-help">
+        只扫描它们的目录结构，用来把现成的 <code className="mono">.minecraft</code> 加进上面的清单；
         <strong>不会读取或导入它们的账号与令牌</strong>。
       </p>
       {launchers === null ? (
@@ -802,12 +825,12 @@ function ExternalLauncherImport({
               <div className="dir-main">
                 <span className="dir-title">
                   {label(launcher.kind)}
-                  <span className="chip">{launcher.instanceCount} 个实例</span>
+                  <span className="chip tabular">{launcher.instanceCount} 个实例</span>
                 </span>
                 <code className="dir-path selectable">{launcher.root}</code>
                 <div className="dir-chips">
                   {launcher.gameDirectories.length === 0 ? (
-                    <span className="chip chip-warn">没找到可用游戏目录</span>
+                    <span className="chip chip-warning">没找到可用游戏目录</span>
                   ) : (
                     launcher.gameDirectories.map((dir) => (
                       <button
@@ -837,7 +860,6 @@ function ExternalLauncherImport({
   );
 }
 
-
 function General() {
   const { core, coreError } = useStore();
 
@@ -853,10 +875,10 @@ function General() {
               </span>
             </SettingRow>
             <SettingRow label="数据锁" description="同一配置目录同时只允许一个 Core 运行">
-              <span className="muted">{core.dataLockAcquired ? "已持有" : "未持有"}</span>
+              <span className="badge">{core.dataLockAcquired ? "已持有" : "未持有"}</span>
             </SettingRow>
             <SettingRow label="能力" description="Core 自报的功能标签，可用来判断某项功能是否可用">
-              <div className="chip-wrap">
+              <div className="chip-wrap chip-wrap-right">
                 {core.capabilities.map((capability) => (
                   <span key={capability} className="chip">
                     {capability}
@@ -866,11 +888,13 @@ function General() {
             </SettingRow>
           </>
         ) : (
-          <p className="muted">{coreError ? `Core 未连接：${coreError}` : "正在连接 Core…"}</p>
+          <p className="settings-help">
+            {coreError ? `Core 未连接：${coreError}。可在标题栏点击状态胶囊重试。` : "正在连接 Core…"}
+          </p>
         )}
       </Card>
 
-      <Card>
+      <Card className="span-2">
         <CardTitle icon="folder">游戏目录</CardTitle>
         <GameDirectoriesCard />
       </Card>
@@ -881,7 +905,7 @@ function General() {
           <Kv label="位置" value={core?.configRoot ?? "—"} mono />
           <Kv label="便携模式" value="在程序目录放 portable.txt 即启用" />
         </div>
-        <p className="muted">账号、实例、日志与数据锁都在这里，与游戏文件完全分离。</p>
+        <p className="settings-help">账号、实例、日志与数据锁都在这里，与游戏文件完全分离。</p>
       </Card>
 
       <ExitReportCard />
@@ -907,7 +931,7 @@ function ExitReportCard() {
         label="退出时自动弹出排查面板"
         description="识别到异常退出后，把崩溃报告、日志、Java、内存与模组检查一次给全"
       />
-      <p className="muted">
+      <p className="settings-help">
         正常退出（退出码 0）与你自己点「停止游戏」不会弹。关掉提醒不影响崩溃诊断页。
       </p>
     </Card>
@@ -950,6 +974,7 @@ function DownloadSettings() {
                 <button
                   type="button"
                   className="chip chip-action"
+                  aria-expanded={showSourceDetails}
                   onClick={() => setShowSourceDetails((value) => !value)}
                 >
                   {showSourceDetails
@@ -970,13 +995,15 @@ function DownloadSettings() {
           <p className="muted">读取中…</p>
         )}
         <SettingRow label="下载引擎" description="每个文件独立校验，失败可续传">
-          <span className="muted">多线程分块 · 断点续传 · SHA1 校验</span>
+          <span className="settings-help settings-help-inline">
+            多线程分块 · 断点续传 · SHA1 校验
+          </span>
         </SettingRow>
-        <p className="muted">
-          这张表按 Core 里真实的镜像规则表生成，不是宣传文案。目前<strong>只读</strong>——镜像顺序由候选回退决定，
-          界面还不能改。想用 CurseForge 官方接口（内容更新更及时）时，把 API Key 放在环境变量{" "}
-          <code>DENDRITE_CURSEFORGE_KEY</code> 里，或写进配置文件的{" "}
-          <code>curseforgeApiKey</code> 字段，重启启动器生效。
+        <p className="settings-help">
+          这张表按 Core 里真实的镜像规则表生成，不是宣传文案。目前<strong>只读</strong>——
+          镜像顺序由候选回退决定，界面还不能改。想用 CurseForge 官方接口（内容更新更及时）时，
+          把 API Key 放在环境变量 <code className="mono">DENDRITE_CURSEFORGE_KEY</code> 里，
+          或写进配置文件的 <code className="mono">curseforgeApiKey</code> 字段，重启启动器生效。
         </p>
       </Card>
 
@@ -1069,7 +1096,7 @@ function NetworkSettings() {
           label="代理地址"
           description="host:port · http://host:port · socks5://host:port；留空 = 直连，none = 显式关闭"
         >
-          <div className="proxy-editor">
+          <div className="settings-actions">
             <TextField
               label=""
               value={draft}
@@ -1077,7 +1104,7 @@ function NetworkSettings() {
               onChange={(event) => setDraft(event.target.value)}
             />
             <Button
-              variant="tonal"
+              variant="outlined"
               icon="check"
               loading={saving}
               onClick={() => void save(draft.trim())}
@@ -1096,7 +1123,7 @@ function NetworkSettings() {
         </SettingRow>
 
         <SettingRow label="实际生效" description="Core 里此刻真正在用的策略">
-          <span className="muted proxy-effective">
+          <span className="settings-help settings-help-inline proxy-effective">
             {settings === null
               ? error
                 ? "读取失败"
@@ -1108,7 +1135,7 @@ function NetworkSettings() {
         </SettingRow>
         {settings && (
           <SettingRow label="来源" description="优先级：启动参数 > 环境变量 > 本页配置">
-            <span className="muted">{describeProxySource(settings)}</span>
+            <span className="settings-help settings-help-inline">{describeProxySource(settings)}</span>
           </SettingRow>
         )}
 
@@ -1119,9 +1146,9 @@ function NetworkSettings() {
           </p>
         )}
 
-        <p className="muted">
+        <p className="settings-help">
           保存后<strong>新建</strong>的连接立即使用新代理；已经建好的连接沿用旧策略，重启启动器后全部生效。
-          回环地址（<code>127.0.0.1</code>）永远直连，本地服务不会被代理带出圈；
+          回环地址（<code className="mono">127.0.0.1</code>）永远直连，本地服务不会被代理带出圈；
           不支持带用户名密码的代理。
         </p>
       </Card>
@@ -1133,7 +1160,7 @@ function Kv({ label, value, mono }: { label: string; value: string; mono?: boole
   return (
     <div className="kv-row">
       <span className="kv-label">{label}</span>
-      <span className={`kv-value${mono ? " mono selectable" : ""}`}>{value}</span>
+      <span className={`kv-value${mono ? " mono selectable tabular" : ""}`}>{value}</span>
     </div>
   );
 }
@@ -1207,7 +1234,7 @@ function AccountSettings() {
           label="应用程序(客户端) ID"
           description="在 Azure 门户注册的公共客户端应用；形如 xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
         >
-          <div className="proxy-editor">
+          <div className="settings-actions">
             <TextField
               label=""
               value={draft}
@@ -1215,7 +1242,7 @@ function AccountSettings() {
               onChange={(event) => setDraft(event.target.value)}
               icon="key"
             />
-            <Button icon="check" loading={saving} onClick={() => void save()}>
+            <Button variant="outlined" icon="check" loading={saving} onClick={() => void save()}>
               保存
             </Button>
           </div>
@@ -1234,7 +1261,7 @@ function AccountSettings() {
 
         {error && (
           <div className="banner banner-error">
-            <Icon name="error" size={17} />
+            <Icon name="error" size={16} />
             <span>{error}</span>
           </div>
         )}
@@ -1242,6 +1269,7 @@ function AccountSettings() {
         <button
           type="button"
           className="chip chip-action"
+          aria-expanded={showGuide}
           onClick={() => setShowGuide((value) => !value)}
         >
           {showGuide ? "收起注册步骤" : "怎么注册一个？（免费，但有两个前提）"}
@@ -1250,7 +1278,7 @@ function AccountSettings() {
         {showGuide && (
           <>
             <div className="banner banner-warning">
-              <Icon name="warning" size={17} />
+              <Icon name="warning" size={16} />
               <span>
                 <strong>第二条前提不是随便能过的</strong>：Minecraft 服务只承认在
                 <strong> Xbox 开发者计划（ID@Xbox）</strong>里获批的应用。自己注册的 Azure 应用即使配置全对，
@@ -1284,23 +1312,23 @@ function AccountSettings() {
                 <code>XboxLive.signin</code> 才会对你的应用生效。
               </li>
             </ol>
-            <div className="row-actions">
+            <div className="settings-actions">
               <Button
-                variant="tonal"
+                variant="text"
                 icon="external"
                 onClick={() => void openExternalUrl("https://developer.microsoft.com/games/publish")}
               >
                 Xbox 开发者计划
               </Button>
               <Button
-                variant="tonal"
+                variant="text"
                 icon="external"
                 onClick={() => void openExternalUrl("https://aka.ms/AppRegInfo")}
               >
                 应用注册说明（AppRegInfo）
               </Button>
               <Button
-                variant="tonal"
+                variant="text"
                 icon="external"
                 onClick={() => void openExternalUrl("https://portal.azure.com")}
               >
@@ -1310,12 +1338,12 @@ function AccountSettings() {
           </>
         )}
 
-        <p className="muted">
+        <p className="settings-help">
           旧的「借官方启动器 client id + 手动粘贴授权码」方案已被微软拦停（授权后会停在
           「你已进入一个通常不会显示的页面」警告页），所以现在只支持自建应用的标准 OAuth。
-          也支持环境变量 <code>DENDRITE_MS_CLIENT_ID</code>，优先级低于这里的配置。
+          也支持环境变量 <code className="mono">DENDRITE_MS_CLIENT_ID</code>，优先级低于这里的配置。
           <br />
-          <strong>在 Xbox 开发者计划获批之前</strong>，请用下面的「离线账户」或「外置认证服务器」
+          <strong>在 Xbox 开发者计划获批之前</strong>，请用账户页的「离线账户」或「外置认证服务器」
           （LittleSkin 等）—— 存档与联机都不受影响，只是没有正版皮肤。
         </p>
       </Card>

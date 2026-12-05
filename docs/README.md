@@ -19,7 +19,12 @@
 | **[ROADMAP.md](ROADMAP.md)** | HMCL 功能面盘点、差距分析与里程碑（到 RC） | 想知道下一步做什么的人 |
 | **[MCE-APPID-JUSTIFICATION.md](MCE-APPID-JUSTIFICATION.md)** | 提交 Minecraft Java Edition App ID 审核表用的 Justification（英文正文可直接粘贴） | 提交审核时看 |
 | **[OPTIMIZATION-GOALS.md](OPTIMIZATION-GOALS.md)** | 后续优化目标（下载速度 / 流畅性 / 观感 / 用户体验），只列目标不含实现 | 排期前看 |
-| **[HANDOFF.md](HANDOFF.md)** | 交接文档：现状/验证证据/剩余目标/踩坑清单（也充当换会话的 Prompt 底稿） | **新会话先读这篇** |
+| **[../DESIGN.md](../DESIGN.md)** | **设计系统唯一真相**：石墨仪器世界、色彩/字号/间距/圆角/动效、组件、页面骨架、Do's & Don'ts | 改 UI 前必读 |
+| **[../PRODUCT.md](../PRODUCT.md)** | 产品上下文（给谁用、要完成什么、约束） | 设计与需求判断 |
+| **[design/WORLD-BRIEF.md](design/WORLD-BRIEF.md)** | 世界说明（用户拍板的视觉方向 + 12 条 AI 味禁止项） | 视觉决策依据 |
+| **[design/UI-DIAGNOSIS.md](design/UI-DIAGNOSIS.md)** | 重构前诊断（P0 根因：主题令牌断链） | 了解为什么重做 |
+| **[design/REVIEW.md](design/REVIEW.md)** | 重构后评审（detect 43→0、critique 32/40、audit 18/20） | 验收与前后对比 |
+| **[design/REFERENCES.md](design/REFERENCES.md)** | open-design 设计系统摘录 + 技能来源/许可证 | 设计参考 || **[HANDOFF.md](HANDOFF.md)** | 交接文档：现状/验证证据/剩余目标/踩坑清单（也充当换会话的 Prompt 底稿） | **新会话先读这篇** |
 
 ## 一句话现状
 

@@ -5,9 +5,13 @@ import { getAccentColor } from "./api";
 // ---------------------------------------------------------------------------
 //  色彩引擎：sRGB ⇄ OKLab ⇄ OKLCH
 //
-//  为什么用 OKLCH 而不是 HSL：HSL 的"明度"不是感知亮度，用它生成色调板会得到
-//  蓝暗黄亮的失衡结果。OKLCH 近似感知均匀，按固定 L 取色能得到与 Material 3
-//  一致的色调阶梯（tone 0/10/…/100）。
+//  为什么用 OKLCH 而不是 HSL：HSL 的"明度"不是感知亮度，用它生成色调会得到
+//  蓝暗黄亮的失衡结果。OKLCH 近似感知均匀，按固定 L 取色可以得到稳定的对比度。
+//
+//  注意（P0-1 修复）：这里不再生成 M3 的 30 多个颜色角色。界面的表面/文字/边框/
+//  语义色是**静态世界色**（ui/src/styles/tokens.css），运行时只负责「互动强调色」
+//  的个性化（用户换主题色）与几条款式覆盖轴。任何计算失败都回退到 CSS 世界值，
+//  绝不会把 undefined 写进 CSS 变量。
 // ---------------------------------------------------------------------------
 
 type Rgb = { r: number; g: number; b: number };
@@ -99,200 +103,64 @@ export function oklchToHex(color: Oklch): string {
 }
 
 // ---------------------------------------------------------------------------
-//  M3 色调板
+//  世界强调色：树突青（钻石青）
+//
+//  tokens.css 里写的是 WORLD-BRIEF 的固定值：
+//    深色 accent #4FDCC0 / hover #63F2D2 / on-accent #05221A
+//    浅色 accent #0E8F6C / hover #0B7A5C / 填充面 #0B7A5C / on-accent #FFFFFF
+//
+//  个性化「主题色」不改变表面/文字/边框/语义色，只把**强调色家族**按用户选的
+//  色相重新着色：明度与彩度锁在世界值上，所以对比度与 3% 面积规则不会漂。默认
+//  种子 = 世界强调色本身 → 不写任何覆盖，直接用 CSS 里的精确世界值。
 // ---------------------------------------------------------------------------
 
-/** 生成 0~100 的色调阶梯。彩度随明度两端收敛，避免极暗/极亮处失真。 */
-function tonalPalette(hue: number, chroma: number, weights: Record<number, number>) {
-  const palette: Record<number, string> = {};
-  for (const [toneKey, tone] of Object.entries(weights)) {
-    // 两端压低彩度，中间保持，得到 Material 式的柔和过渡
-    const taper = 1 - Math.pow(Math.abs(tone - 50) / 50, 2.2) * 0.72;
-    palette[Number(toneKey)] = oklchToHex({
-      l: tone / 100,
-      c: Math.max(0, chroma * taper),
-      h: hue,
-    });
-  }
-  return palette;
-}
+/** 默认种子 = 树突青本身；选中它时不产生运行时覆盖。 */
+export const DEFAULT_SEED = "#4FDCC0";
 
-const TONES = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 95, 99, 100] as const;
-const toneWeights = Object.fromEntries(TONES.map((t) => [t, t])) as Record<number, number>;
+const ACCENT_SPEC = {
+  dark: { l: 0.811, c: 0.127, hoverL: 0.875, hoverC: 0.132, solidL: 0.811, solidC: 0.127 },
+  light: { l: 0.578, c: 0.115, hoverL: 0.516, hoverC: 0.102, solidL: 0.516, solidC: 0.102 },
+} as const;
 
-/** 一套完整的 M3 颜色角色。 */
-export interface ColorRoles {
-  primary: string;
-  onPrimary: string;
-  primaryContainer: string;
-  onPrimaryContainer: string;
-  secondary: string;
-  onSecondary: string;
-  secondaryContainer: string;
-  onSecondaryContainer: string;
-  tertiary: string;
-  onTertiary: string;
-  tertiaryContainer: string;
-  onTertiaryContainer: string;
-  error: string;
-  onError: string;
-  errorContainer: string;
-  onErrorContainer: string;
-  surface: string;
-  onSurface: string;
-  onSurfaceVariant: string;
-  surfaceDim: string;
-  surfaceBright: string;
-  surfaceContainerLowest: string;
-  surfaceContainerLow: string;
-  surfaceContainer: string;
-  surfaceContainerHigh: string;
-  surfaceContainerHighest: string;
-  outline: string;
-  outlineVariant: string;
-  inverseSurface: string;
-  inverseOnSurface: string;
-  inversePrimary: string;
-  scrim: string;
-}
+const HEX_PATTERN = /^#[0-9a-fA-F]{6}$/;
 
-/**
- * 由种子色推导整套颜色角色。
- *
- * @param seed   种子色（HEX）
- * @param scheme light / dark
- */
-export function deriveRoles(seed: string, scheme: "light" | "dark"): ColorRoles {
-  const { c, h } = hexToOklch(seed);
-  const primaryChroma = Math.max(0.055, Math.min(0.16, c * 1.15));
-  const neutralChroma = Math.max(0.004, c * 0.045);
-
-  const primary = tonalPalette(h, primaryChroma, toneWeights);
-  const secondary = tonalPalette(h, primaryChroma * 0.42, toneWeights);
-  const tertiary = tonalPalette((h + 60) % 360, primaryChroma * 0.72, toneWeights);
-  const neutral = tonalPalette(h, neutralChroma, toneWeights);
-  const neutralVariant = tonalPalette(h, neutralChroma * 3.4, toneWeights);
-  // 错误色用固定红相，保持语义稳定
-  const error = tonalPalette(25, 0.16, toneWeights);
-
-  if (scheme === "light") {
+/** 由种子色推导「强调色家族」（只动色相，明度/彩度锁在世界值）。 */
+export function deriveAccent(
+  seed: string,
+  scheme: "light" | "dark",
+): { accent: string; accentHover: string; accentSolid: string; onAccent: string } | null {
+  if (!HEX_PATTERN.test(seed)) return null;
+  try {
+    const { h } = hexToOklch(seed);
+    if (!Number.isFinite(h)) return null;
+    const spec = ACCENT_SPEC[scheme];
+    const accent = oklchToHex({ l: spec.l, c: spec.c, h });
+    const accentHover = oklchToHex({ l: spec.hoverL, c: spec.hoverC, h });
+    const accentSolid = oklchToHex({ l: spec.solidL, c: spec.solidC, h });
+    // 防御：任何一环算坏就整体放弃覆盖，回退到 CSS 世界值
+    for (const value of [accent, accentHover, accentSolid]) {
+      if (!HEX_PATTERN.test(value)) return null;
+    }
     return {
-      primary: primary[40],
-      onPrimary: primary[100],
-      primaryContainer: primary[90],
-      onPrimaryContainer: primary[10],
-      secondary: secondary[40],
-      onSecondary: secondary[100],
-      secondaryContainer: secondary[90],
-      onSecondaryContainer: secondary[10],
-      tertiary: tertiary[40],
-      onTertiary: tertiary[100],
-      tertiaryContainer: tertiary[90],
-      onTertiaryContainer: tertiary[10],
-      error: error[40],
-      onError: error[100],
-      errorContainer: error[90],
-      onErrorContainer: error[10],
-      surface: neutral[99],
-      onSurface: neutral[10],
-      onSurfaceVariant: neutralVariant[30],
-      surfaceDim: neutral[87],
-      surfaceBright: neutral[98],
-      surfaceContainerLowest: "#ffffff",
-      surfaceContainerLow: neutral[96],
-      surfaceContainer: neutral[94],
-      surfaceContainerHigh: neutral[92],
-      surfaceContainerHighest: neutral[90],
-      outline: neutralVariant[50],
-      outlineVariant: neutralVariant[80],
-      inverseSurface: neutral[20],
-      inverseOnSurface: neutral[95],
-      inversePrimary: primary[80],
-      scrim: "#000000",
+      accent,
+      accentHover,
+      accentSolid,
+      onAccent: scheme === "dark" ? "#05221A" : "#FFFFFF",
     };
+  } catch {
+    return null;
   }
-
-  return {
-    primary: primary[80],
-    onPrimary: primary[20],
-    primaryContainer: primary[30],
-    onPrimaryContainer: primary[90],
-    secondary: secondary[80],
-    onSecondary: secondary[20],
-    secondaryContainer: secondary[30],
-    onSecondaryContainer: secondary[90],
-    tertiary: tertiary[80],
-    onTertiary: tertiary[20],
-    tertiaryContainer: tertiary[30],
-    onTertiaryContainer: tertiary[90],
-    error: error[80],
-    onError: error[20],
-    errorContainer: error[30],
-    onErrorContainer: error[90],
-    surface: neutral[6],
-    onSurface: neutral[90],
-    onSurfaceVariant: neutralVariant[80],
-    surfaceDim: neutral[6],
-    surfaceBright: neutral[24],
-    surfaceContainerLowest: neutral[4],
-    surfaceContainerLow: neutral[10],
-    surfaceContainer: neutral[12],
-    surfaceContainerHigh: neutral[17],
-    surfaceContainerHighest: neutral[22],
-    outline: neutralVariant[60],
-    outlineVariant: neutralVariant[30],
-    inverseSurface: neutral[90],
-    inverseOnSurface: neutral[20],
-    inversePrimary: primary[40],
-    scrim: "#000000",
-  };
 }
 
-/** 颜色角色 → CSS 变量名。 */
-const CSS_KEYS: Record<keyof ColorRoles, string> = {
-  primary: "md-primary",
-  onPrimary: "md-on-primary",
-  primaryContainer: "md-primary-container",
-  onPrimaryContainer: "md-on-primary-container",
-  secondary: "md-secondary",
-  onSecondary: "md-on-secondary",
-  secondaryContainer: "md-secondary-container",
-  onSecondaryContainer: "md-on-secondary-container",
-  tertiary: "md-tertiary",
-  onTertiary: "md-on-tertiary",
-  tertiaryContainer: "md-tertiary-container",
-  onTertiaryContainer: "md-on-tertiary-container",
-  error: "md-error",
-  onError: "md-on-error",
-  errorContainer: "md-error-container",
-  onErrorContainer: "md-on-error-container",
-  surface: "md-surface",
-  onSurface: "md-on-surface",
-  onSurfaceVariant: "md-on-surface-variant",
-  surfaceDim: "md-surface-dim",
-  surfaceBright: "md-surface-bright",
-  surfaceContainerLowest: "md-surface-container-lowest",
-  surfaceContainerLow: "md-surface-container-low",
-  surfaceContainer: "md-surface-container",
-  surfaceContainerHigh: "md-surface-container-high",
-  surfaceContainerHighest: "md-surface-container-highest",
-  outline: "md-outline",
-  outlineVariant: "md-outline-variant",
-  inverseSurface: "md-inverse-surface",
-  inverseOnSurface: "md-inverse-on-surface",
-  inversePrimary: "md-inverse-primary",
-  scrim: "md-scrim",
-};
-
 // ---------------------------------------------------------------------------
-//  外观设置（HMCL 级别的高度自定义）
+//  外观设置
 // ---------------------------------------------------------------------------
 
 export type Scheme = "light" | "dark" | "system";
 export type Density = "comfortable" | "compact";
-/** 主题色来源：预设 / 自定义 / 跟随系统强调色（HMCL 的 ThemeColorType 子集）。 */
+/** 主题色来源：预设 / 自定义 / 跟随系统强调色。 */
 export type ColorSource = "preset" | "custom" | "system";
-/** 背景类型：无 / 内置壁纸 / 本地图片 / 网络图片（HMCL 的 BackgroundType 子集）。 */
+/** 背景类型：无 / 内置壁纸 / 本地图片 / 网络图片。 */
 export type BackgroundType = "none" | "builtin" | "custom" | "network";
 
 export interface Appearance {
@@ -310,14 +178,14 @@ export interface Appearance {
   /** 背景模糊 0 ~ 24 px */
   backgroundBlur: number;
 
-  /** 字体族（空 = 系统默认栈） */
+  /** 字体族（空 = 世界默认栈） */
   fontFamily: string;
-  /** 字号缩放 */
+  /** 字号缩放（设计系统规范值是 1；这是用户覆盖轴） */
   fontScale: number;
   density: Density;
-  /** 形状缩放：0 = 直角，1 = M3 默认，1.5 = 更圆润 */
+  /** 形状缩放：0 = 直角，1 = 世界规范值（4/6/8/10），>1 = 用户放大 */
   shapeScale: number;
-  /** 是否启用页面切换与元素动效 */
+  /** 是否启用过渡动效 */
   motion: boolean;
   /** 导航样式：带文字 / 紧凑纯图标 */
   navStyle: "labeled" | "compact";
@@ -329,21 +197,26 @@ export interface SeedPreset {
   seed: string;
 }
 
-/** 预设主题色（种子色）。 */
+/**
+ * 预设主题色（种子色）。
+ *
+ * 第一个是**世界强调色**（树突青）：它的取值与 WORLD-BRIEF / tokens.css 完全一致，
+ * 选中时不会产生运行时覆盖。其余预设只改变强调色色相，表面层级与语义色保持不变。
+ */
 export const SEED_PRESETS: SeedPreset[] = [
+  { id: "teal", label: "树突青", seed: DEFAULT_SEED },
   { id: "blue", label: "晴空蓝", seed: "#1A73E8" },
-  { id: "purple", label: " Material 紫", seed: "#6750A4" },
+  { id: "purple", label: "Material 紫", seed: "#6750A4" },
   { id: "green", label: "草方块绿", seed: "#3F7A50" },
-  { id: "teal", label: "青金石", seed: "#00696D" },
   { id: "orange", label: "熔岩橙", seed: "#C77400" },
   { id: "red", label: "红石红", seed: "#C0392B" },
   { id: "pink", label: "粉彩", seed: "#B3216E" },
   { id: "indigo", label: "下界靛", seed: "#3F51B5" },
-  { id: "cyan", label: "钻石青", seed: "#2596A8" },
+  { id: "cyan", label: "湖蓝", seed: "#2596A8" },
   { id: "slate", label: "深板岩", seed: "#5E6B75" },
 ];
 
-/** 内置壁纸（纯 CSS 渐变，零资源依赖，兼顾浅/深两种主题模式）。 */
+/** 内置壁纸（纯 CSS 渐变，零资源依赖）。 */
 export interface BuiltinBackground {
   id: string;
   label: string;
@@ -383,7 +256,7 @@ export const BUILTIN_BACKGROUNDS: BuiltinBackground[] = [
   },
 ];
 
-/** 字体选项（font-family 的完整值；空串 = 系统默认栈）。 */
+/** 字体选项（font-family 的完整值；空串 = 世界默认栈）。 */
 export const FONT_OPTIONS: { id: string; label: string; value: string }[] = [
   { id: "default", label: "系统默认", value: "" },
   {
@@ -414,19 +287,16 @@ export const FONT_OPTIONS: { id: string; label: string; value: string }[] = [
 ];
 
 /**
- * 默认外观：**深色 + 内容平台式排版**。
+ * 默认外观：**深色 + 石墨仪器世界**。
  *
- * 为什么默认深色：这个启动器的主场景是"开游戏前扫一眼、开游戏后挂着"，
- * 深色在长时间停留和游戏窗口切换时不刺眼；浅色仍可在设置里切回，
- * 所以不是把浅色砍掉，只是换了出厂值。
- *
- * 种子色换成"青柠玻璃"（teal 系）而不是默认蓝：内容平台那一类界面的主色
- * 通常更中性，蓝色留给"主操作按钮"，避免整页都是蓝。
+ * 深色是这个产品的主场景（开游戏前扫一眼、开游戏后挂着）；浅色仍可在设置里切。
+ * 主题色默认树突青；背景默认无（世界要求安静的石墨台面）。
+ * 所有数值都是「用户覆盖轴」的 100%，不是设计系统规范值——规范值在 tokens.css。
  */
 export const DEFAULT_APPEARANCE: Appearance = {
   scheme: "dark",
   colorSource: "preset",
-  seed: SEED_PRESETS.find((preset) => preset.id === "teal")?.seed ?? SEED_PRESETS[0].seed,
+  seed: DEFAULT_SEED,
   backgroundType: "none",
   builtinBackground: BUILTIN_BACKGROUNDS[0].id,
   customBackgroundPath: "",
@@ -441,15 +311,14 @@ export const DEFAULT_APPEARANCE: Appearance = {
   navStyle: "labeled",
 };
 
-const STORAGE_KEY = "dendrite.appearance.v2";
-const LEGACY_STORAGE_KEY = "dendrite.appearance.v1";
+const STORAGE_KEY = "dendrite.appearance.v3";
+const LEGACY_STORAGE_KEYS = ["dendrite.appearance.v2", "dendrite.appearance.v1"];
 
 function loadAppearance(): Appearance {
   const load = (raw: string | null): Appearance | null => {
     if (!raw) return null;
     try {
       const parsed = JSON.parse(raw) as Partial<Appearance>;
-      // 背景对象整体覆盖，避免旧结构字段残留
       const { backgroundType, builtinBackground, customBackgroundPath, networkBackgroundUrl } =
         parsed;
       return {
@@ -465,11 +334,11 @@ function loadAppearance(): Appearance {
     }
   };
 
-  return (
-    load(localStorage.getItem(STORAGE_KEY)) ??
-    load(localStorage.getItem(LEGACY_STORAGE_KEY)) ??
-    DEFAULT_APPEARANCE
-  );
+  for (const key of [STORAGE_KEY, ...LEGACY_STORAGE_KEYS]) {
+    const loaded = load(localStorage.getItem(key));
+    if (loaded) return loaded;
+  }
+  return DEFAULT_APPEARANCE;
 }
 
 function resolveScheme(scheme: Scheme): "light" | "dark" {
@@ -519,41 +388,55 @@ export function resolveBackgroundStyle(appearance: Appearance): {
   }
 }
 
-/** 把外观设置写入 CSS 变量。 */
-function applyAppearance(appearance: Appearance) {
+/** 数字/字符串 → CSS 变量值；空值直接跳过（任何角色都不许变成 "undefined"）。 */
+function setVar(root: HTMLElement, name: string, value: string | number | null | undefined) {
+  if (value === null || value === undefined) return;
+  const text = typeof value === "number" ? String(value) : value;
+  if (!text || /^(undefined|null|NaN)$/i.test(text)) return;
+  root.style.setProperty(name, text);
+}
+
+function removeVar(root: HTMLElement, name: string) {
+  root.style.removeProperty(name);
+}
+
+/** 把外观设置写入 CSS 变量（只写覆盖轴，颜色世界值静留在 tokens.css）。 */
+function applyAppearance(appearance: Appearance, accentSeed: string) {
   const root = document.documentElement;
   const resolved = resolveScheme(appearance.scheme);
-  const roles = deriveRoles(appearance.seed, resolved);
 
-  for (const [role, cssName] of Object.entries(CSS_KEYS)) {
-    root.style.setProperty(`--${cssName}`, roles[role as keyof ColorRoles]);
+  // —— 个性化覆盖轴 ——
+  setVar(root, "--ds-font-scale", appearance.fontScale);
+  setVar(root, "--ds-density", appearance.density === "compact" ? 0.82 : 1);
+  setVar(root, "--ds-radius-scale", appearance.shapeScale);
+  setVar(root, "--ds-motion", appearance.motion ? 1 : 0);
+  if (appearance.fontFamily) setVar(root, "--ds-font-ui", appearance.fontFamily);
+  else removeVar(root, "--ds-font-ui");
+
+  // —— 背景壁纸 ——
+  const background = resolveBackgroundStyle(appearance);
+  setVar(root, "--ds-bg-image", background.image ?? "none");
+  setVar(root, "--ds-bg-dim", background.dim);
+  setVar(root, "--ds-bg-blur", `${background.blur}px`);
+
+  // —— 强调色：默认世界值不覆盖，用户换色才推导 ——
+  const accent = accentSeed === DEFAULT_SEED ? null : deriveAccent(accentSeed, resolved);
+  if (accent) {
+    setVar(root, "--ds-accent", accent.accent);
+    setVar(root, "--ds-accent-hover", accent.accentHover);
+    setVar(root, "--ds-accent-solid", accent.accentSolid);
+    setVar(root, "--ds-on-accent", accent.onAccent);
+  } else {
+    for (const name of ["--ds-accent", "--ds-accent-hover", "--ds-accent-solid", "--ds-on-accent"]) {
+      removeVar(root, name);
+    }
   }
 
-  // 形状：M3 的形状阶梯按比例缩放
-  const scale = appearance.shapeScale;
-  root.style.setProperty("--md-shape-xs", `${(4 * scale).toFixed(1)}px`);
-  root.style.setProperty("--md-shape-sm", `${(8 * scale).toFixed(1)}px`);
-  root.style.setProperty("--md-shape-md", `${(12 * scale).toFixed(1)}px`);
-  root.style.setProperty("--md-shape-lg", `${(16 * scale).toFixed(1)}px`);
-  root.style.setProperty("--md-shape-xl", `${(28 * scale).toFixed(1)}px`);
-
-  root.style.setProperty("--md-density", appearance.density === "compact" ? "0.82" : "1");
-  root.style.setProperty("--md-font-scale", String(appearance.fontScale));
-  root.style.setProperty("--md-motion", appearance.motion ? "1" : "0");
-  root.style.setProperty("--app-font", appearance.fontFamily || DEFAULT_FONT_STACK);
-
-  const background = resolveBackgroundStyle(appearance);
-  root.style.setProperty("--app-bg-image", background.image ?? "none");
-  root.style.setProperty("--app-bg-dim", String(background.dim));
-  root.style.setProperty("--app-bg-blur", `${background.blur}px`);
   root.dataset.scheme = resolved;
   root.dataset.hasBackground = appearance.backgroundType !== "none" ? "true" : "false";
   // 让原生滚动条与表单控件跟随主题
   root.style.colorScheme = resolved;
 }
-
-const DEFAULT_FONT_STACK =
-  '"Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei UI", "Noto Sans SC", sans-serif';
 
 // ---------------------------------------------------------------------------
 
@@ -592,7 +475,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     appearance.colorSource === "system" && systemAccent ? systemAccent : appearance.seed;
 
   useEffect(() => {
-    applyAppearance({ ...appearance, seed: effectiveSeed });
+    applyAppearance(appearance, effectiveSeed);
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(appearance));
     } catch {
@@ -604,7 +487,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (appearance.scheme !== "system") return;
     const query = window.matchMedia("(prefers-color-scheme: light)");
-    const handler = () => applyAppearance({ ...appearance, seed: effectiveSeed });
+    const handler = () => applyAppearance(appearance, effectiveSeed);
     query.addEventListener("change", handler);
     return () => query.removeEventListener("change", handler);
   }, [appearance, effectiveSeed]);

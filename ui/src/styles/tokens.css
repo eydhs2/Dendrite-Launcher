@@ -1,0 +1,217 @@
+/* ==========================================================================
+   Dendrite Launcher · 设计令牌（唯一真相 / single source of truth）
+   --------------------------------------------------------------------------
+   世界：Graphite Instrument（石墨仪器）。完整规格见 /DESIGN.md，
+   决策依据见 docs/design/WORLD-BRIEF.md。
+
+   铁律：
+   1. 颜色/字号/间距/圆角/动效只有这一套 `--ds-*`。不再有 `--md-*`（M3 运行时
+      角色，已退役）与 `--ui-*`（别名层，已退役）——页面与组件只认 `--ds-*`。
+   2. 深色是出厂值，写在 `:root`；浅色是 `:root[data-scheme="light"]` 的覆盖。
+   3. theme.tsx 只写「个性化覆盖轴」：--ds-font-scale / --ds-density /
+      --ds-radius-scale / --ds-motion / --ds-font-ui / --ds-bg-* 与 accent 家族。
+      任何角色都不允许输出 undefined；静态色值永远有 CSS 兜底。
+   ========================================================================== */
+
+:root {
+  color-scheme: dark;
+
+  /* ---------------------------------------------------------------------
+     个性化覆盖轴（theme.tsx 运行时写入；100% = 世界规范值）
+     --------------------------------------------------------------------- */
+  --ds-font-scale: 1;
+  --ds-density: 1;
+  --ds-radius-scale: 1;
+  --ds-motion: 1;
+  /* 界面字体（个性化可覆盖；默认 Windows 优先，中文回落雅黑） */
+  --ds-font-ui: "Segoe UI Variable Text", "Segoe UI", "Inter", system-ui, sans-serif;
+
+  /* 背景壁纸层（默认无；有背景时只出现在内容区空隙里） */
+  --ds-bg-image: none;
+  --ds-bg-dim: 0;
+  --ds-bg-blur: 0px;
+
+  /* ---------------------------------------------------------------------
+     字体
+     --------------------------------------------------------------------- */
+  --ds-font-mono: "Cascadia Mono", "JetBrains Mono", Consolas, monospace;
+
+  /* 字号阶梯：只允许这 7 级（11/12/13/14/16/20/26） */
+  --ds-text-11: calc(11px * var(--ds-font-scale));
+  --ds-text-12: calc(12px * var(--ds-font-scale));
+  --ds-text-13: calc(13px * var(--ds-font-scale));
+  --ds-text-14: calc(14px * var(--ds-font-scale));
+  --ds-text-16: calc(16px * var(--ds-font-scale));
+  --ds-text-20: calc(20px * var(--ds-font-scale));
+  --ds-text-26: calc(26px * var(--ds-font-scale));
+
+  --ds-weight-regular: 400;
+  --ds-weight-medium: 500;
+  --ds-weight-semibold: 600;
+
+  --ds-leading-title: 1.25;
+  --ds-leading-body: 1.5;
+  --ds-leading-list: 1.45;
+  --ds-tracking-title: -0.01em;
+
+  /* ---------------------------------------------------------------------
+     颜色 · 石墨仪器（深色出厂）
+     --------------------------------------------------------------------- */
+  /* 表面阶梯：页面 < 卡片 < 次级面 < 按下/选中面；只允许这 4 级 */
+  --ds-canvas: #0b0d0f;
+  --ds-surface-1: #121518;
+  --ds-surface-2: #171b1f;
+  --ds-surface-3: #1e2328;
+
+  /* 1px 刻线 */
+  --ds-border: #242a30;
+  --ds-border-strong: #2e353c;
+  --ds-border-soft: color-mix(in srgb, var(--ds-border) 62%, transparent);
+
+  /* 文字（深色实测对比度：正文 16.25:1 / 次文字 8.36:1 / muted 4.98:1 对 canvas、4.69:1 对 surface-1） */
+  --ds-text: #e7ebef;
+  --ds-text-secondary: #a2abb4;
+  /* muted 已抬色到 ≥4.5:1（canvas 4.98 / surface-1 4.69），不再限制字号 */
+  --ds-text-muted: #78828c;
+
+  /* 交互强调：钻石青（信号）。全屏面积 ≤ 3% */
+  --ds-accent: #4fdcc0;
+  --ds-accent-hover: #63f2d2;
+  --ds-accent-soft: color-mix(in oklab, var(--ds-accent) 12%, transparent);
+  /* 填充面必须满足文字对比度：深色下 solid = accent 本身 */
+  --ds-accent-solid: #4fdcc0;
+  --ds-on-accent: #05221a;
+  /* 文字形态的强调色（链接、当前项文字）：深色下与 accent 同值 */
+  --ds-accent-text: var(--ds-accent);
+  --ds-focus-color: var(--ds-accent);
+
+  /* 语义色：只表达状态，不参与装饰 */
+  --ds-success: #58c98a;
+  --ds-warning: #d9a441;
+  --ds-danger: #e0605c;
+  --ds-success-soft: color-mix(in oklab, var(--ds-success) 14%, transparent);
+  --ds-warning-soft: color-mix(in oklab, var(--ds-warning) 14%, transparent);
+  --ds-danger-soft: color-mix(in oklab, var(--ds-danger) 14%, transparent);
+  --ds-danger-hover: color-mix(in oklab, var(--ds-danger) 86%, #ffffff);
+
+  /* 品牌：草方块绿只属于「物品」（图标/标记），永远不做按钮或进度条 */
+  --ds-brand: #63b33e;
+  --ds-brand-top: #77c94a;
+  --ds-brand-ink: #12301f;
+
+  /* 浮层与遮罩 */
+  --ds-surface-overlay: #171b1f;
+  --ds-scrim: rgb(0 0 0 / 0.55);
+  --ds-shadow-overlay: 0 12px 32px rgb(0 0 0 / 0.45);
+
+  /* ---------------------------------------------------------------------
+     间距：基数 4，只允许这 9 级（4/8/12/16/20/24/32/40/56）
+     --------------------------------------------------------------------- */
+  --ds-space-1: calc(4px * var(--ds-density));
+  --ds-space-2: calc(8px * var(--ds-density));
+  --ds-space-3: calc(12px * var(--ds-density));
+  --ds-space-4: calc(16px * var(--ds-density));
+  --ds-space-5: calc(20px * var(--ds-density));
+  --ds-space-6: calc(24px * var(--ds-density));
+  --ds-space-7: calc(32px * var(--ds-density));
+  --ds-space-8: calc(40px * var(--ds-density));
+  --ds-space-9: calc(56px * var(--ds-density));
+
+  /* 页面骨架 */
+  --ds-page-gutter: var(--ds-space-6); /* 24 */
+  --ds-page-head-gap: var(--ds-space-6); /* h1 → 内容 24 */
+  --ds-section-gap: var(--ds-space-7); /* 区块间 32 */
+  --ds-card-gap: var(--ds-space-4); /* 卡片间 16 */
+  --ds-card-pad: var(--ds-space-4); /* 卡片内 16 */
+  --ds-content-max: 1120px;
+  --ds-titlebar-height: 40px;
+  --ds-sidebar-width: 216px;
+  --ds-sidebar-width-compact: 64px;
+
+  /* 控件尺寸 */
+  --ds-control-sm: 28px;
+  --ds-control-md: 32px;
+  --ds-control-lg: 36px;
+  --ds-row-height: 40px;
+  --ds-nav-row-height: 36px;
+
+  /* 图标尺寸（UI 只允许这 4 种；品牌标记除外） */
+  --ds-icon-sm: 14px;
+  --ds-icon-md: 16px;
+  --ds-icon-lg: 20px;
+  --ds-icon-xl: 24px;
+
+  /* ---------------------------------------------------------------------
+     圆角：只允许 4 级（4 / 6 / 8 / 10）；禁止 12 以上与药丸按钮
+     --------------------------------------------------------------------- */
+  --ds-radius-sm: calc(4px * var(--ds-radius-scale)); /* 小徽标 */
+  --ds-radius-control: calc(6px * var(--ds-radius-scale)); /* 控件 / chip / 输入 */
+  --ds-radius-card: calc(8px * var(--ds-radius-scale)); /* 卡片 / 面板 */
+  --ds-radius-overlay: calc(10px * var(--ds-radius-scale)); /* 对话框 / 浮层 */
+
+  /* ---------------------------------------------------------------------
+     动效：120 / 160 / 180ms，cubic-bezier(.2,.7,.3,1)
+     --ds-motion = 0 时（用户关闭动效或系统 prefers-reduced-motion）全部归零
+     --------------------------------------------------------------------- */
+  --ds-dur-fast: calc(120ms * var(--ds-motion));
+  --ds-dur-base: calc(160ms * var(--ds-motion));
+  --ds-dur-slow: calc(180ms * var(--ds-motion));
+  --ds-ease: cubic-bezier(0.2, 0.7, 0.3, 1);
+
+  /* ---------------------------------------------------------------------
+     层级
+     --------------------------------------------------------------------- */
+  --ds-z-rail: 1;
+  --ds-z-overlay: 90;
+  --ds-z-dialog: 95;
+  --ds-z-toast: 120;
+  --ds-z-gate: 200;
+}
+
+/* ========================================================================
+   浅色主题（可选项）：页面比卡片暗一档，卡片是纯白；强调色压暗以保对比度
+   ======================================================================== */
+:root[data-scheme="light"] {
+  color-scheme: light;
+
+  --ds-canvas: #f6f7f9;
+  --ds-surface-1: #ffffff;
+  --ds-surface-2: #fbfcfd;
+  --ds-surface-3: #f1f3f6;
+
+  --ds-border: #e2e6eb;
+  --ds-border-strong: #cdd3da;
+
+  --ds-text: #14181c;
+  --ds-text-secondary: #4a545e;
+  /* 浅色 muted 同样 ≥4.5:1（canvas 4.69 / white 5.03 / surface-2 4.90 / surface-3 4.52） */
+  --ds-text-muted: #67707a;
+
+  /* 钻石青在浅色下压暗：填充面 / 文字用 #0B7A5C（白字 5.31:1），
+     指示条与进度条保留 #0E8F6C（对底 3.79:1，非文字达标） */
+  --ds-accent: #0e8f6c;
+  --ds-accent-hover: #0b7a5c;
+  --ds-accent-solid: #0b7a5c;
+  --ds-on-accent: #ffffff;
+  --ds-accent-text: #0b7a5c;
+  --ds-focus-color: var(--ds-accent-text);
+
+  /* 语义色压暗（同色相，OKLab 向墨色混合 45%），对白底 6.2–8.5:1 */
+  --ds-success: #356c4f;
+  --ds-warning: #735a2e;
+  --ds-danger: #783a38;
+  --ds-danger-hover: color-mix(in oklab, var(--ds-danger) 86%, #ffffff);
+
+  --ds-surface-overlay: #ffffff;
+  --ds-scrim: rgb(0 0 0 / 0.4);
+  --ds-shadow-overlay: 0 12px 32px rgb(20 24 28 / 0.18);
+}
+
+/* ========================================================================
+   系统级「减少动态效果」优先于个性化开关
+   ======================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --ds-motion: 0 !important;
+  }
+}

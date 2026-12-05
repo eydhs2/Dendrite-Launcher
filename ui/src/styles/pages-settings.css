@@ -1,0 +1,886 @@
+/* ==========================================================================
+   pages-settings — 启动器设置（Phase 2C）
+   --------------------------------------------------------------------------
+   世界：Graphite Instrument（石墨仪器）。规格见 /DESIGN.md。
+
+   本文件只写「设置页的内容布局」：
+     · 左侧分组导航（3 组 5 页签，36 高行）+ 右侧设置卡两列；
+     · 卡片、按钮、开关、分段控件的**外观**来自基础层（components.css / ui.tsx），
+       这里只排位置、定间距、给页面独有的内容块（色板、壁纸、目录行）；
+     · 颜色只用 var(--ds-*)；字号只走 --ds-text-*（11/12/13/14/16/20/26）；
+     · 间距只用 4 的倍数 / --ds-space-*；圆角只用 4/6/8/10；动效只用 120/160/180ms。
+
+   旧文件里「每行一张卡、卡中卡、虚线、胶囊、10px 文字、12/16px 混用圆角」的规则
+   全部重写；`.java-*` 段落保留是因为 pages/JavaSettings.tsx 不在本任务写作用域，
+   它用到的类名必须继续有效。
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   设置页骨架：左导航 176 + 右内容
+   -------------------------------------------------------------------------- */
+.settings-layout {
+  display: grid;
+  grid-template-columns: 176px minmax(0, 1fr);
+  gap: var(--ds-space-6);
+  align-items: start;
+}
+
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-4);
+  min-width: 0;
+}
+
+.settings-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settings-nav-group + .settings-nav-group {
+  padding-top: var(--ds-space-3);
+  border-top: 1px solid var(--ds-border-soft);
+}
+
+.settings-nav-title {
+  padding: var(--ds-space-1) var(--ds-space-2);
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-11);
+  font-weight: var(--ds-weight-medium);
+  line-height: var(--ds-leading-list);
+}
+
+.settings-nav-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+  width: 100%;
+  height: var(--ds-nav-row-height);
+  padding: 0 var(--ds-space-2);
+  border-radius: var(--ds-radius-control);
+  background: transparent;
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-13);
+  font-weight: var(--ds-weight-regular);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--ds-dur-fast) var(--ds-ease),
+    color var(--ds-dur-fast) var(--ds-ease);
+}
+
+.settings-nav-item svg {
+  flex: 0 0 auto;
+  color: inherit;
+}
+
+.settings-nav-item:hover {
+  background: var(--ds-surface-2);
+  color: var(--ds-text);
+}
+
+.settings-nav-item.active {
+  background: var(--ds-surface-2);
+  color: var(--ds-accent-text);
+}
+
+/* 选中 = surface-2 + 左侧 2px accent 条（不是整行染色、不是加粗） */
+.settings-nav-item.active::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 2px;
+  height: 16px;
+  border-radius: 0 2px 2px 0;
+  background: var(--ds-accent);
+  transform: translateY(-50%);
+}
+
+.settings-nav-item:focus-visible {
+  outline: 2px solid var(--ds-focus-color);
+  outline-offset: -2px;
+}
+
+.settings-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-section-gap);
+  min-width: 0;
+}
+
+/* --------------------------------------------------------------------------
+   设置卡：两列网格；卡内元素之间 12
+   -------------------------------------------------------------------------- */
+.settings-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--ds-card-gap);
+  align-items: start;
+}
+
+.settings-grid > .span-2 {
+  grid-column: 1 / -1;
+}
+
+.settings-grid > .ui-card {
+  min-width: 0;
+}
+
+/* 卡片内元素统一 12 的节奏（基础卡片只负责表面，不管子元素间距） */
+.settings-grid > .ui-card > * + * {
+  margin-top: var(--ds-space-3);
+}
+
+.settings-grid > .ui-card > .card-foot {
+  padding-top: var(--ds-space-3);
+}
+
+/* 设置页里正文说明用 13/secondary，12/muted 只留给短帮助文字 */
+.settings-help {
+  margin: 0;
+  max-width: 72ch;
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-13);
+  line-height: var(--ds-leading-body);
+  overflow-wrap: anywhere;
+}
+
+.settings-help-inline {
+  max-width: none;
+  font-size: var(--ds-text-12);
+  color: var(--ds-text-muted);
+}
+
+.settings-help strong {
+  color: var(--ds-text);
+  font-weight: var(--ds-weight-semibold);
+}
+
+.settings-help code,
+.settings-help .mono {
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-text-12);
+  overflow-wrap: anywhere;
+}
+
+.settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-2);
+  justify-content: flex-start;
+}
+
+.setting-control .settings-actions {
+  justify-content: flex-end;
+}
+
+.settings-actions .field {
+  min-width: 220px;
+}
+
+.chip-wrap-right {
+  justify-content: flex-end;
+}
+
+/* 危险操作：单独分区，卡片描边带一点 warning 语义，但仍是一张 1px 卡 */
+.settings-danger .ds-section-header {
+  margin-bottom: var(--ds-space-3);
+}
+
+.settings-danger > .ui-card {
+  border-color: color-mix(in oklab, var(--ds-warning) 28%, var(--ds-border));
+}
+
+/* --------------------------------------------------------------------------
+   个性化：主题色 / 壁纸
+   -------------------------------------------------------------------------- */
+.seed-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: var(--ds-space-2);
+}
+
+.seed-swatch {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+  height: var(--ds-control-md);
+  padding: 0 var(--ds-space-2);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-control);
+  background: transparent;
+  color: var(--ds-text-secondary);
+  font: inherit;
+  font-size: var(--ds-text-12);
+  font-weight: var(--ds-weight-medium);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--ds-dur-fast) var(--ds-ease),
+    background var(--ds-dur-fast) var(--ds-ease),
+    color var(--ds-dur-fast) var(--ds-ease);
+}
+
+.seed-swatch:hover {
+  border-color: var(--ds-border-strong);
+  background: var(--ds-surface-2);
+}
+
+.seed-swatch.selected {
+  border-color: var(--ds-accent);
+  color: var(--ds-text);
+}
+
+.seed-dot {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  border: 1px solid var(--ds-border-soft);
+  border-radius: 50%;
+  background: var(--swatch);
+}
+
+.seed-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.custom-color-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--ds-space-3);
+}
+
+.color-well {
+  width: var(--ds-control-md);
+  height: var(--ds-control-md);
+  padding: 2px;
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-control);
+  background: var(--ds-surface-2);
+  cursor: pointer;
+}
+
+.seed-preview {
+  width: var(--ds-control-md);
+  height: var(--ds-control-md);
+  flex: 0 0 auto;
+  border: 1px solid var(--ds-border-strong);
+  border-radius: var(--ds-radius-control);
+}
+
+.bg-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: var(--ds-space-2);
+}
+
+.bg-swatch {
+  position: relative;
+  height: 72px;
+  padding: 0;
+  border: 1px solid var(--ds-border-strong);
+  border-radius: var(--ds-radius-card);
+  cursor: pointer;
+  transition: border-color var(--ds-dur-fast) var(--ds-ease);
+}
+
+.bg-swatch:hover {
+  border-color: var(--ds-text-muted);
+}
+
+.bg-swatch.selected {
+  border-color: var(--ds-accent);
+  outline: 2px solid var(--ds-accent-soft);
+  outline-offset: 0;
+}
+
+.bg-swatch-label {
+  position: absolute;
+  left: var(--ds-space-2);
+  bottom: var(--ds-space-2);
+  padding: 2px var(--ds-space-2);
+  border-radius: var(--ds-radius-sm);
+  background: var(--ds-surface-1);
+  color: var(--ds-text);
+  font-size: var(--ds-text-11);
+  font-weight: var(--ds-weight-medium);
+  line-height: 1.4;
+}
+
+.bg-check {
+  position: absolute;
+  top: var(--ds-space-2);
+  right: var(--ds-space-2);
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--ds-radius-sm);
+  background: var(--ds-surface-1);
+  color: var(--ds-accent-text);
+}
+
+.bg-custom-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--ds-space-3);
+}
+
+.bg-preview {
+  width: 100%;
+  height: 120px;
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-card);
+  background-color: var(--ds-surface-2);
+  background-size: cover;
+  background-position: center;
+}
+
+.bg-pick {
+  flex: 0 0 auto;
+}
+
+.bg-tune {
+  display: flex;
+  flex-direction: column;
+}
+
+/* --------------------------------------------------------------------------
+   只读键值行 / 目录清单 / 源列表
+   -------------------------------------------------------------------------- */
+.kv-table {
+  display: flex;
+  flex-direction: column;
+}
+
+.kv-row {
+  display: flex;
+  gap: var(--ds-space-4);
+  padding: var(--ds-space-2) 0;
+  border-bottom: 1px solid var(--ds-border-soft);
+  font-size: var(--ds-text-13);
+}
+
+.kv-row:last-child {
+  border-bottom: 0;
+}
+
+.kv-label {
+  flex: 0 0 120px;
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-12);
+  font-weight: var(--ds-weight-medium);
+  line-height: var(--ds-leading-list);
+  padding-top: 1px;
+}
+
+.kv-value {
+  flex: 1;
+  min-width: 0;
+  color: var(--ds-text);
+  overflow-wrap: anywhere;
+}
+
+.kv-value.mono {
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-text-12);
+  line-height: var(--ds-leading-list);
+}
+
+.source-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-12);
+  line-height: var(--ds-leading-body);
+}
+
+.source-list li {
+  position: relative;
+  padding-left: var(--ds-space-3);
+  overflow-wrap: anywhere;
+}
+
+.source-list li::before {
+  content: "·";
+  position: absolute;
+  left: 2px;
+  color: var(--ds-text-muted);
+}
+
+.source-details {
+  display: grid;
+  gap: var(--ds-space-1);
+  max-height: 220px;
+  overflow-y: auto;
+  padding: var(--ds-space-2) var(--ds-space-3);
+  border: 1px solid var(--ds-border-soft);
+  border-radius: var(--ds-radius-control);
+  background: var(--ds-surface-2);
+}
+
+.source-details code {
+  color: var(--ds-text-secondary);
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-text-11);
+  line-height: var(--ds-leading-list);
+  overflow-wrap: anywhere;
+}
+
+/* --------------------------------------------------------------------------
+   游戏目录：行式清单（不是每行一张卡）
+   -------------------------------------------------------------------------- */
+.dir-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dir-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-space-3);
+  padding: var(--ds-space-2) 0 var(--ds-space-2) var(--ds-space-3);
+  border-bottom: 1px solid var(--ds-border-soft);
+}
+
+.dir-item:last-child {
+  border-bottom: 0;
+}
+
+/* 生效目录：surface-2 底 + 左侧 2px accent 条（世界规定的选中语言） */
+.dir-item.active {
+  background: var(--ds-surface-2);
+  border-radius: var(--ds-radius-sm);
+}
+
+.dir-item.active::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 2px;
+  height: 20px;
+  border-radius: 0 2px 2px 0;
+  background: var(--ds-accent);
+  transform: translateY(-50%);
+}
+
+.dir-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+  min-width: 0;
+}
+
+.dir-path {
+  color: var(--ds-text);
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-text-12);
+  line-height: var(--ds-leading-list);
+  overflow-wrap: anywhere;
+}
+
+.dir-title {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+  color: var(--ds-text);
+  font-size: var(--ds-text-13);
+  font-weight: var(--ds-weight-medium);
+}
+
+.dir-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-1);
+}
+
+.dir-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-1);
+  flex: 0 0 auto;
+}
+
+.import-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-2);
+  margin-top: var(--ds-space-4);
+  padding-top: var(--ds-space-4);
+  border-top: 1px solid var(--ds-border-soft);
+}
+
+.import-title {
+  color: var(--ds-text);
+  font-size: var(--ds-text-12);
+  font-weight: var(--ds-weight-medium);
+  line-height: var(--ds-leading-list);
+}
+
+/* --------------------------------------------------------------------------
+   出站代理 / 错误提示
+   -------------------------------------------------------------------------- */
+.proxy-effective {
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-text-12);
+  overflow-wrap: anywhere;
+}
+
+/* 错误 = 提示条语言：surface-2 底 + 左侧 2px danger 条 + radius 6，不整块红 */
+.setting-error {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ds-space-2);
+  margin: 0;
+  padding: var(--ds-space-2) var(--ds-space-3);
+  border: 1px solid var(--ds-border-soft);
+  border-left: 2px solid var(--ds-danger);
+  border-radius: var(--ds-radius-control);
+  background: var(--ds-surface-2);
+  color: var(--ds-text);
+  font-size: var(--ds-text-12);
+  line-height: var(--ds-leading-body);
+}
+
+.setting-error svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: var(--ds-danger);
+}
+
+/* --------------------------------------------------------------------------
+   Java 运行时（pages/JavaSettings.tsx 不在本任务写作用域，只改外观）
+   -------------------------------------------------------------------------- */
+.java-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--ds-space-3);
+}
+
+.java-stat {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ds-space-2);
+  min-width: 0;
+  padding: var(--ds-space-2) 0;
+  border-bottom: 1px solid var(--ds-border-soft);
+}
+
+.java-stat-icon {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 20px;
+  flex: 0 0 16px;
+  color: var(--ds-text-muted);
+}
+
+.java-stat-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.java-stat-label {
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-11);
+  font-weight: var(--ds-weight-medium);
+  line-height: var(--ds-leading-list);
+}
+
+.java-stat-value {
+  color: var(--ds-text);
+  font-size: var(--ds-text-16);
+  font-weight: var(--ds-weight-semibold);
+  line-height: var(--ds-leading-title);
+  font-variant-numeric: tabular-nums;
+}
+
+.java-stat-hint {
+  overflow: hidden;
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-11);
+  line-height: var(--ds-leading-list);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.java-candidates,
+.java-runtimes {
+  display: flex;
+  flex-direction: column;
+}
+
+.java-candidate {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ds-space-3);
+  padding: var(--ds-space-2) 0;
+  border-bottom: 1px solid var(--ds-border-soft);
+}
+
+.java-candidate:last-child {
+  border-bottom: 0;
+}
+
+.java-candidate.installing {
+  background: var(--ds-surface-2);
+  border-radius: var(--ds-radius-sm);
+  padding-left: var(--ds-space-2);
+}
+
+.java-candidate-major {
+  flex: 0 0 64px;
+  color: var(--ds-text);
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-text-13);
+  font-weight: var(--ds-weight-semibold);
+  line-height: var(--ds-leading-list);
+  font-variant-numeric: tabular-nums;
+}
+
+.java-candidate-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+  min-width: 0;
+}
+
+.java-candidate-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-1);
+}
+
+.java-candidate-hint {
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-12);
+  line-height: var(--ds-leading-body);
+}
+
+.java-candidate-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--ds-space-1);
+}
+
+.java-install-progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+  margin-top: var(--ds-space-1);
+}
+
+.java-install-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-2);
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-11);
+  line-height: var(--ds-leading-list);
+}
+
+.java-install-status .muted {
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-text-11);
+}
+
+.java-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-2);
+}
+
+.java-search {
+  flex: 0 1 300px;
+  min-width: 0;
+}
+
+.java-runtime {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ds-space-3);
+  padding: var(--ds-space-2) 0 var(--ds-space-2) var(--ds-space-3);
+  border-bottom: 1px solid var(--ds-border-soft);
+}
+
+.java-runtime:last-child {
+  border-bottom: 0;
+}
+
+/* 推荐运行时：左侧 2px accent 条，不是整行色块 */
+.java-runtime.recommended::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: var(--ds-space-2);
+  bottom: var(--ds-space-2);
+  width: 2px;
+  border-radius: 0 2px 2px 0;
+  background: var(--ds-accent);
+}
+
+/* 适配评分 = 等宽读数，没有图标底、没有大色块 */
+.java-runtime-score {
+  display: flex;
+  flex: 0 0 48px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  width: 48px;
+  min-height: 48px;
+  gap: 1px;
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-text-16);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--ds-leading-title);
+}
+
+.java-runtime-score-label {
+  color: var(--ds-text-muted);
+  font-family: var(--ds-font-ui);
+  font-size: var(--ds-text-11);
+  font-weight: var(--ds-weight-medium);
+  line-height: var(--ds-leading-list);
+}
+
+.java-runtime-score.tone-good {
+  color: var(--ds-success);
+}
+
+.java-runtime-score.tone-fair {
+  color: var(--ds-warning);
+}
+
+.java-runtime-score.tone-poor {
+  color: var(--ds-danger);
+}
+
+.java-runtime-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+  min-width: 0;
+}
+
+.java-runtime-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-2);
+}
+
+.java-runtime-vendor {
+  color: var(--ds-text);
+  font-size: var(--ds-text-13);
+  font-weight: var(--ds-weight-medium);
+}
+
+.java-runtime-path {
+  overflow: hidden;
+  color: var(--ds-text-muted);
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-text-11);
+  line-height: var(--ds-leading-list);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  direction: rtl;
+  text-align: left;
+}
+
+.java-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-2);
+  padding: var(--ds-space-2) var(--ds-space-3);
+  border: 1px solid var(--ds-border-soft);
+  border-left: 2px solid var(--ds-border-strong);
+  border-radius: var(--ds-radius-control);
+  background: var(--ds-surface-2);
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-12);
+  line-height: var(--ds-leading-body);
+}
+
+.java-locations {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-2);
+}
+
+/* --------------------------------------------------------------------------
+   响应式：窄窗只改结构（导航横排、设置卡单列），不缩字号
+   -------------------------------------------------------------------------- */
+@media (max-width: 1180px) {
+  .settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--ds-space-4);
+  }
+
+  .settings-nav {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ds-space-1);
+    padding-bottom: var(--ds-space-2);
+    border-bottom: 1px solid var(--ds-border-soft);
+  }
+
+  .settings-nav-group {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--ds-space-1);
+  }
+
+  .settings-nav-group + .settings-nav-group {
+    margin-left: var(--ds-space-2);
+    padding-top: 0;
+    padding-left: var(--ds-space-2);
+    border-top: 0;
+    border-left: 1px solid var(--ds-border-soft);
+  }
+
+  .settings-nav-title {
+    display: none;
+  }
+}
+
+@media (max-width: 980px) {
+  .settings-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .java-stats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

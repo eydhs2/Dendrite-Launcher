@@ -2,35 +2,55 @@
 
 > 用途：把当前进度、验证状态、剩余目标与踩过的坑一次性交给下一个会话。
 > **先读这一份，再读 `docs/ROADMAP.md`（里程碑）与 `docs/FEATURES.md`（功能现状）。**
-> 文档日期：2026-12-05（改名 Dendrite Launcher / 微软登录准入现实 / 优化目标草案）。
+> 文档日期：2026-12-05（改名 Dendrite Launcher / **UI 大重构：石墨仪器设计系统** / 微软登录准入现实 / 优化目标草案）。
 > 工作区：`C:/Users/zyr/Desktop/Minecraft`。
 
 ---
 
 ## 1. 一句话状态
 
-**版本 `1.0.0-preview.3`**。**本版第一件事是改名：Aether Launcher → Dendrite Launcher（旧名作废）**，
-原因是有重名项目。改名覆盖了品牌、包名（`org.dendrite`）、proto 包（`dendrite.launcher.v1`）、
-环境变量（`DENDRITE_*`，旧 `AETHER_*` 仍兼容读取）、配置目录（`DendriteLauncher`）、
-Cargo crate（`dendrite-launcher`）、Tauri identifier（`org.dendrite.launcher`）与发行包名。
-**旧配置目录不会自动迁移**（见 §7 第 44 条）。
+**版本 `1.0.0-preview.4`**。本版做了两件大事：**改名**与**全站 UI 大重构**。
 
-上一版的三大改动仍然有效：
+### 1.1 UI 大重构（preview.4，本轮重点）
+
+用户原话是"AI 味太浓，还有说不上来的怪异"。用诊断工具查下来，**"怪异"不是审美问题，是主题引擎断了**：
+
+| 根因 | 事实 | 修复 |
+| --- | --- | --- |
+| **主题令牌断链（P0）** | `theme.tsx` 的 `TONES` 只有 `[0,10,…,90,95,99,100]`，但 `deriveRoles()` 引用 4/6/12/17/22/24/87/92/94/96/98 → **深色下 7 个 surface 角色、浅色下 5 个取值为字面量 `undefined`**。后果：页面背景透明（露出 WebView 画布）、卡片 `#030303` 比页面更暗（层级倒置）、对话框与搜索框全透明 | 颜色角色**不再运行时推导**：`TONES`/`deriveRoles`/32 个 M3 角色整体退役，改为 `tokens.css` 静态世界值；运行时只写外观覆盖轴与 accent 家族，`setVar()` 拒写空值/`undefined`/`NaN` → 结构上不可能再发生 |
+| **两代视觉体系叠加** | `styles.css` 5,933 行、尾部整段覆盖前半；`.panel`/`.card`/`.ui-card` 三套卡片原语；`--md-*`(408 处) + `--ui-*`(261 处) 两套令牌 | 收敛为**一套 `--ds-*`**（1,376 处引用，旧令牌 0 处）；`styles.css` → **21 行 `@import` 聚合 + 8 个文件**；拆分为机删掉 51 个死规则块、合并 28 组重复选择器、清掉全部死 `@keyframes` |
+| **Operate 工具被做成内容平台** | 首页 eyebrow + "晚上好，Steve" + 4 张等大快捷卡 + 渐变发光 CTA；账户页 3 个同权重主按钮；下载表每行一个填充"安装" | 按 **石墨仪器（Graphite Instrument）** 重写：石墨四阶表面 + 1px 刻线 + 唯一钻石青信号（`#4FDCC0`，面积 ≤3%）+ 7 级字号 + 4 级圆角 + 零阴影 + 120/160/180ms 动效；六个骨架组件 `PageShell / SectionHeader / Card / EmptyState / LoadingState / ErrorState`，所有页面统一 |
+
+**客观验收（重构前 → 后）**：impeccable `detect` 命中 **43 → 0**（结构性真阳性 13 → 0）；
+`critique`（Nielsen 10 项）**20/40 → 32/40**；`audit` **→ 18/20 Excellent（P0/P1 = 0）**；
+UI 自检断言 **39 → 85 条，全 PASS**；12 条"AI 味禁止项"逐条复核 **0 命中**。
+
+设计系统的唯一真相：项目根 **`DESIGN.md`**（视觉规格）+ **`ui/src/styles/tokens.css`**（令牌实现）+
+**`PRODUCT.md`**（产品上下文）+ `docs/design/`（诊断、参考、评审、前后截图）。
+
+### 1.2 改名（preview.3）
+
+**Aether Launcher → Dendrite Launcher（旧名作废）**，原因是有重名项目。改名覆盖了品牌、包名（`org.dendrite`）、
+proto 包（`dendrite.launcher.v1`）、环境变量（`DENDRITE_*`，旧 `AETHER_*` 仍兼容读取）、
+配置目录（`DendriteLauncher`）、Cargo crate（`dendrite-launcher`）、Tauri identifier
+（`org.dendrite.launcher`）与发行包名。**旧配置目录不会自动迁移**（见 §7 第 44 条）。
+
+### 1.3 上一版仍在生效的改动
 
 1. **微软登录重做**：旧的「借官方启动器 client id + 手动粘贴回调地址」已被微软拦停在警告页，
    现在只走**自建 Azure 应用**的标准 OAuth（**本机自动回调 + PKCE**，或 **设备码**），
    用户不再复制任何东西；client id 在 设置 → 账户 填（或环境变量 `DENDRITE_MS_CLIENT_ID`），
    没配时账户页给注册指引而不是死按钮。**仍缺一次真实账号端到端验证（需要你的 client id）**。
+   准入现实见 FEATURES §5.0.1：Minecraft 服务只承认 Xbox 开发者计划获批的应用。
 2. **崩溃判定修正**：以前 `exitCode != 0` 就算崩溃，于是"Java 太旧导致启动失败"每次启动都弹崩溃面板。
    现在分开：**游戏侧代码跑起来之后**的非 0 退出才叫崩溃（弹面板）；
    启动阶段失败只在主页给「启动失败 + 卡在哪一步 + 看日志 / 检查 Java」；
    **主动点「停止游戏」也不再被当成崩溃**（`GameProcess.isStopRequested()`）。
-3. **UI 全站改成深色为主的内容平台外观**：默认深色（浅色仍可切）、卡片改「底色 + 1px 描边、不用阴影」、
-   主按钮跟随主题主色、页面标题更大；`--ui-*` 令牌全部改为跟随 `--md-*`，换主题/换深浅自动一致。
 
 其余：**安装游戏改成独立页面**（`?page=install`：版本 / 加载器 / **加载器版本** / 目标 / 进度）；
 **加载器收尾**（Legacy Fabric / LiteLoader / Cleanroom / Forbric 都能真装，Morrow 如实标注不可自动安装）；
-**下载引擎加多文件并发**（`download/BatchDownloader`，6 文件并发 + 单文件内部仍分块续传）。
+**下载引擎加多文件并发**（`download/BatchDownloader`，6 文件并发 + 单文件内部仍分块续传）；
+**品牌图标**（ψ 形树突 × 方块，16 单位栅格，ICO 7 尺寸，`scripts/build-icons.mjs` 可复现）。
 
 ---
 ## 2. 常用验证命令（验证范围见下方结果）
@@ -77,7 +97,10 @@ pwsh -File scripts/build-release.ps1           # 出安装包 + 便携版 + SHA2
 | `cargo build` | 通过（proto 改了 `GameExited` / `AuthEvent` / `LauncherSettings`，两侧重新生成） |
 | **启动链路快速复核**（loader-only，17 秒） | **PASS**：原版 1.20.1 达到 IN_GAME（1381 帧 / 失败 0），并新增断言 **「主动停止未被误判为崩溃（无 crash_hint）」** |
 | 联网加载器专项 | **未能完成**：跑 `DENDRITE_SMOKE=true --tests "*LoaderInstall*"` 时本机代理（127.0.0.1:7897）已关闭，5 项全部 `ConnectException`。**这不是代码问题**——离线用例（399 项）与上一次带代理的联网清单拉取都通过了；下次有代理时重跑即可 |
-| 版本与出包 | `1.0.0-preview.2` 四处一致；`scripts/build-release.ps1` 全程通过（产物与 SHA256 见 §8） |
+| **UI 大重构（preview.4）** | **P0 修好**：`--ds-*` 单一令牌、页面 `rgb(11,13,15)` 不透明、卡片比页面亮（方向正确）、对话框/输入框不透明；`detect` 命中 **43 → 0**；`critique` 20/40 → **32/40**；`audit` **18/20 Excellent（P0/P1=0）** |
+| **UI 自检断言** | **85 条全 PASS**（重构前 39 条、2 条失败；旧断言 37 条原样保留通过，2 条按新系统重写，净新增 46 条） |
+| **品牌图标** | `dendrite-mark.svg` 2.3 KB + `icon.ico` 7 尺寸（16/24/32/48/64/128/256）+ 1024 PNG；`node scripts/build-icons.mjs` 幂等（两次产物 SHA-256 一致），`cargo build` 编入 Windows 资源 |
+| **三路并行重构** | 主页+实例 / 下载+安装 / 设置+账户+崩溃+关于+外壳 三路并发完成；各自独立 `vite build --outDir dist-<x>` 与端口，无改动冲突 || 版本与出包 | `1.0.0-preview.2` 四处一致；`scripts/build-release.ps1` 全程通过（产物与 SHA256 见 §8） |
 
 历史（2026-11-01 / 11-02 轮次）实测仍可作为回归基线：Forge 47.4.28 与 NeoForge 21.1.265 安装 + IN_GAME、
 考古版本 `c0.30_01c` 专项、整合包导出专项（2 文件 / 271735 字节）、真实 JDK 17 安装（182.3 MiB / 179 秒）。
@@ -461,6 +484,23 @@ Rust 外壳（Tauri 2）──gRPC(tonic)──> Java 21 Core（无 UI）
         检测到旧目录时只 WARN 一次并给出"手动改名"的步骤（`DataRoot.warnIfLegacyDirectoryMissing`）。
     另外改名后必跑一遍 `:core:build` —— 硬编码哈希类测试（`GitHubReleaseInstallerTest` 里
     `sha256("aether")` 那条）会因为输入字符串变了而失败，要同步更新期望值，别误判成实现坏了。
+45. **"AI 味"可以量化，而且长得像 bug**：本轮用 impeccable 的 62 条确定性规则 + 计算样式探针查出
+    「怪异感」的真因是 `theme.tsx` 的 `TONES` 断链（7 个 surface 角色 = 字面量 `undefined`），
+    表现是页面透明、卡片比页面更暗、对话框穿字。**先查令牌计算值，再谈审美**——
+    没有这一步会在错的地基上调颜色，怎么调都怪。
+46. **深色 UI 的边框对比度阈值是 1.2:1，不是 1.6:1**：`#242A30` 对 `#121518` 只有 1.26:1，
+    要 1.6 就得把刻线提到近白色，石墨层次全毁。需要更明显的分隔时用 `surface` 差异 + 间距。
+    同理 `text-muted` 必须 ≥4.5:1（原 `#6F7881` 只有 4.08–4.34，检测器固定报 27 条）；
+    抬到 `#78828C`（4.98/4.69）后 `detect` 才清零。浅色端同步抬到 `#67707A`（4.69/5.03）。
+47. **三路并行改 UI 的写作用域要按"文件+样式文件"切，不能按"页面组"切**：本轮把
+    `styles.css` 先拆成 `pages-home/library/settings/system` 四份，三路各自只写自己那份，
+    才做到零冲突。另外每路必须用**独立构建产物目录**（`vite build --outDir dist-<x>`）与独立
+    `SHOT_PORT`，否则并发 `pnpm build` 会互相踩 `ui/dist`、并发 Edge 会抢 CDP。
+48. **主题色只改强调色是有意为之**：石墨中性色/文字/边框锁定，theme 只重着色 accent 家族。
+    否则用户换个种子色又会回到"两类青绿并存 + 对比度失控"的老坑。设置页文案必须说清。
+49. **断言要跟着设计一起演进，但不许悄悄删**：本轮 39 → 85 条，两条旧令牌断言按新系统重写，
+    每条旧断言的去向都写进 `docs/design/REVIEW.md §6`。新增断言要能"保护规格"
+    （圆角集合、字号集合、动效时长集合、间距 4 倍数、图标尺寸集合），而不是"保护像素"。
 
 ---
 
@@ -567,12 +607,12 @@ Rust 外壳（Tauri 2）──gRPC(tonic)──> Java 21 Core（无 UI）
     `AUTH_FLOW_BROWSER_REDIRECT` 与 `CompleteMicrosoftLogin`；Rust 新增
     `start_microsoft_login` / `complete_microsoft_login` / `open_external_url`，`AccountDto` 补 `skinUrl`；
     UI 账户页新增微软登录向导与 `msa-*` 样式，`api.ts` / `dev-browser.ts` 同步。
-- **`dist/` 已 gitignore**。本轮已出包 `1.0.0-preview.3`（改名后首个版本）：
+- **`dist/` 已 gitignore**。本轮已出包 `1.0.0-preview.4`（UI 大重构版）：
   `Dendrite-Launcher-1.0.0-preview.3-x64-setup.exe`（23.51 MB）+
   `Dendrite-Launcher-1.0.0-preview.3-portable-x64.zip`（25.00 MB），校验和见 `dist/SHA256SUMS.txt`。
   旧版（含改名前的 `Aether-Launcher-1.0.0-preview.2`）归档在 `dist/previous/`，
   目录名保留旧品牌是刻意的（历史产物不改名）。
-- **版本号**：`1.0.0-preview.3`（四端一致，`:core:checkVersion` 校验）。
+- **版本号**：`1.0.0-preview.4`（四端一致，`:core:checkVersion` 校验）。
 - **冒烟当前结论（本轮，配代理后完整跑通）**：**基础全量冒烟全部 PASS**（21 分 05 秒）——
   原版 1.20.1 / Fabric / Quilt / 双源内容 / `.mrpack` / **Forge 47.4.28 强制 SHA1 重装
   （35092 帧安装器日志 34166 帧、518 秒、退出码 0、JSON 校验 PASS）**，Shutdown 后 Core 退出；

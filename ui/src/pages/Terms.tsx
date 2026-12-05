@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
+import { PageShell } from "../design";
 import { Button } from "../ui";
 
 /**
  * Dendrite Launcher 服务条款（**连续文档**）。
  *
  * 为什么不拆成一堆卡片：条款是给人从头读到尾的文本，卡片化会把上下文切碎，
- * 看起来像功能清单。这里是一篇有层级标题、有编号、有排版的文档。
+ * 看起来像功能清单。这里是一篇有层级标题、有编号、有排版的文档；页面骨架仍由
+ * PageShell 提供（唯一的 h1），文档自身只写阅读排版（行宽 ≤ 72ch、行高 1.75）。
  *
  * 三条原则：如实（做什么、不做什么）、可读（一句话能说清就不写两行）、
  * 底线明确（禁止项不解释、不留缝）。
@@ -38,14 +40,7 @@ export function acceptTerms(): string {
 /** 服务条款正文：初次启动弹窗与「服务条款」页共用同一份，避免两处文案漂移。 */
 export function TermsDocument() {
   return (
-    <article className="terms-doc">
-      <header className="terms-doc-head">
-        <h1>Dendrite Launcher 服务条款</h1>
-        <p className="terms-doc-meta">
-          版本 {TERMS_VERSION} · 适用于本启动器本体，不替代 Minecraft 最终用户许可协议（EULA）
-        </p>
-      </header>
-
+    <article className="terms-doc selectable">
       <p>
         在使用 Dendrite Launcher（下称「本软件」）之前，请完整阅读本条款。你安装、启动或以任何方式使用
         本软件，即表示你已阅读并同意下列全部内容。若不同意，请停止使用并删除本软件。
@@ -185,6 +180,12 @@ export function TermsGate({ onAccepted }: { onAccepted: () => void }) {
   return (
     <div className="terms-gate" role="dialog" aria-modal="true" aria-label="Dendrite Launcher 服务条款">
       <div className="terms-gate-panel">
+        <header className="terms-gate-head">
+          <h2 className="terms-gate-title">Dendrite Launcher 服务条款</h2>
+          <p className="terms-gate-meta">
+            版本 {TERMS_VERSION} · 仅适用于本启动器本体，不替代 Minecraft 最终用户许可协议（EULA）
+          </p>
+        </header>
         <div
           className="terms-gate-body scrollbar-slim"
           onScroll={(event) => {
@@ -207,7 +208,7 @@ export function TermsGate({ onAccepted }: { onAccepted: () => void }) {
             />
             <span>
               我已阅读并同意《Dendrite Launcher 服务条款》，并理解 Minecraft 的使用以官方 EULA 为准。
-              {!scrolledToEnd && <em className="muted">（请先滚动到条款末尾）</em>}
+              {!scrolledToEnd && <em>（请先滚动到条款末尾）</em>}
             </span>
           </label>
           <Button
@@ -230,13 +231,17 @@ export function TermsGate({ onAccepted }: { onAccepted: () => void }) {
 export default function Terms() {
   const [acceptedAt] = useState(readTermsAccepted);
   return (
-    <div className="page terms-page">
+    <PageShell
+      className="terms-page"
+      title="Dendrite Launcher 服务条款"
+      subtitle={`版本 ${TERMS_VERSION} · 仅适用于本启动器本体，不替代 Minecraft 最终用户许可协议（EULA）`}
+    >
       <TermsDocument />
-      <p className="muted terms-accepted">
+      <p className="terms-accepted">
         {acceptedAt
           ? `已同意（${acceptedAt.split("@")[1] ?? acceptedAt}），记录仅保存在本机。`
           : "尚未记录同意状态——下次启动会再次显示条款。"}
       </p>
-    </div>
+    </PageShell>
   );
 }

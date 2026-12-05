@@ -1,0 +1,1115 @@
+/* ==========================================================================
+   pages-home — 主页 + 实例管理（Phase 2A · 石墨仪器）
+   --------------------------------------------------------------------------
+   页面层只写「内容布局」：栅格、固定槽位的行、读数条、列表行、控制台与抽屉内容。
+   标题 / 页面内距 / 卡片表面 / 按钮 / 输入 / 对话框外形一律来自基础层。
+
+   世界规则（违反即打回）：
+   · 颜色只用 --ds-*；间距只用 --ds-space-1..9 或 4 的倍数；
+   · 圆角只用 4/6/8/10；字号只用 11/12/13/14/16/20/26，字重只用 400/500/600；
+   · 卡片零阴影、1px 刻线；只有浮层（行操作菜单）允许一层 --ds-shadow-overlay；
+   · 动效只用 --ds-dur-fast/base/slow，只动 background / border-color / color / opacity；
+   · 强调色面积 ≤ 3%：页面唯一的填充主按钮是「启动游戏」/「新建实例」。
+   ========================================================================== */
+
+/* ==========================================================================
+   主页 · 启动区（当前实例读数 + 唯一主操作）
+   ========================================================================== */
+
+.home-launch-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-2);
+}
+
+.home-launch {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-4);
+}
+
+.home-launch-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-3);
+}
+
+.home-launch-id {
+  display: flex;
+  flex: 1 1 260px;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+}
+
+.home-instance-name {
+  overflow: hidden;
+  font-size: var(--ds-text-16);
+  font-weight: var(--ds-weight-semibold);
+  letter-spacing: 0;
+  line-height: var(--ds-leading-title);
+  color: var(--ds-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-instance-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-2);
+  font-size: var(--ds-text-12);
+  line-height: var(--ds-leading-list);
+  color: var(--ds-text-muted);
+}
+
+.home-sub-sep {
+  width: 1px;
+  height: var(--ds-space-3);
+  background: var(--ds-border-strong);
+}
+
+/* 状态点：6px 圆点 + 12 文字，语义色只落在点上 */
+.home-status {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--ds-space-1);
+  font-size: var(--ds-text-12);
+  color: var(--ds-text-secondary);
+  white-space: nowrap;
+}
+
+.home-status-dot {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--ds-text-muted);
+}
+
+.home-status-running .home-status-dot {
+  background: var(--ds-success);
+}
+
+.home-status-missing {
+  color: var(--ds-danger);
+}
+
+.home-status-missing .home-status-dot {
+  background: var(--ds-danger);
+}
+
+.home-launch-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--ds-space-2);
+  margin-left: auto;
+}
+
+/* 启动按钮沿用基础 .btn；页面只给它一个固定最小宽度，不改外观 */
+.launch-btn {
+  min-width: 112px;
+}
+
+/* 仪器读数条：标签 + 等宽值 + 1px 竖刻线（Blender 属性面板的读法） */
+.home-specs {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0;
+  margin: 0;
+  padding-top: var(--ds-space-4);
+  border-top: 1px solid var(--ds-border-soft);
+}
+
+.home-spec {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+  padding: 0 var(--ds-space-3);
+  border-left: 1px solid var(--ds-border-soft);
+}
+
+.home-spec:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+
+.home-spec:last-child {
+  padding-right: 0;
+}
+
+.home-spec dt {
+  font-size: var(--ds-text-11);
+  font-weight: var(--ds-weight-regular);
+  line-height: var(--ds-leading-list);
+  color: var(--ds-text-muted);
+}
+
+.home-spec dd {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--ds-text-13);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--ds-leading-list);
+  color: var(--ds-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-spec dd.is-warning {
+  color: var(--ds-warning);
+}
+
+.home-spec dd.is-muted {
+  color: var(--ds-text-muted);
+}
+
+/* 启动阶段：静态刻线，不做脉冲 / 循环 */
+.phase-stepper {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-1) var(--ds-space-3);
+  padding-top: var(--ds-space-3);
+  border-top: 1px solid var(--ds-border-soft);
+}
+
+.phase-step {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-space-1);
+  font-size: var(--ds-text-11);
+  line-height: var(--ds-leading-list);
+  color: var(--ds-text-muted);
+}
+
+.phase-dot {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--ds-border-strong);
+}
+
+.phase-step.done {
+  color: var(--ds-text-secondary);
+}
+
+.phase-step.done .phase-dot {
+  background: var(--ds-success);
+}
+
+.phase-step.active {
+  color: var(--ds-accent-text);
+}
+
+.phase-step.active .phase-dot {
+  background: var(--ds-accent);
+}
+
+/* 启动失败 / 崩溃提示条（保留 .home-crash-banner 语义：启动失败 ≠ 崩溃） */
+.home-banners {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-2);
+}
+
+.home-banners:empty {
+  display: none;
+}
+
+.home-crash-banner {
+  align-items: center;
+}
+
+.home-crash-banner code {
+  padding: 0 var(--ds-space-1);
+  border: 1px solid var(--ds-border-soft);
+  border-radius: var(--ds-radius-sm);
+  background: var(--ds-surface-3);
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-text-11);
+  color: var(--ds-text);
+}
+
+.home-banner-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-1);
+  margin-left: auto;
+}
+
+.home-core-banner {
+  align-items: center;
+}
+
+.home-banner-hint {
+  margin-left: var(--ds-space-2);
+  font-size: var(--ds-text-12);
+  color: var(--ds-text-muted);
+}
+
+/* 次级动作行：紧凑的一行文本按钮，不是 4 张等大快捷卡 */
+.home-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-1);
+}
+
+/* ==========================================================================
+   主页 · 最近实例（40 高列表行）
+   ========================================================================== */
+
+.home-recent {
+  display: flex;
+  flex-direction: column;
+}
+
+.home-inst-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.home-inst-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 150px 112px 44px;
+  gap: var(--ds-space-3);
+  align-items: center;
+  min-height: var(--ds-row-height);
+  padding: 0 var(--ds-space-3);
+  border: 0;
+  border-bottom: 1px solid var(--ds-border-soft);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ds-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--ds-dur-fast) var(--ds-ease);
+}
+
+.home-inst-row:last-child {
+  border-bottom: 0;
+}
+
+.home-inst-row:hover {
+  background: var(--ds-surface-2);
+}
+
+.home-inst-row.is-current {
+  background: var(--ds-surface-2);
+}
+
+.home-inst-row.is-current::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 2px;
+  height: 20px;
+  border-radius: 0 2px 2px 0;
+  background: var(--ds-accent);
+  transform: translateY(-50%);
+}
+
+.home-inst-name {
+  overflow: hidden;
+  font-size: var(--ds-text-13);
+  line-height: var(--ds-leading-list);
+  color: var(--ds-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-inst-meta,
+.home-inst-time {
+  overflow: hidden;
+  font-size: var(--ds-text-12);
+  line-height: var(--ds-leading-list);
+  color: var(--ds-text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-inst-time {
+  text-align: right;
+}
+
+/* 选中行底色抬到 surface-2：muted 在其上只有 4.43:1（略低于 4.5），所以选中行里的附件信息
+   改用次文字色（7.4:1），保证"当前实例"这一行可读。 */
+.home-inst-row.is-current .home-inst-meta,
+.home-inst-row.is-current .home-inst-time {
+  color: var(--ds-text-secondary);
+}
+
+.home-inst-mark {
+  font-size: var(--ds-text-11);
+  font-weight: var(--ds-weight-medium);
+  line-height: var(--ds-leading-list);
+  color: var(--ds-accent-text);
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* ==========================================================================
+   主页 · 游戏控制台（日志面板：header / body 贴边的读数区，不是卡片）
+   ========================================================================== */
+
+.console {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-card);
+  background: var(--ds-surface-1);
+}
+
+.console-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-space-2);
+  min-height: 40px;
+  padding: var(--ds-space-1) var(--ds-space-3);
+  border-bottom: 1px solid var(--ds-border-soft);
+}
+
+.console-title {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-2);
+  font-size: var(--ds-text-13);
+  font-weight: var(--ds-weight-semibold);
+  color: var(--ds-text);
+}
+
+.console-title > svg {
+  color: var(--ds-text-secondary);
+}
+
+.console-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-1);
+}
+
+.console-filter {
+  height: var(--ds-control-sm);
+  padding: 0 var(--ds-space-2);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-control);
+  background: var(--ds-surface-2);
+  color: var(--ds-text-secondary);
+  font: inherit;
+  font-size: var(--ds-text-12);
+  cursor: pointer;
+  transition: border-color var(--ds-dur-fast) var(--ds-ease);
+}
+
+.console-filter:hover {
+  border-color: var(--ds-border-strong);
+}
+
+.console-body {
+  max-height: 240px;
+  overflow-y: auto;
+  padding: var(--ds-space-2) var(--ds-space-3) var(--ds-space-3);
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-text-11);
+  line-height: var(--ds-leading-body);
+  user-select: text;
+}
+
+.console-line {
+  color: var(--ds-text-secondary);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.console-line.warn {
+  color: var(--ds-warning);
+}
+
+.console-line.error {
+  color: var(--ds-danger);
+}
+
+.console-line.debug {
+  color: var(--ds-text-muted);
+}
+
+.console-empty {
+  padding: var(--ds-space-2) 0;
+  font-size: var(--ds-text-12);
+  color: var(--ds-text-muted);
+}
+
+/* ==========================================================================
+   实例管理 · 工具栏
+   ========================================================================== */
+
+.inst-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-2);
+  width: 100%;
+}
+
+.inst-search {
+  flex: 0 1 280px;
+  min-width: 200px;
+}
+
+.inst-toolbar-hint {
+  margin-left: auto;
+  font-size: var(--ds-text-12);
+  color: var(--ds-text-muted);
+  white-space: nowrap;
+}
+
+/* ==========================================================================
+   实例管理 · 固定槽位实例表（行 40）
+   ========================================================================== */
+
+.inst-section {
+  display: flex;
+  flex-direction: column;
+}
+
+.inst-table {
+  display: flex;
+  flex-direction: column;
+}
+
+/* 表头：11/500/muted，不加粗、不放大写；与行共用同一列宽 */
+.inst-table-head {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-3);
+  min-height: 28px;
+  padding: 0 var(--ds-space-3);
+  border-bottom: 1px solid var(--ds-border);
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-11);
+  font-weight: var(--ds-weight-medium);
+}
+
+.inst-table-head-main {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) 88px 112px 104px 92px;
+  gap: var(--ds-space-3);
+  align-items: center;
+  min-width: 0;
+  padding-left: var(--ds-space-7);
+}
+
+.inst-table-head-actions {
+  flex: 0 0 92px;
+  text-align: right;
+}
+
+.instance-card {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-3);
+  min-height: var(--ds-row-height);
+  padding: 0 var(--ds-space-3);
+  border-bottom: 1px solid var(--ds-border-soft);
+  transition: background var(--ds-dur-fast) var(--ds-ease);
+}
+
+.instance-card:last-child {
+  border-bottom: 0;
+}
+
+.instance-card:hover {
+  background: var(--ds-surface-2);
+}
+
+.instance-card-head {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 20px minmax(0, 1fr) 88px 112px 104px 92px;
+  gap: var(--ds-space-3);
+  align-items: center;
+  align-self: stretch;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.inst-name {
+  overflow: hidden;
+  font-size: var(--ds-text-13);
+  font-weight: var(--ds-weight-medium);
+  line-height: var(--ds-leading-list);
+  color: var(--ds-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inst-cell {
+  overflow: hidden;
+  font-size: var(--ds-text-12);
+  line-height: var(--ds-leading-list);
+  color: var(--ds-text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inst-version {
+  font-family: var(--ds-font-mono);
+  color: var(--ds-text);
+}
+
+.inst-status {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-1);
+}
+
+.inst-status-dot {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--ds-text-muted);
+}
+
+.inst-status.is-success {
+  color: var(--ds-text-secondary);
+}
+
+.inst-status.is-success .inst-status-dot {
+  background: var(--ds-success);
+}
+
+.inst-status.is-danger {
+  color: var(--ds-danger);
+}
+
+.inst-status.is-danger .inst-status-dot {
+  background: var(--ds-danger);
+}
+
+.inst-status.is-idle {
+  color: var(--ds-text-muted);
+}
+
+.instance-card-actions {
+  position: relative;
+  display: flex;
+  flex: 0 0 92px;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--ds-space-1);
+}
+
+/* 行内动作菜单：浮层（唯一允许软阴影的地方） */
+.inst-menu {
+  position: absolute;
+  top: calc(100% + var(--ds-space-1));
+  right: 0;
+  z-index: var(--ds-z-overlay);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+  min-width: 176px;
+  padding: var(--ds-space-1);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-card);
+  background: var(--ds-surface-2);
+  box-shadow: var(--ds-shadow-overlay);
+}
+
+.inst-menu.is-up {
+  top: auto;
+  bottom: calc(100% + var(--ds-space-1));
+}
+
+.inst-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+  height: 32px;
+  padding: 0 var(--ds-space-2);
+  border: 0;
+  border-radius: var(--ds-radius-control);
+  background: transparent;
+  color: var(--ds-text);
+  font: inherit;
+  font-size: var(--ds-text-13);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--ds-dur-fast) var(--ds-ease);
+}
+
+.inst-menu-item:hover {
+  background: var(--ds-surface-3);
+}
+
+.inst-menu-item svg {
+  flex: 0 0 auto;
+  color: var(--ds-text-secondary);
+}
+
+.inst-menu-item.is-danger,
+.inst-menu-item.is-danger svg {
+  color: var(--ds-danger);
+}
+
+.inst-menu-sep {
+  height: 1px;
+  margin: var(--ds-space-1) 0;
+  background: var(--ds-border-soft);
+}
+
+.inst-no-match {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-2);
+  padding: var(--ds-space-3);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-control);
+  background: var(--ds-surface-2);
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-13);
+}
+
+.inst-no-match > svg {
+  flex: 0 0 auto;
+  color: var(--ds-text-muted);
+}
+
+/* 抽屉里的删除动作：文字按钮 + 危险色（不是第二个填充主按钮） */
+.inst-danger-text {
+  color: var(--ds-danger);
+}
+
+.inst-danger-text:hover:not(:disabled) {
+  background: var(--ds-danger-soft);
+  color: var(--ds-danger);
+}
+
+/* 抽屉里的长路径：允许在必要时断行，不让一条路径撑出横向滚动条 */
+.drawer-body .setting-desc {
+  overflow-wrap: anywhere;
+}
+
+/* ==========================================================================
+   新建实例对话框内容（外形来自 .dialog，本文件只写两列布局）
+   ========================================================================== */
+
+.create-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: var(--ds-space-4);
+  min-height: 360px;
+}
+
+.create-versions {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  gap: var(--ds-space-2);
+}
+
+.create-versions-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-2);
+}
+
+.create-form {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  gap: var(--ds-space-3);
+  overflow-y: auto;
+  padding-right: var(--ds-space-1);
+}
+
+.create-selected {
+  padding: var(--ds-space-3);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-control);
+  background: var(--ds-surface-2);
+}
+
+.create-selected-version {
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-text-16);
+  font-weight: var(--ds-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--ds-leading-title);
+  color: var(--ds-text);
+}
+
+.create-selected .muted {
+  margin-top: var(--ds-space-1);
+}
+
+/* 版本表：行 40、选中左 2px accent 条（.version-kind 属于 library 样式，
+   已迁到 pages-library.css，此处只保留实例创建对话框自己的列表行） */
+.version-list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+  min-height: 0;
+  max-height: 320px;
+  padding: var(--ds-space-1);
+  overflow-y: auto;
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-control);
+  background: var(--ds-surface-2);
+}
+
+.version-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+  width: 100%;
+  min-height: var(--ds-row-height);
+  padding: 0 var(--ds-space-2);
+  border: 0;
+  border-radius: var(--ds-radius-sm);
+  background: transparent;
+  color: var(--ds-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--ds-dur-fast) var(--ds-ease);
+}
+
+.version-row:hover {
+  background: var(--ds-surface-3);
+}
+
+.version-row.selected {
+  background: var(--ds-surface-1);
+}
+
+.version-row.selected::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 2px;
+  height: 20px;
+  border-radius: 0 2px 2px 0;
+  background: var(--ds-accent);
+  transform: translateY(-50%);
+}
+
+.version-row-id {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-text-12);
+  font-weight: var(--ds-weight-medium);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.version-row-date {
+  flex: 0 0 auto;
+  font-size: var(--ds-text-11);
+}
+
+.version-empty {
+  padding: var(--ds-space-3);
+  font-size: var(--ds-text-12);
+}
+
+/* ==========================================================================
+   实例抽屉 · Java 选择器
+   ========================================================================== */
+
+.java-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-3);
+}
+
+.java-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+  max-height: 240px;
+  padding: var(--ds-space-1);
+  overflow-y: auto;
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-control);
+  background: var(--ds-surface-2);
+}
+
+.java-list-empty {
+  padding: var(--ds-space-3);
+  font-size: var(--ds-text-12);
+}
+
+.java-row {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+  width: 100%;
+  min-height: var(--ds-row-height);
+  padding: 0 var(--ds-space-2);
+  border: 1px solid transparent;
+  border-radius: var(--ds-radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background var(--ds-dur-fast) var(--ds-ease),
+    border-color var(--ds-dur-fast) var(--ds-ease);
+}
+
+.java-row:hover {
+  background: var(--ds-surface-3);
+}
+
+.java-row.selected {
+  border-color: color-mix(in oklab, var(--ds-accent) 40%, transparent);
+  background: var(--ds-accent-soft);
+}
+
+.java-badge {
+  display: grid;
+  flex: 0 0 24px;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--ds-radius-sm);
+  background: var(--ds-surface-3);
+  color: var(--ds-text-secondary);
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-text-11);
+  font-weight: var(--ds-weight-medium);
+}
+
+.java-badge.score-good {
+  color: var(--ds-success);
+}
+
+.java-badge.score-fair {
+  color: var(--ds-warning);
+}
+
+.java-badge.score-poor {
+  color: var(--ds-danger);
+}
+
+.java-row-main {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.java-row-title {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+  overflow: hidden;
+  font-size: var(--ds-text-12);
+  font-weight: var(--ds-weight-medium);
+  line-height: var(--ds-leading-list);
+  color: var(--ds-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.java-row-path {
+  overflow: hidden;
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-text-11);
+  line-height: var(--ds-leading-list);
+  color: var(--ds-text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.java-row-score {
+  flex: 0 0 auto;
+}
+
+/* ==========================================================================
+   实例抽屉 · 模组检查报告
+   ========================================================================== */
+
+.modscan {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-2);
+  max-height: 420px;
+  overflow-y: auto;
+}
+
+.modscan-ok {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ds-space-2);
+  margin: 0;
+  padding: var(--ds-space-2) var(--ds-space-3);
+  border-left: 2px solid var(--ds-success);
+  border-radius: var(--ds-radius-control);
+  background: var(--ds-surface-2);
+  color: var(--ds-text);
+  font-size: var(--ds-text-13);
+}
+
+.modscan-ok > svg {
+  flex: 0 0 auto;
+  color: var(--ds-success);
+}
+
+.modscan-issue {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+  padding: var(--ds-space-2) var(--ds-space-3);
+  border-left: 2px solid var(--ds-border-strong);
+  border-radius: var(--ds-radius-control);
+  background: var(--ds-surface-2);
+}
+
+.modscan-issue.severity-fatal {
+  border-left-color: var(--ds-danger);
+}
+
+.modscan-issue.severity-warning {
+  border-left-color: var(--ds-warning);
+}
+
+.modscan-issue.severity-info {
+  border-left-color: var(--ds-accent);
+}
+
+.modscan-head {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+  color: var(--ds-text);
+}
+
+.modscan-head > svg {
+  flex: 0 0 auto;
+  color: var(--ds-text-secondary);
+}
+
+.modscan-issue.severity-fatal .modscan-head > svg {
+  color: var(--ds-danger);
+}
+
+.modscan-issue.severity-warning .modscan-head > svg {
+  color: var(--ds-warning);
+}
+
+.modscan-title {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--ds-text-13);
+  font-weight: var(--ds-weight-medium);
+}
+
+.modscan-detail {
+  margin: 0;
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-12);
+  line-height: var(--ds-leading-body);
+}
+
+.modscan-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-space-1);
+}
+
+.modscan-files code {
+  padding: var(--ds-space-1) var(--ds-space-2);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-sm);
+  background: var(--ds-surface-1);
+  color: var(--ds-text);
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-text-11);
+  overflow-wrap: anywhere;
+}
+
+/* ==========================================================================
+   响应式：最小窗口 960×620 与 130% 字号都不横向溢出
+   ========================================================================== */
+
+@media (max-width: 1040px) {
+  .home-specs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--ds-space-3) 0;
+  }
+
+  .home-spec:nth-child(3n + 1) {
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .home-inst-row {
+    grid-template-columns: 20px minmax(0, 1fr) 130px 100px 44px;
+  }
+
+  /* 实例表：先收起「状态」列，保留 名称 / 版本 / 加载器 / 上次游玩 */
+  .inst-table-head-main {
+    grid-template-columns: minmax(0, 1fr) 80px 104px 100px;
+  }
+
+  .instance-card-head {
+    grid-template-columns: 20px minmax(0, 1fr) 80px 104px 100px;
+  }
+
+  .inst-col-status,
+  .inst-status {
+    display: none;
+  }
+
+  .inst-table-head-actions {
+    flex-basis: 92px;
+  }
+}
+
+@media (max-width: 900px) {
+  .create-grid {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+  }
+
+  .version-list {
+    max-height: 200px;
+  }
+
+  .home-inst-meta {
+    display: none;
+  }
+
+  .home-inst-row {
+    grid-template-columns: 20px minmax(0, 1fr) 112px 44px;
+  }
+}

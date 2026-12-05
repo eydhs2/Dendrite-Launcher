@@ -6,7 +6,8 @@ import {
 } from "../api";
 import { Icon } from "../icons";
 import { resolveAction, runAction } from "../crash-actions";
-import { Button, Card, CardTitle, Chip, useSnackbar } from "../ui";
+import { EmptyState, ErrorState, LoadingState, PageShell } from "../design";
+import { Button, Card, CardTitle, useSnackbar } from "../ui";
 
 const SAMPLES: { id: string; label: string; log: string }[] = [
   {
@@ -43,6 +44,10 @@ There is insufficient memory for the Java Runtime Environment to continue.`,
  * 崩溃诊断：动态决策树引擎。支持从主页控制台的「去诊断」带入崩溃日志预填
  * （sessionStorage: dendrite.crashPrefill）。
  *
+ * 布局：左侧是输入（示例样本 + 等宽日志 + 开始分析），右侧是输出
+ * （结论 / 判定路径 / 证据 / 可执行动作）。判定路径用等宽文字 + 1px 连接线，
+ * 不做彩色流程图——这是仪器读数，不是营销插画。
+ *
  * 动作的「人话标签 + 落点」集中在 `crash-actions.ts`：
  * 「意外退出」弹窗用的是同一份映射，两处不能各写一套。
  */
@@ -50,6 +55,7 @@ export default function Crash() {
   const [log, setLog] = useState(SAMPLES[0].log);
   const [result, setResult] = useState<CrashAnalysis | null>(null);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
   const notify = useSnackbar();
 
   // 从主页控制台带入的日志
@@ -63,33 +69,27 @@ export default function Crash() {
 
   const run = async () => {
     setBusy(true);
+    setError("");
     try {
-      const analysis = await analyzeCrash(log, 1);
-      setResult(analysis);
-      notify(`分析完成：主结论 ${analysis.primaryRuleId}（${analysis.elapsedMs} ms）`);
-    } catch (error) {
-      notify(`分析失败：${String(error)}`, "error");
+      // 结论就地渲染；不再用 snackbar 报"分析完成"——toast 会盖住刚出现的结论
+      setResult(await analyzeCrash(log, 1));
+    } catch (reason) {
+      setError(String(reason));
+      notify(`分析失败：${String(reason)}`, "error");
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <div className="page">
-      <header className="page-header">
-        <div>
-          <h1>崩溃诊断</h1>
-          <p className="page-subtitle">
-              动态决策树引擎：输出中文建议、置信度、可执行动作与可解释的判定路径。
-              结论来自日志规则而非凭空猜测，但它只给「最可能」的原因，最终判断仍在你手上。
-            </p>
-          </div>
-      </header>
-
-      <Card>
-        <div className="card-head">
+    <PageShell
+      title="崩溃诊断"
+      subtitle="动态决策树引擎：输出中文结论、置信度、可解释的判定路径与可执行动作。"
+    >
+      <div className="crash-layout">
+        <Card className="crash-input">
           <CardTitle icon="bug">崩溃日志</CardTitle>
-          <div className="chip-wrap">
+          <div className="sample-chips" role="group" aria-label="示例崩溃样本">
             {SAMPLES.map((sample) => (
               <button
                 key={sample.id}
@@ -98,107 +98,164 @@ export default function Crash() {
                 onClick={() => {
                   setLog(sample.log);
                   setResult(null);
+                  setError("");
                 }}
               >
                 {sample.label}
               </button>
             ))}
           </div>
-        </div>
-
-        <textarea
-          className="textarea selectable"
-          spellCheck={false}
-          value={log}
-          onChange={(event) => setLog(event.target.value)}
-        />
-
-        <div className="card-foot">
-          <span className="muted">{log.length.toLocaleString()} 字符</span>
-          <Button
-            icon="play"
-            loading={busy}
-            disabled={log.trim() === ""}
-            onClick={() => void run()}
-          >
-            开始分析
-          </Button>
-        </div>
-      </Card>
-
-      {result && (
-        <>
-          <div className="banner banner-info">
-            <Icon name="info" size={17} />
-            <div>
-              主结论 <code>{result.primaryRuleId}</code> · 引擎 {result.engineVersion} · 耗时{" "}
-              {result.elapsedMs} ms · {result.findings.length} 条结论
-            </div>
+          <textarea
+            className="crash-log selectable"
+            spellCheck={false}
+            aria-label="崩溃日志"
+            placeholder="把游戏日志或崩溃报告的最后一段粘贴到这里…"
+            value={log}
+            onChange={(event) => setLog(event.target.value)}
+          />
+          <div className="card-foot">
+            <span className="crash-char-count tabular">{log.length.toLocaleString()} 字符</span>
+            <Button
+              icon="play"
+              loading={busy}
+              disabled={log.trim() === ""}
+              onClick={() => void run()}
+            >
+              开始分析
+            </Button>
           </div>
+        </Card>
 
-          {result.findings.map((finding) => (
-            <FindingCard key={finding.ruleId} finding={finding} />
-          ))}
-
-          {result.keywords.length > 0 && (
-            <Card variant="outlined">
-              <CardTitle icon="search">堆栈关键词</CardTitle>
-              <div className="chip-wrap">
-                {result.keywords.map((keyword) => (
-                  <Chip key={keyword}>{keyword}</Chip>
-                ))}
-              </div>
-            </Card>
+        <section className="crash-results" aria-label="分析结果">
+          {error !== "" && (
+            <ErrorState
+              title="分析失败"
+              message={`日志没能交给决策树：${error}。确认日志不为空后重试；若持续失败，可先到设置 → Java 检查运行时。`}
+              onRetry={() => void run()}
+              retryLabel="重新分析"
+            />
           )}
-        </>
-      )}
-    </div>
+
+          {busy && <LoadingState label="正在按决策树分析日志…" rows={3} />}
+
+          {!busy && !result && error === "" && (
+            <EmptyState
+              title="还没有分析结果"
+              description="左侧选一个示例样本，或把日志粘进去，然后点「开始分析」。结论会带置信度、判定路径与证据行，修复动作点一下就跳到对应页面。"
+              action={
+                <Button variant="outlined" icon="play" onClick={() => void run()} disabled={!log.trim()}>
+                  分析当前日志
+                </Button>
+              }
+            />
+          )}
+
+          {result && (
+            <>
+              <div className="crash-summary">
+                <Icon name="info" size={16} />
+                <div className="crash-summary-text">
+                  主结论 <code className="mono">{result.primaryRuleId}</code>
+                  <span className="crash-summary-sep" aria-hidden="true">
+                    ·
+                  </span>
+                  引擎 <span className="mono">{result.engineVersion}</span>
+                  <span className="crash-summary-sep" aria-hidden="true">
+                    ·
+                  </span>
+                  耗时 <span className="mono tabular">{result.elapsedMs} ms</span>
+                  <span className="crash-summary-sep" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="mono tabular">{result.findings.length}</span> 条结论
+                </div>
+              </div>
+
+              {result.findings.map((finding) => (
+                <FindingCard key={finding.ruleId} finding={finding} />
+              ))}
+
+              {result.keywords.length > 0 && (
+                <div className="crash-keywords">
+                  <div className="crash-keywords-title">堆栈关键词</div>
+                  <div className="chip-wrap">
+                    {result.keywords.map((keyword) => (
+                      <span key={keyword} className="chip mono">
+                        {keyword}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </section>
+      </div>
+    </PageShell>
   );
 }
 
 function FindingCard({ finding }: { finding: CrashAnalysis["findings"][number] }) {
   const severity = finding.severity.toLowerCase();
   const tone =
-    severity === "fatal" ? "error" : severity === "error" ? "warning" : severity === "info" ? "primary" : "default";
-
+    severity === "fatal" || severity === "error"
+      ? "error"
+      : severity === "warning"
+        ? "warning"
+        : severity === "info"
+          ? "primary"
+          : "default";
   const icon = severity === "fatal" || severity === "error" ? "error" : severity === "info" ? "info" : "warning";
+  const evidence = finding.evidence[0];
 
   return (
-    <div className={`finding-card severity-${severity}`}>
-      <div className="finding-head">
+    <article className={`finding-card severity-${severity}`}>
+      <header className="finding-head">
         <span className={`finding-icon tone-${tone}`}>
-          <Icon name={icon} size={17} />
+          <Icon name={icon} size={16} />
         </span>
         <div className="finding-title-wrap">
           <div className="finding-title">{finding.title}</div>
           <div className="finding-meta">
-            <Chip tone={tone === "default" ? "default" : tone}>{severityLabel(finding.severity)}</Chip>
-            <span className="muted">置信度 {(finding.confidence * 100).toFixed(0)}%</span>
-            <span className="muted">·</span>
-            <code className="muted">{finding.ruleId}</code>
+            <span className={`chip${tone === "default" ? "" : ` chip-${tone}`}`}>
+              {severityLabel(finding.severity)}
+            </span>
+            <span className="finding-confidence">
+              置信度 <span className="mono tabular">{(finding.confidence * 100).toFixed(0)}%</span>
+            </span>
+            <code className="finding-rule mono">{finding.ruleId}</code>
           </div>
         </div>
-      </div>
+      </header>
 
       <p className="finding-advice">{finding.advice}</p>
 
       {finding.decisionPath.length > 0 && (
-        <div className="decision-path">
-          <Icon name="chevronRight" size={13} />
-          {finding.decisionPath.map((step, index) => (
-            <span key={`${step}-${index}`}>
-              <code>{step}</code>
-              {index < finding.decisionPath.length - 1 && <span className="path-arrow">→</span>}
-            </span>
-          ))}
+        <div className="finding-section">
+          <div className="finding-label">判定路径</div>
+          <ol className="decision-path">
+            {finding.decisionPath.map((step, index) => (
+              <li className="decision-step" key={`${step}-${index}`}>
+                <code>{step}</code>
+              </li>
+            ))}
+          </ol>
         </div>
       )}
 
-      {finding.evidence.length > 0 && finding.evidence[0].excerpt && (
-        <pre className="evidence selectable">
-          {finding.evidence[0].lineNumber > 0 ? `第 ${finding.evidence[0].lineNumber} 行 · ` : ""}
-          {finding.evidence[0].excerpt}
-        </pre>
+      {evidence && evidence.excerpt && (
+        <div className="finding-section">
+          <div className="finding-label">
+            证据
+            {evidence.lineNumber > 0 && (
+              <>
+                {" · 第 "}
+                <span className="mono tabular">{evidence.lineNumber}</span> 行
+              </>
+            )}
+          </div>
+          <pre className="evidence selectable">{evidence.excerpt}</pre>
+        </div>
       )}
 
       {finding.actions.length > 0 && (
@@ -213,7 +270,7 @@ function FindingCard({ finding }: { finding: CrashAnalysis["findings"][number] }
                 title={hint.description}
                 onClick={() => runAction(action)}
               >
-                <Icon name="zap" size={13} />
+                <Icon name="zap" size={14} />
                 <span>{hint.label}</span>
               </button>
             );
@@ -224,12 +281,12 @@ function FindingCard({ finding }: { finding: CrashAnalysis["findings"][number] }
       {finding.relatedMods.length > 0 && (
         <div className="chip-wrap">
           {finding.relatedMods.map((mod) => (
-            <Chip key={mod} icon="folder">
+            <span key={mod} className="chip mono">
               {mod}
-            </Chip>
+            </span>
           ))}
         </div>
       )}
-    </div>
+    </article>
   );
 }

@@ -650,6 +650,24 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
             isLatest: index === 0,
             note: index === 0 ? "稳定版" : "",
           }));
+        /*
+         * 加载器版本探测（安装页 / 新建实例对话框）。
+         *
+         * 这是 Phase 2 重写后在预览垫片里缺失的命令：LoaderPicker 用
+         * "探测失败：命令 list_loader_versions 不可用" 渲染加载器行，
+         * 让截图与自检看到的是假错误。真实 Core 走 Fabric 元数据接口，
+         * 这里给同一形状的自洽数据（与 list_loaders 里 installImplemented 的加载器一致）。
+         */
+        case "list_loader_versions": {
+          const loaderId = String(args.loader ?? "");
+          if (loaderId !== "fabric") return [];
+          return ["0.16.9", "0.16.5", "0.15.11", "0.14.24"].map((version, index) => ({
+            version,
+            isRecommended: index === 0,
+            isLatest: index === 0,
+            note: index === 0 ? "稳定版" : "",
+          }));
+        }
         case "list_instances":
           return fakeInstances.map((instance) => ({ ...instance }));
         case "get_instance": {

@@ -21,7 +21,7 @@
 
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import ts from "../ui/node_modules/typescript/lib/typescript.js";
 
 // 测试真实渲染函数，不要求向生产页面暴露内部接口。
@@ -63,6 +63,33 @@ async function licenseDriftProblems() {
   return problems;
 }
 
+/**
+ * 旧设计系统的令牌必须零残留：全站只认 `--ds-*`。
+ *
+ * 重构前的根因就是 `--md-*`（M3 运行时角色）与 `--ui-*`（别名层）两套令牌
+ * 互相覆盖（见 docs/design/UI-DIAGNOSIS.md R2）。这条静态断言防止它们
+ * 以"兼容选择器"为名悄悄回到 CSS 里。
+ */
+async function legacyTokenProblems() {
+  const styleDir = new URL("../ui/src/styles/", import.meta.url);
+  const files = [
+    new URL("../ui/src/index.css", import.meta.url),
+    new URL("../ui/src/styles.css", import.meta.url),
+    ...(await readdir(styleDir))
+      .filter((name) => name.endsWith(".css"))
+      .map((name) => new URL(name, styleDir)),
+  ];
+  const problems = [];
+  for (const file of files) {
+    const text = await readFile(file, "utf8");
+    const hits = text.match(/var\(--(?:md|ui|gap|text|shape|surface|on-surface)-[a-z0-9-]+\)/g) ?? [];
+    if (hits.length > 0) {
+      problems.push(`${file.pathname.split("/").pop()} 仍有 ${hits.length} 处旧令牌引用（${[...new Set(hits)].slice(0, 3).join("、")}）`);
+    }
+  }
+  return problems;
+}
+
 const EDGE_CANDIDATES = [
   "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
   "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
@@ -95,6 +122,8 @@ class Session {
     this.nextId = 1;
     this.pending = new Map();
     this.consoleErrors = [];
+    /** 静态资源加载失败（HTTP >= 400）的响应，用于"无 404"断言。 */
+    this.networkErrors = [];
     socket.addEventListener("message", (event) => {
       const message = JSON.parse(event.data);
       if (message.method === "Runtime.consoleAPICalled" && message.params.type === "error") {
@@ -111,6 +140,12 @@ class Session {
           "未捕获异常";
         const where = details.url ? ` @ ${details.url}:${details.lineNumber}:${details.columnNumber}` : "";
         this.consoleErrors.push(`${text}${where}`);
+      }
+      if (message.method === "Network.responseReceived") {
+        const { response, type } = message.params;
+        if (response.status >= 400) {
+          this.networkErrors.push({ url: response.url, status: response.status, type });
+        }
       }
       if (message.id && this.pending.has(message.id)) {
         const { resolve, reject } = this.pending.get(message.id);
@@ -307,17 +342,75 @@ const ABOUT_CHECK = `
   };
 `;
 
-/** 关于页外观：卡片一律来自 .ui-card 令牌，页面不自造 padding / 圆角 / 阴影。 */
+/**
+ * 页面内通用探针：令牌 → 计算色 → 对比度 / 可见性。
+ * 各断言只用 tokens.css 的语义令牌算值，不信任硬编码色值。
+ */
+const DS_HELPERS = `
+  const rootStyle = getComputedStyle(document.documentElement);
+  const token = (name) => {
+    const probe = document.createElement("div");
+    probe.style.color = "var(" + name + ")";
+    document.body.append(probe);
+    const value = getComputedStyle(probe).color;
+    probe.remove();
+    return value;
+  };
+  const rgbOf = (value) => {
+    const match = String(value).match(/[\\d.]+/g);
+    if (!match) return null;
+    const nums = match.slice(0, 3).map(Number);
+    if (match.length >= 4 && Number(match[3]) === 0) return null;
+    return nums.some((n) => Number.isNaN(n)) ? null : nums;
+  };
+  const linear = (v) => {
+    const n = v / 255;
+    return n <= 0.04045 ? n / 12.92 : Math.pow((n + 0.055) / 1.055, 2.4);
+  };
+  const luminance = (color) => 0.2126 * linear(color[0]) + 0.7152 * linear(color[1]) + 0.0722 * linear(color[2]);
+  const contrastRatio = (a, b) => {
+    if (!a || !b) return 0;
+    const x = luminance(a);
+    const y = luminance(b);
+    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+  };
+  const sameColor = (a, b) => {
+    const ca = rgbOf(a);
+    const cb = rgbOf(b);
+    return Boolean(ca && cb && ca.join(",") === cb.join(","));
+  };
+  const visible = (el) => {
+    const rect = el.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+  };
+  const px = (value) => Math.round(parseFloat(value) * 100) / 100;
+  const pushProblem = (list, message) => {
+    if (!list.includes(message)) list.push(message);
+  };
+`;
+
+/**
+ * 关于页外观（保护新设计系统）：
+ * 卡片 = --ds-surface-1 + 1px 刻线 + 圆角 8 + 内距 16 + 零阴影；两列网格。
+ * 旧断言要求 16px 圆角 / 24px 内距（内容平台时代），已按 DESIGN.md 改写。
+ */
 const ABOUT_TOKEN_CHECK = `
+  ${DS_HELPERS}
   const problems = [];
-  const cards = [...document.querySelectorAll('.about-page .ui-card')];
+  const cards = [...document.querySelectorAll('.about-page .ds-card, .about-page .ui-card')].filter(visible);
   if (cards.length < 6) problems.push('关于页卡片数量异常：' + cards.length);
+  const surface1 = token('--ds-surface-1');
   for (const card of cards) {
     const style = getComputedStyle(card);
-    if (style.borderRadius !== '16px') problems.push('卡片圆角不是 16px：' + style.borderRadius);
-    if (style.padding !== '24px') problems.push('卡片 padding 不是 24px：' + style.padding);
-    if (style.borderTopWidth !== '1px') problems.push('卡片缺少 1px 描边：' + style.borderTopWidth);
-    if (style.backgroundColor === 'rgba(0, 0, 0, 0)') problems.push('卡片底色透明（应来自 --ui-card）');
+    if (px(style.borderRadius) !== 8) problems.push('卡片圆角不是 8px：' + style.borderRadius);
+    if (px(style.paddingTop) !== 16 || px(style.paddingLeft) !== 16) {
+      problems.push('卡片内距不是 16px：' + style.paddingTop + ' / ' + style.paddingLeft);
+    }
+    if (px(style.borderTopWidth) !== 1) problems.push('卡片缺少 1px 描边：' + style.borderTopWidth);
+    if (style.boxShadow !== 'none') problems.push('卡片出现阴影（应为 none）：' + style.boxShadow);
+    if (!sameColor(style.backgroundColor, surface1)) {
+      problems.push('卡片底色不是 --ds-surface-1：' + style.backgroundColor);
+    }
   }
   const grid = document.querySelector('.about-page .about-grid');
   if (!grid) problems.push('缺少 .about-grid');
@@ -329,9 +422,567 @@ const ABOUT_TOKEN_CHECK = `
   return {
     ok: problems.length === 0,
     detail: problems.join('；') ||
-      ('关于页 ' + cards.length + ' 张卡片均为 --ui-card 底色 / 16px 圆角 / 24px 内距 / 1px 描边，两列网格'),
+      ('关于页 ' + cards.length + ' 张卡片均为 --ds-surface-1 底色 / 圆角 8 / 内距 16 / 1px 描边 / 零阴影，两列网格'),
   };
 `;
+
+/**
+ * 设计令牌一致（保护新设计系统 · 石墨仪器）：
+ *   · 默认深色出厂；
+ *   · 卡片 = --ds-surface-1 + 1px 刻线 + 圆角 8 + 内距 16 + 零阴影；
+ *   · 主按钮 = --ds-accent-solid 底 + --ds-on-accent 字、32 高 / 圆角 6 / 14-500；
+ *   · 同屏恰好一个填充主按钮；
+ *   · 表面阶梯 canvas < surface-1 < surface-2 < surface-3（逐级变亮）；
+ *   · 旧 --md-* / --ui-* 令牌零残留。
+ *
+ * 旧断言找的是 `.hero-card / .ui-input / .launch-btn`（内容平台时代的选择器与
+ * Google Blue 主色），两套令牌已退役，故整条重写；旧规则去向见 docs/design/REVIEW.md。
+ */
+const TOKEN_CHECK = `
+  ${DS_HELPERS}
+  const problems = [];
+  const page = document.querySelector('.ds-page');
+  if (!page) return { ok: false, detail: '找不到 .ds-page（页面骨架不是 PageShell）' };
+
+  if (document.documentElement.getAttribute('data-scheme') !== 'dark') {
+    problems.push('默认外观不是深色：' + document.documentElement.getAttribute('data-scheme'));
+  }
+
+  const card = [...page.querySelectorAll('.ds-card')].filter(visible)[0];
+  if (!card) problems.push('主页没有 .ds-card（启动区应为 Card）');
+  else {
+    const style = getComputedStyle(card);
+    if (px(style.borderRadius) !== 8) problems.push('卡片圆角不是 8px：' + style.borderRadius);
+    if (px(style.paddingTop) !== 16 || px(style.paddingLeft) !== 16) {
+      problems.push('卡片内距不是 16px：' + style.paddingTop + ' / ' + style.paddingLeft);
+    }
+    if (px(style.borderTopWidth) !== 1) problems.push('卡片缺少 1px 描边：' + style.borderTopWidth);
+    if (style.boxShadow !== 'none') problems.push('中性卡片出现阴影（应为 none）：' + style.boxShadow);
+    if (!sameColor(style.backgroundColor, token('--ds-surface-1'))) {
+      problems.push('卡片底色不是 --ds-surface-1：' + style.backgroundColor);
+    }
+  }
+
+  const filled = [...page.querySelectorAll('.btn-filled, .ui-button-primary')].filter(visible);
+  if (filled.length !== 1) {
+    problems.push('主页填充主按钮应恰好 1 个，实际 ' + filled.length + ' 个'
+      + (filled.length ? '（' + filled.map((el) => (el.textContent || '').trim()).join(' / ') + '）' : ''));
+  }
+  const primary = filled[0];
+  if (primary) {
+    const style = getComputedStyle(primary);
+    if (!sameColor(style.backgroundColor, token('--ds-accent-solid'))) {
+      problems.push('主按钮底色不是 --ds-accent-solid：' + style.backgroundColor);
+    }
+    if (!sameColor(style.color, token('--ds-on-accent'))) {
+      problems.push('主按钮文字色不是 --ds-on-accent：' + style.color);
+    }
+    if (Math.round(primary.getBoundingClientRect().height) !== 32) {
+      problems.push('主按钮高度不是 32：' + primary.getBoundingClientRect().height);
+    }
+    if (px(style.borderRadius) !== 6) problems.push('主按钮圆角不是 6px：' + style.borderRadius);
+    if (Math.round(px(style.fontSize)) !== 14 || style.fontWeight !== '500') {
+      problems.push('主按钮文字不是 14/500：' + style.fontSize + '/' + style.fontWeight);
+    }
+  }
+
+  // 表面阶梯：深色下必须逐级变亮（卡片比页面暗是旧 P0）
+  const ladder = ['--ds-canvas', '--ds-surface-1', '--ds-surface-2', '--ds-surface-3']
+    .map((name) => luminance(rgbOf(token(name))));
+  if (!(ladder[0] < ladder[1] && ladder[1] < ladder[2] && ladder[2] < ladder[3])) {
+    problems.push('表面阶梯没有逐级变亮（canvas < surface-1 < surface-2 < surface-3）：' + ladder.map((v) => v.toFixed(4)).join(' / '));
+  }
+
+  for (const legacy of ['--md-primary', '--md-surface', '--ui-card', '--ui-background']) {
+    if (rootStyle.getPropertyValue(legacy).trim() !== '') problems.push('旧令牌仍在定义：' + legacy);
+  }
+  const avatar = document.querySelector('.title-account-avatar');
+  if (avatar && getComputedStyle(avatar).overflow === 'hidden') problems.push('胶囊仍裁切方块头像');
+
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      '主页真实样式：Card = --ds-surface-1 + 1px + 圆角 8 + 内距 16 + 零阴影；唯一填充主按钮 = --ds-accent-solid（32 高 / 圆角 6 / 14-500）；表面逐级变亮；旧 --md-* / --ui-* 令牌零残留',
+  };
+`;
+
+/**
+ * 页面骨架：标题栏 40 / 侧栏 216 / PageShell 唯一 h1（26/600）/ 内容区；
+ * 同屏填充主按钮 ≤ 1。所有一级页面共用一条断言。
+ */
+const SHELL_CHECK = `
+  ${DS_HELPERS}
+  const problems = [];
+  const titlebar = document.querySelector('.title-bar');
+  if (!titlebar) problems.push('缺少标题栏 .title-bar');
+  else {
+    const height = Math.round(titlebar.getBoundingClientRect().height);
+    if (height !== 40) problems.push('标题栏高度不是 40：' + height);
+  }
+  const nav = document.querySelector('.nav-rail');
+  if (!nav) problems.push('缺少侧栏 .nav-rail');
+  else if (!nav.classList.contains('nav-compact')) {
+    const width = Math.round(nav.getBoundingClientRect().width);
+    if (width !== 216) problems.push('侧栏宽度不是 216：' + width);
+  }
+  const pages = [...document.querySelectorAll('.ds-page')].filter(visible);
+  if (pages.length !== 1) problems.push('PageShell 的 .ds-page 应恰好 1 个，实际 ' + pages.length);
+  const h1s = [...document.querySelectorAll('h1')].filter(visible);
+  if (h1s.length !== 1) problems.push('页面 h1 应恰好 1 个，实际 ' + h1s.length);
+  else {
+    const h1 = h1s[0];
+    if (!h1.closest('.ds-page')) problems.push('h1 不在 PageShell 内');
+    const style = getComputedStyle(h1);
+    if (Math.round(px(style.fontSize)) !== 26 || style.fontWeight !== '600') {
+      problems.push('页面标题不是 26/600：' + style.fontSize + '/' + style.fontWeight);
+    }
+    if (!(h1.textContent || '').trim()) problems.push('页面标题为空');
+  }
+  if (!document.querySelector('.ds-page .ds-page-body')) problems.push('PageShell 缺少内容区 .ds-page-body');
+  const inner = document.querySelector('.ds-page-inner');
+  if (inner) {
+    const maxWidth = getComputedStyle(inner).maxWidth;
+    if (maxWidth !== '1120px' && maxWidth !== 'none') problems.push('内容最大宽不是 1120：' + maxWidth);
+  }
+  const filled = [...document.querySelectorAll('.ds-page .btn-filled, .ds-page .ui-button-primary')].filter(visible);
+  if (filled.length > 1) {
+    problems.push('同屏填充主按钮超过 1 个：' + filled.map((el) => (el.textContent || '').trim()).join(' / '));
+  }
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      ('骨架统一：标题栏 40 + 侧栏 216 + PageShell 唯一 h1（26/600）+ 内容区；填充主按钮 ' + filled.length + ' 个'),
+  };
+`;
+
+/**
+ * 卡片规格：--ds-surface-1 + 1px 刻线 + 圆角 8 + 内距 16 + 零阴影；不嵌套卡片。
+ * 允许两种受控变体：is-compact（内距 12）、is-inset（surface-2 卡内分组）。
+ */
+const CARD_CHECK = `
+  ${DS_HELPERS}
+  const problems = [];
+  const cards = [...document.querySelectorAll('.ds-card, .ui-card')].filter(visible);
+  if (cards.length === 0) return { ok: false, detail: '当前页没有卡片可校验' };
+  const surface1 = token('--ds-surface-1');
+  const surface2 = token('--ds-surface-2');
+  for (const card of cards) {
+    const style = getComputedStyle(card);
+    const inset = card.classList.contains('is-inset');
+    const compact = card.classList.contains('is-compact') || card.classList.contains('ui-card-compact');
+    if (px(style.borderRadius) !== 8) problems.push('卡片圆角不是 8px：' + style.borderRadius);
+    if (px(style.borderTopWidth) !== 1) problems.push('卡片缺少 1px 描边：' + style.borderTopWidth);
+    if (style.boxShadow !== 'none') problems.push('卡片出现阴影（应为 none）：' + style.boxShadow);
+    if (inset) {
+      if (!sameColor(style.backgroundColor, surface2)) problems.push('卡内分组底色不是 surface-2：' + style.backgroundColor);
+    } else {
+      const padding = compact ? 12 : 16;
+      if (px(style.paddingTop) !== padding || px(style.paddingLeft) !== padding) {
+        problems.push('卡片内距不是 ' + padding + 'px：' + style.paddingTop + ' / ' + style.paddingLeft);
+      }
+      if (!sameColor(style.backgroundColor, surface1)) problems.push('卡片底色不是 --ds-surface-1：' + style.backgroundColor);
+    }
+  }
+  const nested = [...document.querySelectorAll('.ds-card .ds-card, .ds-card .ui-card, .ui-card .ds-card, .ui-card .ui-card')]
+    .filter((el) => visible(el) && !el.classList.contains('is-flat'));
+  if (nested.length > 0) problems.push('出现嵌套卡片：' + nested.length + ' 张');
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      ('卡片 ' + cards.length + ' 张：radius 8 / padding 16 / 1px 描边 / 零阴影 / surface-1，无嵌套'),
+  };
+`;
+
+/** 圆角封闭集合：卡片 8 / 控件 6 / chip 4 / 分段 4–6；无 ≥12 与药丸按钮（圆形控件除外）。 */
+const RADIUS_CHECK = `
+  ${DS_HELPERS}
+  const problems = [];
+  const rules = [
+    ['.ds-page .ds-card', [8], '卡片'],
+    ['.ds-page .btn', [4, 6, 8, 10], '按钮'],
+    ['.ds-page .icon-btn', [6], '图标按钮'],
+    ['.ds-page .chip:not(.chip-action)', [4], 'chip'],
+    ['.ds-page .chip-action', [6], '可点 chip'],
+    ['.ds-page .badge', [4], '徽标'],
+    ['.ds-page .segmented', [6], '分段容器'],
+    ['.ds-page .segment', [4], '分段项'],
+    ['.ds-page .text-field, .ds-page .content-search', [6], '输入框'],
+  ];
+  for (const [selector, allowed, name] of rules) {
+    for (const el of [...document.querySelectorAll(selector)].filter(visible)) {
+      const radius = px(getComputedStyle(el).borderRadius);
+      if (!allowed.includes(radius)) {
+        pushProblem(problems, name + '圆角不在阶梯 ' + allowed.join('/') + '：' + radius + 'px');
+      }
+    }
+  }
+  for (const el of [...document.querySelectorAll('*')].filter(visible)) {
+    const radius = parseFloat(getComputedStyle(el).borderRadius);
+    if (Number.isNaN(radius) || radius <= 10) continue;
+    const rect = el.getBoundingClientRect();
+    const isCircle = Math.abs(rect.width - rect.height) < 1 && rect.width <= 32;
+    if (isCircle || el.classList.contains('switch')) continue;
+    pushProblem(problems, '出现 12px 以上/药丸圆角：' + radius + 'px（'
+      + el.tagName.toLowerCase() + '.' + String(el.className).slice(0, 36) + '）');
+  }
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      '圆角封闭集合成立：卡片 8 / 控件 6 / chip 4 / 分段 4–6，无 ≥12px 与药丸按钮',
+  };
+`;
+
+/**
+ * 对比度令牌（深色出厂 + 浅色可选）：
+ *   正文 / 次文字 / muted ≥4.5:1（muted 已抬色到 4.98:1@canvas、4.69:1@surface-1）；
+ *   边框 1.2–2.0:1（WORLD-BRIEF 已把 1.6 下调为 1.2，避免刻线变白线）；
+ *   浅色主题同一标准（muted #67707A：canvas 4.69:1、白底 5.03:1）。
+ */
+const CONTRAST_CHECK = `
+  ${DS_HELPERS}
+  const problems = [];
+  const ratios = {};
+  const assertPair = (label, fgToken, bgToken, min, max) => {
+    const ratio = contrastRatio(rgbOf(token(fgToken)), rgbOf(token(bgToken)));
+    ratios[label] = Math.round(ratio * 100) / 100;
+    if (ratio < min) problems.push(label + ' 对比度 ' + ratio.toFixed(2) + ':1 低于 ' + min + ':1');
+    if (max && ratio > max) problems.push(label + ' 对比度 ' + ratio.toFixed(2) + ':1 过高（刻线会变成白线）');
+  };
+  assertPair('正文/画布', '--ds-text', '--ds-canvas', 4.5);
+  assertPair('次文字/画布', '--ds-text-secondary', '--ds-canvas', 4.5);
+  assertPair('次文字/卡片', '--ds-text-secondary', '--ds-surface-1', 4.5);
+  assertPair('muted/画布', '--ds-text-muted', '--ds-canvas', 4.5);
+  assertPair('muted/卡片', '--ds-text-muted', '--ds-surface-1', 4.5);
+  assertPair('边框/卡片', '--ds-border', '--ds-surface-1', 1.2, 1.8);
+  assertPair('重边框/卡片', '--ds-border-strong', '--ds-surface-1', 1.2, 2.0);
+  // 浅色主题：同一标准（正文 / 辅助 / muted ≥4.5，边框 1.2–2.0）
+  const previousScheme = document.documentElement.getAttribute('data-scheme');
+  document.documentElement.setAttribute('data-scheme', 'light');
+  void document.body.offsetHeight;
+  const light = {
+    text: contrastRatio(rgbOf(token('--ds-text')), rgbOf(token('--ds-canvas'))),
+    secondary: contrastRatio(rgbOf(token('--ds-text-secondary')), rgbOf(token('--ds-surface-1'))),
+    muted: contrastRatio(rgbOf(token('--ds-text-muted')), rgbOf(token('--ds-canvas'))),
+    mutedOnCard: contrastRatio(rgbOf(token('--ds-text-muted')), rgbOf(token('--ds-surface-1'))),
+    border: contrastRatio(rgbOf(token('--ds-border')), rgbOf(token('--ds-surface-1'))),
+  };
+  if (previousScheme) document.documentElement.setAttribute('data-scheme', previousScheme);
+  else document.documentElement.removeAttribute('data-scheme');
+  ratios['浅色正文'] = Math.round(light.text * 100) / 100;
+  ratios['浅色边框'] = Math.round(light.border * 100) / 100;
+  if (light.text < 4.5) problems.push('浅色正文对比度 ' + light.text.toFixed(2) + ':1 低于 4.5:1');
+  if (light.secondary < 4.5) problems.push('浅色次文字对比度 ' + light.secondary.toFixed(2) + ':1 低于 4.5:1');
+  if (light.muted < 4.5) problems.push('浅色 muted/画布对比度 ' + light.muted.toFixed(2) + ':1 低于 4.5:1');
+  if (light.mutedOnCard < 4.5) problems.push('浅色 muted/卡片对比度 ' + light.mutedOnCard.toFixed(2) + ':1 低于 4.5:1');
+  if (light.border < 1.2 || light.border > 2.0) problems.push('浅色边框对比度 ' + light.border.toFixed(2) + ':1 不在 1.2–2.0');
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      ('对比度达标：正文 ' + ratios['正文/画布'] + ':1 / 次文字 ' + ratios['次文字/画布'] + ':1 / muted '
+        + ratios['muted/画布'] + ':1（对卡片 ' + ratios['muted/卡片'] + ':1）/ 边框 ' + ratios['边框/卡片']
+        + ':1；浅色正文 ' + ratios['浅色正文'] + ':1、muted ' + Math.round(light.muted * 100) / 100 + ':1'),
+  };
+`;
+
+/** 间距 4 基数 + 固定高度（标题栏 40 / 导航行 36 / 列表行 40 / 控件 28·32·36）。 */
+const SPACING_CHECK = `
+  ${DS_HELPERS}
+  const problems = [];
+  const checkMultipleOf4 = (label, value) => {
+    const n = px(value);
+    if (!Number.isInteger(n)) return;
+    if (n % 4 !== 0) problems.push(label + ' 不是 4 的倍数：' + n + 'px');
+  };
+  const read = (selector, props) => {
+    const el = document.querySelector(selector);
+    if (!el) return null;
+    const style = getComputedStyle(el);
+    const out = { element: el };
+    for (const prop of props) out[prop] = style[prop];
+    return out;
+  };
+  const inner = read('.ds-page-inner', ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'gap']);
+  if (!inner) problems.push('缺少 .ds-page-inner');
+  else {
+    for (const prop of ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'gap']) {
+      checkMultipleOf4('.ds-page-inner ' + prop, inner[prop]);
+    }
+    if (px(inner.paddingTop) !== 24) problems.push('页面外边距不是 24：' + inner.paddingTop);
+  }
+  const body = read('.ds-page-body', ['gap']);
+  if (body) checkMultipleOf4('.ds-page-body gap', body.gap);
+  const card = read('.ds-page .ds-card', ['paddingTop', 'paddingLeft', 'gap']);
+  if (card) {
+    checkMultipleOf4('卡片 paddingTop', card.paddingTop);
+    checkMultipleOf4('卡片 paddingLeft', card.paddingLeft);
+    checkMultipleOf4('卡片 gap', card.gap);
+    if (px(card.paddingTop) !== 16) problems.push('卡片内距不是 16：' + card.paddingTop);
+  }
+  for (const el of [...document.querySelectorAll('.ds-page .ds-card, .ds-page .btn, .ds-page .chip')].filter(visible)) {
+    const style = getComputedStyle(el);
+    for (const prop of ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft']) {
+      const n = px(style[prop]);
+      if (Number.isInteger(n) && n % 4 !== 0) {
+        pushProblem(problems, '元素内距不是 4 的倍数：' + prop + '=' + n + 'px（'
+          + el.tagName.toLowerCase() + '.' + String(el.className).slice(0, 30) + '）');
+      }
+    }
+    const gap = px(style.gap);
+    if (Number.isInteger(gap) && gap % 4 !== 0) {
+      pushProblem(problems, '元素 gap 不是 4 的倍数：' + gap + 'px（' + String(el.className).slice(0, 30) + '）');
+    }
+  }
+  const fixedHeights = [
+    ['.title-bar', 40, '标题栏'],
+    ['.nav-item', 36, '导航行'],
+    ['.home-inst-row', 40, '列表行'],
+    ['.ds-page .btn-filled', 32, '主按钮'],
+    ['.ds-page .btn-text', 28, '文本按钮'],
+  ];
+  for (const [selector, expected, name] of fixedHeights) {
+    const el = document.querySelector(selector);
+    if (!el) continue;
+    const height = Math.round(el.getBoundingClientRect().height);
+    if (height !== expected) problems.push(name + '高度不是 ' + expected + '：' + height);
+  }
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      '间距全部落在 4 的倍数：页面外边距 24 / 卡片内距 16；标题栏 40 / 导航行 36 / 列表行 40 / 主按钮 32 / 文本按钮 28',
+  };
+`;
+
+/** 字号七级封闭集合 + 三档字重；层级不靠 700 硬撑。 */
+const FONT_STEPS_CHECK = `
+  ${DS_HELPERS}
+  const problems = [];
+  const allowedSizes = [11, 12, 13, 14, 16, 20, 26];
+  const allowedWeights = ['400', '500', '600'];
+  const roots = ['.ds-page', '.title-bar', '.nav-rail']
+    .map((selector) => document.querySelector(selector))
+    .filter(Boolean);
+  for (const root of roots) {
+    for (const el of [...root.querySelectorAll('*')].filter(visible)) {
+      if (el.closest('svg, .logo-svg')) continue;
+      if (el.childElementCount > 0) continue;
+      if (!(el.textContent || '').trim()) continue;
+      const style = getComputedStyle(el);
+      const size = Math.round(px(style.fontSize));
+      if (!allowedSizes.includes(size)) {
+        pushProblem(problems, '字号越级：' + style.fontSize + '（'
+          + el.tagName.toLowerCase() + '.' + String(el.className).slice(0, 30)
+          + ' "' + (el.textContent || '').trim().slice(0, 14) + '"）');
+      }
+      if (!allowedWeights.includes(style.fontWeight)) {
+        pushProblem(problems, '字重越级：' + style.fontWeight + '（只允许 400/500/600）');
+      }
+    }
+  }
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') || '字号只出现 11/12/13/14/16/20/26，字重只出现 400/500/600',
+  };
+`;
+
+/** 数字等宽：.tabular / .num 与所有纯数字文本都必须 tabular-nums。 */
+const TABULAR_CHECK = `
+  ${DS_HELPERS}
+  const problems = [];
+  const units = [...document.querySelectorAll('.tabular, .num')].filter(visible);
+  for (const el of units) {
+    if (!getComputedStyle(el).fontVariantNumeric.includes('tabular-nums')) {
+      pushProblem(problems, '数字容器缺少 tabular-nums：' + (el.textContent || '').trim().slice(0, 16));
+    }
+  }
+  const numeric = /^[\\d][\\d\\s.:%/·,+-]*$/;
+  let numericCount = 0;
+  for (const el of [...document.querySelectorAll('.ds-page *')].filter(visible)) {
+    if (el.childElementCount > 0) continue;
+    const text = (el.textContent || '').trim();
+    if (!text || !numeric.test(text)) continue;
+    if (getComputedStyle(el).fontVariantNumeric.includes('tabular-nums')) {
+      numericCount++;
+      continue;
+    }
+    pushProblem(problems, '纯数字文本未等宽：' + text.slice(0, 18) + '（'
+      + el.tagName.toLowerCase() + '.' + String(el.className).slice(0, 24) + '）');
+  }
+  if (numericCount + units.length < 3) {
+    problems.push('页面等宽数字样本过少：' + (numericCount + units.length));
+  }
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      ('等宽数字成立：' + units.length + ' 个 .tabular/.num 容器 + ' + numericCount + ' 处纯数字文本均为 tabular-nums'),
+  };
+`;
+
+/** 图标：24 网格 + 1.5 描边 + 14/16/20/24 尺寸；品牌标记（.logo-svg）整数倍白名单。 */
+const ICON_CHECK = `
+  ${DS_HELPERS}
+  const problems = [];
+  const allowedSizes = [14, 16, 20, 24];
+  const icons = [...document.querySelectorAll('svg')]
+    .filter((svg) => visible(svg) && !svg.closest('.logo-svg'));
+  if (icons.length === 0) problems.push('页面没有任何图标 svg');
+  for (const svg of icons) {
+    const rect = svg.getBoundingClientRect();
+    const width = Math.round(rect.width);
+    const height = Math.round(rect.height);
+    const name = svg.getAttribute('data-icon') || '未登记图标';
+    if (width !== height) problems.push('图标不是正方形：' + width + '×' + height + '（' + name + '）');
+    if (!allowedSizes.includes(width)) problems.push('图标尺寸不在 14/16/20/24：' + width + 'px（' + name + '）');
+    if (svg.getAttribute('viewBox') !== '0 0 24 24') problems.push('图标不是 24 网格：' + svg.getAttribute('viewBox') + '（' + name + '）');
+    const strokeWidth = parseFloat(svg.getAttribute('stroke-width') ?? '0');
+    if (strokeWidth !== 1.5 && strokeWidth !== 0) problems.push('图标描边不是 1.5：' + strokeWidth + '（' + name + '）');
+    if (!svg.hasAttribute('data-icon')) problems.push('出现图标系统之外的 svg');
+    if (svg.getAttribute('aria-hidden') !== 'true') problems.push('图标缺少 aria-hidden（' + name + '）');
+  }
+  const brand = document.querySelector('.title-bar .brand-mark .logo-svg');
+  if (!brand) problems.push('标题栏缺少品牌标记 .brand-mark .logo-svg');
+  const brandSize = brand ? Math.round(brand.getBoundingClientRect().width) : 0;
+  if (brand && ![16, 24, 32].includes(brandSize)) {
+    problems.push('品牌标记不是整数倍尺寸（16/24/32）：' + brandSize + 'px');
+  }
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      ('图标统一：' + icons.length + ' 个 svg 均为 14/16/20/24 + 24 网格 + 1.5 描边；品牌标记 ' + brandSize + 'px'),
+  };
+`;
+
+/**
+ * 动效时长集合：过渡只允许 0/120/160/180ms + 世界曲线；
+ * 动画只允许已登记的功能性动画（浮层 180 / 骨架 1.2s / 未知进度 1.2s / 小 spinner 0.8s）。
+ */
+const MOTION_CHECK = `
+  ${DS_HELPERS}
+  const problems = [];
+  const allowedDurations = ['0s', '0.12s', '0.16s', '0.18s'];
+  const allowedAnimations = new Set(['overlay-in', 'dialog-in', 'drawer-in', 'skeleton-pulse', 'progress-slide', 'spin']);
+  const allowedAnimationDurations = ['0.18s', '1.2s', '0.8s'];
+  for (const el of document.querySelectorAll('*')) {
+    const style = getComputedStyle(el);
+    if (style.transitionDuration && style.transitionDuration !== '0s') {
+      for (const duration of style.transitionDuration.split(',').map((part) => part.trim())) {
+        if (!allowedDurations.includes(duration)) {
+          pushProblem(problems, '过渡时长不在 120/160/180：' + duration + '（'
+            + el.tagName.toLowerCase() + '.' + String(el.className).slice(0, 30) + '）');
+        }
+      }
+      for (const easing of style.transitionTimingFunction.split(/,(?![^()]*\\))/).map((part) => part.trim())) {
+        if (easing !== 'cubic-bezier(0.2, 0.7, 0.3, 1)') {
+          pushProblem(problems, '缓动曲线不是 cubic-bezier(.2,.7,.3,1)：' + easing);
+        }
+      }
+    }
+    if (style.animationName && style.animationName !== 'none') {
+      if (!allowedAnimations.has(style.animationName)) {
+        pushProblem(problems, '出现未登记的动画：' + style.animationName);
+      } else if (!allowedAnimationDurations.includes(style.animationDuration)) {
+        pushProblem(problems, '动画时长异常：' + style.animationName + ' ' + style.animationDuration);
+      }
+    }
+  }
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') || '动效时长封闭：过渡 120/160/180ms + 世界曲线；动画仅浮层/骨架/进度/spinner',
+  };
+`;
+
+/** prefers-reduced-motion: reduce 下所有过渡与动画必须归零。 */
+const REDUCED_MOTION_CHECK = `
+  ${DS_HELPERS}
+  const problems = [];
+  const motionVar = getComputedStyle(document.documentElement).getPropertyValue('--ds-motion').trim();
+  if (motionVar !== '0') problems.push('reduce 下 --ds-motion 不是 0：' + motionVar);
+  for (const el of document.querySelectorAll('*')) {
+    const style = getComputedStyle(el);
+    if (style.transitionDuration && style.transitionDuration !== '0s') {
+      for (const duration of style.transitionDuration.split(',').map((part) => part.trim())) {
+        const ms = duration.endsWith('ms') ? parseFloat(duration) : parseFloat(duration) * 1000;
+        if (ms > 0.001) pushProblem(problems, 'reduce 下仍有过渡：' + duration + '（' + el.tagName.toLowerCase() + '）');
+      }
+    }
+    if (style.animationName && style.animationName !== 'none') {
+      const ms = style.animationDuration.endsWith('ms')
+        ? parseFloat(style.animationDuration)
+        : parseFloat(style.animationDuration) * 1000;
+      if (ms > 0.001) pushProblem(problems, 'reduce 下仍有动画：' + style.animationName + ' ' + style.animationDuration);
+    }
+  }
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') || 'prefers-reduced-motion: reduce → --ds-motion 0，全部过渡/动画归零',
+  };
+`;
+
+/** 对话框规格：圆角 10 + surface-2 不透明底 + 1px 描边 + 浮层阴影；主操作 ≤1。 */
+const DIALOG_CHECK = `
+  ${DS_HELPERS}
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const problems = [];
+  const trigger = [...document.querySelectorAll('button')]
+    .find((button) => (button.textContent || '').includes('微软正版登录'));
+  if (!trigger) return { ok: false, detail: '账户页没有微软登录入口，无法校验对话框' };
+  trigger.click();
+  await sleep(700);
+  const dialog = document.querySelector('.dialog');
+  if (!dialog) return { ok: false, detail: '点击微软登录后没有打开对话框' };
+  const style = getComputedStyle(dialog);
+  if (px(style.borderRadius) !== 10) problems.push('对话框圆角不是 10：' + style.borderRadius);
+  if (px(style.borderTopWidth) !== 1) problems.push('对话框缺少 1px 描边：' + style.borderTopWidth);
+  if (!rgbOf(style.backgroundColor)) problems.push('对话框底色透明（浮层必须不透明）');
+  if (!sameColor(style.backgroundColor, token('--ds-surface-2'))
+    && !sameColor(style.backgroundColor, token('--ds-surface-overlay'))) {
+    problems.push('对话框底色既不是 surface-2 也不是 surface-overlay：' + style.backgroundColor);
+  }
+  if (style.boxShadow === 'none') problems.push('对话框缺少浮层阴影（浮层允许且应有一层软阴影）');
+  const primary = [...dialog.querySelectorAll('.btn-filled, .ui-button-primary')].filter(visible);
+  if (primary.length > 1) problems.push('对话框内填充主按钮超过 1 个：' + primary.length);
+  const close = [...dialog.querySelectorAll('button')].find((button) => (button.textContent || '').includes('关闭'));
+  if (close) close.click();
+  await sleep(200);
+  if (document.querySelector('.dialog')) problems.push('关闭按钮没有关闭对话框');
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') || '对话框规格成立：圆角 10 + 不透明 surface-2 + 1px 描边 + 浮层阴影，主操作 ≤1',
+  };
+`;
+
+/** 输入控件规格：32 高 / 圆角 6 / surface-2 底 / 1px 描边 / accent 焦点环。 */
+const INPUT_CHECK = `
+  ${DS_HELPERS}
+  const problems = [];
+  const shell = [...document.querySelectorAll('.content-search, .text-field, .search-field')].filter(visible)[0];
+  if (!shell) problems.push('找不到输入控件外壳');
+  else {
+    const style = getComputedStyle(shell);
+    const height = Math.round(shell.getBoundingClientRect().height);
+    if (height !== 32) problems.push('输入框高度不是 32：' + height);
+    if (px(style.borderRadius) !== 6) problems.push('输入框圆角不是 6：' + style.borderRadius);
+    if (px(style.borderTopWidth) !== 1) problems.push('输入框缺少 1px 描边：' + style.borderTopWidth);
+    if (!sameColor(style.backgroundColor, token('--ds-surface-2'))) {
+      problems.push('输入框底色不是 --ds-surface-2：' + style.backgroundColor);
+    }
+    const input = shell.querySelector('input');
+    if (input) {
+      input.focus();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const focused = getComputedStyle(shell);
+      if (!sameColor(focused.borderTopColor, token('--ds-accent-solid'))) {
+        problems.push('聚焦后边框不是 accent-solid：' + focused.borderTopColor);
+      }
+      if (focused.boxShadow === 'none') problems.push('聚焦后缺少 2px accent-soft 焦点环');
+      input.blur();
+    }
+  }
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') || '输入框规格成立：32 高 + 圆角 6 + surface-2 底 + 1px 描边 + accent 焦点环',
+  };
+`;
+
 
 /** 许可全文：按需加载（独立 chunk），展开后可在卡内滚动阅读。 */
 const ABOUT_LICENSE_CHECK = `
@@ -463,46 +1114,6 @@ const SKIN_RENDER_CHECK = `
   return {ok: !problems.length, detail: problems.join('；') || '真实渲染函数通过：三面UV、透明/半透明外层、64/128与旧版皮肤、安全边距'};
 `;
 
-const TOKEN_CHECK = `
-  const problems = [];
-  const card = document.querySelector('.hero-card');
-  const input = document.querySelector('.ui-input');
-  const launch = document.querySelector('.launch-btn');
-  if (!card || !input || !launch) problems.push('主页未使用基础组件');
-  else {
-    const c = getComputedStyle(card), b = getComputedStyle(launch);
-    // 内容平台式外观：深色底 + 1px 描边 + 16px 圆角 + 24px 内距（不再靠阴影分层）
-    if (c.borderRadius !== '16px') problems.push('卡片圆角不是 16px：' + c.borderRadius);
-    if (c.padding !== '24px') problems.push('卡片内距不是 24px：' + c.padding);
-    if (c.borderTopWidth !== '1px') problems.push('卡片缺少 1px 描边：' + c.borderTopWidth);
-    if (c.boxShadow !== 'none') problems.push('深色卡片不该再用阴影分层：' + c.boxShadow);
-    const resolveVar = (name) => {
-      const probe = document.createElement('div');
-      probe.style.color = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-      document.body.append(probe);
-      const value = getComputedStyle(probe).color;
-      probe.remove();
-      return value.match(/\\d+/g)?.slice(0, 3).join(',') ?? '';
-    };
-    const rgbOf = (value) => value.match(/\\d+/g)?.slice(0, 3).join(',') ?? '';
-    if (rgbOf(c.backgroundColor) !== resolveVar('--ui-card')) {
-      problems.push('卡片底色不是 --ui-card 令牌：' + c.backgroundColor);
-    }
-    if (rgbOf(b.backgroundColor) !== resolveVar('--md-primary')) {
-      problems.push('主按钮没跟随主题主色：' + b.backgroundColor);
-    }
-    if (document.documentElement.getAttribute('data-scheme') !== 'dark') {
-      problems.push('默认外观不是深色：' + document.documentElement.getAttribute('data-scheme'));
-    }
-  }
-  const avatar = document.querySelector('.title-account-avatar');
-  if (avatar && getComputedStyle(avatar).overflow === 'hidden') problems.push('胶囊仍裁切方块头像');
-  return {
-    ok: !problems.length,
-    detail: problems.join('；') ||
-      '主页真实样式：深色卡片（--ui-card）+ 1px 描边 + 16px 圆角 + 24px 内距、主按钮跟随主题主色、头像不裁切',
-  };
-`;
 
 /** 下载页考古视图：分级徽标、[已失传] 行与介绍必须都在，且失传行不许出现安装按钮。 */
 const ARCHAEOLOGY_CHECK = `
@@ -880,14 +1491,14 @@ const VERSION_SCROLL_CHECK = `  const problems = [];
  * 字号放大到 130% 后不得横向溢出。
  *
  * 守的是「缩放显示问题」：写死 px 的字号与宽度在放大后会互相挤压、溢出。
- * 直接改 `--md-font-scale`（theme.tsx 用的就是这条），不重载页面——
+ * 直接改 `--ds-font-scale`（theme.tsx 用的就是这条），不重载页面——
  * 否则 evaluate 的上下文会被销毁。
  */
 const FONT_SCALE_CHECK = `
   const problems = [];
   const root = document.documentElement;
-  const previous = root.style.getPropertyValue('--md-font-scale');
-  root.style.setProperty('--md-font-scale', '1.3');
+  const previous = root.style.getPropertyValue('--ds-font-scale');
+  root.style.setProperty('--ds-font-scale', '1.3');
   await new Promise((resolve) => setTimeout(resolve, 350));
 
   const doc = document.documentElement;
@@ -899,8 +1510,8 @@ const FONT_SCALE_CHECK = `
     problems.push('页面内容区溢出 ' + (page.scrollWidth - page.clientWidth) + 'px');
   }
   // 恢复原值，避免污染后续断言
-  if (previous) root.style.setProperty('--md-font-scale', previous);
-  else root.style.removeProperty('--md-font-scale');
+  if (previous) root.style.setProperty('--ds-font-scale', previous);
+  else root.style.removeProperty('--ds-font-scale');
   await new Promise((resolve) => setTimeout(resolve, 120));
 
   return {
@@ -1232,31 +1843,177 @@ const TERMS_GATE_CHECK = `
 `;
 
 const CASES = [
-  { page: "instances", name: "实例页", checks: [{ label: "无横向溢出", script: COMMON }, { label: "实例图标", script: INSTANCES_CHECK }, { label: "模组检查", script: MOD_SCAN_CHECK }, { label: "导出整合包", script: EXPORT_MODPACK_CHECK }] },
-  { page: "accounts", name: "账户页", checks: [{ label: "无横向溢出", script: COMMON }, { label: "伪 3D 头像", script: AVATAR_CHECK }, { label: "微软登录向导", script: ACCOUNTS_MSA_CHECK }] },
-  { page: "install", name: "安装页", checks: [{ label: "无横向溢出", script: COMMON }, { label: "安装页结构", script: INSTALL_PAGE_CHECK }] },
-  { page: "download", name: "下载页", checks: [{ label: "无横向溢出", script: COMMON }, { label: "考古视图", script: ARCHAEOLOGY_CHECK }, { label: "版本列表滚动", script: VERSION_SCROLL_CHECK }, { label: "内容浏览", script: CONTENT_BROWSER_CHECK }, { label: "130% 字号不溢出", script: FONT_SCALE_CHECK }] },
-  { page: "settings", name: "设置页", checks: [{ label: "无横向溢出", script: COMMON }, { label: "选项布局", script: SETTINGS_CHECK }, { label: "新实例默认值", script: INSTANCE_DEFAULTS_CHECK }, { label: "游戏目录", script: GAME_DIRS_CHECK }, { label: "出站代理", script: PROXY_SETTINGS_CHECK }, { label: "Java 运行时", script: JAVA_TAB_CHECK }] },
-  { page: "home", name: "主页布局", checks: [{ label: "无横向溢出", script: COMMON }, { label: "首次启动条款门槛", script: TERMS_GATE_CHECK }, { label: "伪 3D 头像", script: AVATAR_CHECK }, { label: "账户入口唯一", script: ACCOUNT_CAPSULE_CHECK }, { label: "皮肤渲染回归", script: SKIN_RENDER_CHECK }, { label: "设计令牌一致", script: TOKEN_CHECK }, { label: "关于入口唯一", script: ABOUT_NAV_CHECK }] },
-  { page: "home", query: "crash=1", name: "游戏意外退出", checks: [{ label: "排查面板", script: EXIT_REPORT_CHECK }] },
-  { page: "home", query: "fail=1", name: "启动失败（不弹崩溃面板）", checks: [{ label: "启动失败提示", script: LAUNCH_FAILED_CHECK }] },
-  { page: "crash", name: "崩溃诊断页", checks: [{ label: "无横向溢出", script: COMMON }, { label: "结论可执行", script: CRASH_CHECK }] },
-  { page: "terms", name: "服务条款页", checks: [{ label: "无横向溢出", script: COMMON }, { label: "条款内容", script: TERMS_CHECK }] },
-  { page: "about", name: "关于页", checks: [{ label: "无横向溢出", script: COMMON }, { label: "关于页内容", script: ABOUT_CHECK }, { label: "卡片令牌", script: ABOUT_TOKEN_CHECK }, { label: "许可全文", script: ABOUT_LICENSE_CHECK }] },
+  {
+    page: "instances",
+    name: "实例页",
+    checks: [
+      { label: "无横向溢出", script: COMMON },
+      { label: "实例图标", script: INSTANCES_CHECK },
+      { label: "模组检查", script: MOD_SCAN_CHECK },
+      { label: "导出整合包", script: EXPORT_MODPACK_CHECK },
+      { label: "页面骨架", script: SHELL_CHECK },
+      { label: "图标尺寸", script: ICON_CHECK },
+    ],
+  },
+  {
+    page: "accounts",
+    name: "账户页",
+    checks: [
+      { label: "无横向溢出", script: COMMON },
+      { label: "伪 3D 头像", script: AVATAR_CHECK },
+      { label: "微软登录向导", script: ACCOUNTS_MSA_CHECK },
+      { label: "页面骨架", script: SHELL_CHECK },
+      { label: "卡片规格", script: CARD_CHECK },
+      { label: "对话框规格", script: DIALOG_CHECK },
+      { label: "图标尺寸", script: ICON_CHECK },
+    ],
+  },
+  {
+    page: "install",
+    name: "安装页",
+    checks: [
+      { label: "无横向溢出", script: COMMON },
+      { label: "安装页结构", script: INSTALL_PAGE_CHECK },
+      { label: "页面骨架", script: SHELL_CHECK },
+      { label: "卡片规格", script: CARD_CHECK },
+      { label: "图标尺寸", script: ICON_CHECK },
+    ],
+  },
+  {
+    page: "download",
+    name: "下载页",
+    checks: [
+      { label: "无横向溢出", script: COMMON },
+      { label: "考古视图", script: ARCHAEOLOGY_CHECK },
+      { label: "版本列表滚动", script: VERSION_SCROLL_CHECK },
+      { label: "内容浏览", script: CONTENT_BROWSER_CHECK },
+      { label: "输入框规格", script: INPUT_CHECK },
+      { label: "130% 字号不溢出", script: FONT_SCALE_CHECK },
+      { label: "页面骨架", script: SHELL_CHECK },
+      { label: "字号阶梯", script: FONT_STEPS_CHECK },
+      { label: "数字等宽", script: TABULAR_CHECK },
+      { label: "图标尺寸", script: ICON_CHECK },
+    ],
+  },
+  {
+    page: "settings",
+    name: "设置页",
+    checks: [
+      { label: "无横向溢出", script: COMMON },
+      { label: "选项布局", script: SETTINGS_CHECK },
+      { label: "新实例默认值", script: INSTANCE_DEFAULTS_CHECK },
+      { label: "游戏目录", script: GAME_DIRS_CHECK },
+      { label: "出站代理", script: PROXY_SETTINGS_CHECK },
+      { label: "Java 运行时", script: JAVA_TAB_CHECK },
+      { label: "页面骨架", script: SHELL_CHECK },
+      { label: "卡片规格", script: CARD_CHECK },
+      { label: "圆角集合", script: RADIUS_CHECK },
+      { label: "字号阶梯", script: FONT_STEPS_CHECK },
+      { label: "图标尺寸", script: ICON_CHECK },
+    ],
+  },
+  {
+    page: "home",
+    name: "主页布局",
+    checks: [
+      { label: "无横向溢出", script: COMMON },
+      { label: "首次启动条款门槛", script: TERMS_GATE_CHECK },
+      { label: "伪 3D 头像", script: AVATAR_CHECK },
+      { label: "账户入口唯一", script: ACCOUNT_CAPSULE_CHECK },
+      { label: "皮肤渲染回归", script: SKIN_RENDER_CHECK },
+      { label: "设计令牌一致", script: TOKEN_CHECK },
+      { label: "页面骨架", script: SHELL_CHECK },
+      { label: "卡片规格", script: CARD_CHECK },
+      { label: "圆角集合", script: RADIUS_CHECK },
+      { label: "对比度令牌", script: CONTRAST_CHECK },
+      { label: "间距 4 倍数", script: SPACING_CHECK },
+      { label: "数字等宽", script: TABULAR_CHECK },
+      { label: "图标尺寸", script: ICON_CHECK },
+      { label: "关于入口唯一", script: ABOUT_NAV_CHECK },
+    ],
+  },
+  {
+    page: "home",
+    query: "crash=1",
+    name: "游戏意外退出",
+    checks: [{ label: "排查面板", script: EXIT_REPORT_CHECK }],
+  },
+  {
+    page: "home",
+    query: "fail=1",
+    name: "启动失败（不弹崩溃面板）",
+    checks: [{ label: "启动失败提示", script: LAUNCH_FAILED_CHECK }],
+  },
+  {
+    page: "crash",
+    name: "崩溃诊断页",
+    checks: [
+      { label: "无横向溢出", script: COMMON },
+      { label: "结论可执行", script: CRASH_CHECK },
+      { label: "页面骨架", script: SHELL_CHECK },
+    ],
+  },
+  {
+    page: "terms",
+    name: "服务条款页",
+    checks: [
+      { label: "无横向溢出", script: COMMON },
+      { label: "条款内容", script: TERMS_CHECK },
+      { label: "页面骨架", script: SHELL_CHECK },
+    ],
+  },
+  {
+    page: "about",
+    name: "关于页",
+    checks: [
+      { label: "无横向溢出", script: COMMON },
+      { label: "关于页内容", script: ABOUT_CHECK },
+      { label: "卡片令牌", script: ABOUT_TOKEN_CHECK },
+      { label: "许可全文", script: ABOUT_LICENSE_CHECK },
+      { label: "页面骨架", script: SHELL_CHECK },
+      { label: "卡片规格", script: CARD_CHECK },
+      { label: "图标尺寸", script: ICON_CHECK },
+    ],
+  },
 ];
 
 async function main() {
   let failures = 0;
+  let assertions = 0;
 
-  // 先做不需要浏览器的静态断言：关于页展示的许可文本副本是否与仓库根 LICENSE 一致
+  const report = (label, ok, detail) => {
+    assertions++;
+    if (ok) {
+      console.log(`[PASS] ${label}：${detail}`);
+    } else {
+      failures++;
+      console.log(`[FAIL] ${label}：${detail}`);
+    }
+  };
+
+  const runCheck = async (session, label, script) => {
+    try {
+      const result = await session.evaluate(script);
+      report(label, Boolean(result?.ok), result?.detail ?? "无返回");
+    } catch (error) {
+      report(label, false, `执行出错 ${error.message}`);
+    }
+  };
+
+  // ---------------------------------------------------------------------------
+  //  静态断言（不依赖浏览器）
+  // ---------------------------------------------------------------------------
   const driftProblems = await licenseDriftProblems();
-  if (driftProblems.length > 0) {
-    failures++;
-    console.log(`[FAIL] 许可文本副本：${driftProblems.join("；")}`);
-  } else {
-    console.log("[PASS] 许可文本副本：ui/src/assets/licenses/AGPL-3.0.txt 与根 LICENSE 一致");
-  }
+  report("许可文本副本", driftProblems.length === 0,
+    driftProblems.join("；") || "ui/src/assets/licenses/AGPL-3.0.txt 与根 LICENSE 一致");
 
+  const legacyProblems = await legacyTokenProblems();
+  report("旧令牌零残留", legacyProblems.length === 0,
+    legacyProblems.join("；") || "index.css 与 styles/** 中 --md-* / --ui-* / --gap-* / --shape-* 引用为 0（全站只认 --ds-*）");
+
+  // ---------------------------------------------------------------------------
+  //  浏览器断言：11 个页面状态 × 功能断言 + 新设计系统断言
+  // ---------------------------------------------------------------------------
   const browser = findBrowser();
   const profile = path.join(process.env.TEMP || ".", `dendrite-check-${Date.now()}`);
   const child = spawn(
@@ -1281,6 +2038,7 @@ async function main() {
     const session = await Session.open(target.webSocketDebuggerUrl);
     await session.send("Page.enable");
     await session.send("Runtime.enable");
+    await session.send("Network.enable");
     await session.send("Emulation.setDeviceMetricsOverride", {
       width: WIDTH,
       height: HEIGHT,
@@ -1289,36 +2047,58 @@ async function main() {
     });
 
     for (const item of CASES) {
+      const consoleBase = session.consoleErrors.length;
       const query = item.query ? `&${item.query}` : "";
       await session.send("Page.navigate", { url: `${BASE}/?page=${item.page}${query}` });
       await sleep(1100);
       console.log(`\n[${item.name}] ?page=${item.page}${query}`);
-      for (const check of item.checks) {
-        try {
-          const result = await session.evaluate(check.script);
-          if (result?.ok) {
-            console.log(`  [PASS] ${check.label}：${result.detail}`);
-          } else {
-            failures++;
-            console.log(`  [FAIL] ${check.label}：${result?.detail ?? "无返回"}`);
-          }
-        } catch (error) {
-          failures++;
-          console.log(`  [FAIL] ${check.label}：执行出错 ${error.message}`);
-        }
-      }
+      for (const check of item.checks) await runCheck(session, check.label, check.script);
+
+      // 每页单独看控制台：新页面加载 + 交互过程中不得出现 console.error / 未捕获异常
+      const pageErrors = session.consoleErrors.slice(consoleBase);
+      report("无控制台错误", pageErrors.length === 0,
+        pageErrors.length === 0
+          ? "本页无 console.error / 未捕获异常"
+          : `${pageErrors.length} 条：` + pageErrors
+            .map((line) => String(line).split("\n")[0])
+            .slice(0, 3)
+            .join(" | "));
     }
 
+    // -------------------------------------------------------------------------
+    //  动效：默认时长集合 + prefers-reduced-motion 归零
+    // -------------------------------------------------------------------------
+    console.log("\n[动效] ?page=home");
+    await session.send("Page.navigate", { url: `${BASE}/?page=home` });
+    await sleep(1100);
+    await runCheck(session, "动效时长集合", MOTION_CHECK);
+    await session.send("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-reduced-motion", value: "reduce" }],
+    });
+    await sleep(400);
+    await runCheck(session, "减少动效归零", REDUCED_MOTION_CHECK);
+    await session.send("Emulation.setEmulatedMedia", { features: [] });
+
+    // -------------------------------------------------------------------------
+    //  全站控制台 + 静态资源 404
+    // -------------------------------------------------------------------------
     if (session.consoleErrors.length > 0) {
       failures++;
-      console.log(`\n[FAIL] 控制台报错 ${session.consoleErrors.length} 条：`);
+      assertions++;
+      console.log(`\n[FAIL] 全站控制台报错 ${session.consoleErrors.length} 条：`);
       for (const line of session.consoleErrors.slice(0, 6)) {
         const flat = String(line).split("\n").slice(0, 3).join(" | ");
         console.log(`  · ${flat}`);
       }
     } else {
-      console.log("\n[PASS] 控制台无报错");
+      report("全站控制台无报错", true, "11 个页面状态均无 console.error / 未捕获异常");
     }
+
+    const httpErrors = session.networkErrors.filter((item) => item.status >= 400);
+    report("静态资源无 404", httpErrors.length === 0,
+      httpErrors.length === 0
+        ? "全部脚本/样式/图片/字体请求均 2xx（Network.responseReceived 无 >=400）"
+        : httpErrors.slice(0, 5).map((item) => `${item.status} ${item.type} ${item.url}`).join("；"));
 
     session.socket.close();
   } finally {
@@ -1326,7 +2106,11 @@ async function main() {
     await sleep(300);
   }
 
-  console.log(failures === 0 ? "\n=== UI 自检全部通过 ✔ ===" : `\n=== UI 自检失败项：${failures} ===`);
+  console.log(
+    failures === 0
+      ? `\n=== UI 自检全部通过 ✔（断言 ${assertions} 条） ===`
+      : `\n=== UI 自检失败项：${failures} / 断言 ${assertions} 条 ===`,
+  );
   process.exit(failures === 0 ? 0 : 1);
 }
 

@@ -16,49 +16,10 @@ import {
 import { Icon, type IconName } from "./icons";
 
 // ---------------------------------------------------------------------------
-//  涟漪（Material 的触感反馈）
-// ---------------------------------------------------------------------------
-
-interface RippleState {
-  id: number;
-  x: number;
-  y: number;
-  size: number;
-}
-
-export function useRipple() {
-  const [ripples, setRipples] = useState<RippleState[]>([]);
-  const counter = useRef(0);
-
-  const onPointerDown = useCallback((event: React.PointerEvent<HTMLElement>) => {
-    const rect = event.currentTarget.getBoundingClientRect();
-    const size = Math.max(rect.width, rect.height) * 1.9;
-    const id = (counter.current += 1);
-    const ripple: RippleState = {
-      id,
-      x: event.clientX - rect.left - size / 2,
-      y: event.clientY - rect.top - size / 2,
-      size,
-    };
-    setRipples((current) => [...current, ripple]);
-    window.setTimeout(() => {
-      setRipples((current) => current.filter((item) => item.id !== id));
-    }, 620);
-  }, []);
-
-  const nodes = ripples.map((ripple) => (
-    <span
-      key={ripple.id}
-      className="ripple"
-      style={{ left: ripple.x, top: ripple.y, width: ripple.size, height: ripple.size }}
-    />
-  ));
-
-  return { onPointerDown, nodes };
-}
-
-// ---------------------------------------------------------------------------
 //  按钮
+//
+//  没有涟漪：Graphite Instrument 的按下反馈是「下沉 1px + 底色变化」，
+//  不做 Material 的扩散波纹（见 /DESIGN.md「动效」）。
 // ---------------------------------------------------------------------------
 
 export type ButtonVariant = "filled" | "tonal" | "outlined" | "text" | "danger" | "success";
@@ -81,19 +42,16 @@ export function Button({
   disabled,
   ...rest
 }: ButtonProps) {
-  const { onPointerDown, nodes } = useRipple();
   return (
     <button
       type="button"
       className={`btn btn-${variant}${variant === "filled" ? " ui-button-primary" : ""} ${className}`.trim()}
       disabled={disabled || loading}
-      onPointerDown={disabled || loading ? undefined : onPointerDown}
       {...rest}
     >
-      {loading ? <span className="spinner" /> : icon ? <Icon name={icon} size={17} /> : null}
+      {loading ? <span className="spinner" /> : icon ? <Icon name={icon} size={16} /> : null}
       {children}
-      {trailingIcon && <Icon name={trailingIcon} size={17} />}
-      {nodes}
+      {trailingIcon && <Icon name={trailingIcon} size={16} />}
     </button>
   );
 }
@@ -113,24 +71,21 @@ interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 
 export function IconButton({
   icon,
   label,
-  size = 18,
+  size = 16,
   filled,
   active,
   className = "",
   ...rest
 }: IconButtonProps) {
-  const { onPointerDown, nodes } = useRipple();
   return (
     <button
       type="button"
       className={`icon-btn${active ? " active" : ""} ${className}`.trim()}
       aria-label={label}
       title={label}
-      onPointerDown={onPointerDown}
       {...rest}
     >
       <Icon name={icon} size={size} filled={filled} />
-      {nodes}
     </button>
   );
 }
@@ -167,7 +122,7 @@ export function Card({
 export function CardTitle({ children, icon }: { children: ReactNode; icon?: IconName }) {
   return (
     <div className="card-title">
-      {icon && <Icon name={icon} size={15} />}
+      {icon && <Icon name={icon} size={14} />}
       <span>{children}</span>
     </div>
   );
@@ -213,7 +168,7 @@ export function Chip({
 }) {
   return (
     <span className={`chip chip-${tone}`}>
-      {icon && <Icon name={icon} size={13} />}
+      {icon && <Icon name={icon} size={14} />}
       {children}
     </span>
   );
@@ -388,7 +343,7 @@ export function Segmented<T extends string>({
           aria-pressed={option.value === value}
           onClick={() => onChange(option.value)}
         >
-          {option.icon && <Icon name={option.icon} size={15} />}
+          {option.icon && <Icon name={option.icon} size={14} />}
           <span>{option.label}</span>
         </button>
       ))}
@@ -547,7 +502,7 @@ function Dialog({ options }: { options: DialogState }) {
         if (dismissable && event.target === event.currentTarget) options.close();
       }}
     >
-      <div className="dialog" style={{ width: options.width ?? 460 }} role="dialog" aria-label={options.title}>
+      <div className="dialog" style={{ width: options.width ?? 480 }} role="dialog" aria-label={options.title}>
         <header className="dialog-head">
           <div>
             <h2 className="dialog-title">{options.title}</h2>
@@ -612,7 +567,7 @@ export function EmptyState({
   return (
     <div className="empty-state">
       <div className="empty-icon">
-        <Icon name={icon} size={30} />
+        <Icon name={icon} size={20} />
       </div>
       <div className="empty-title">{title}</div>
       {description && <div className="empty-desc">{description}</div>}
@@ -722,10 +677,7 @@ export function ListRow({
 
 export function SteveAvatar({ size = 30 }: { size?: number }) {
   return (
-    <span
-      className="grid shrink-0 place-items-center overflow-hidden rounded-full bg-surface-container-highest ring-2 ring-white/80"
-      style={{ width: size, height: size }}
-    >
+    <span className="steve-avatar" style={{ width: size, height: size }}>
       <svg viewBox="0 0 8 8" width={size} height={size} shapeRendering="crispEdges">
         <rect width="8" height="8" fill="#c8996c" />
         <rect x="0" y="0" width="8" height="2" fill="#3b2a1a" />

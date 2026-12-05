@@ -1,0 +1,204 @@
+/* ==========================================================================
+   base — 重置、文档底色、排版基线、焦点与滚动条
+   这一层只做「所有页面共享的最小事实」，不出现任何组件外观。
+   ========================================================================== */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+}
+
+html {
+  background: var(--ds-canvas);
+  /* 原生滚动条、表单控件跟随主题 */
+  accent-color: var(--ds-accent);
+  caret-color: var(--ds-accent);
+}
+
+body {
+  background: var(--ds-canvas);
+  color: var(--ds-text);
+  font-family: var(--ds-font-ui);
+  font-size: var(--ds-text-13);
+  line-height: var(--ds-leading-body);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  user-select: none;
+}
+
+/* 表单与按钮继承字体，而不是浏览器默认（无 Tailwind preflight 时的必要重置） */
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+}
+
+button {
+  background: none;
+  border: 0;
+  cursor: pointer;
+  text-align: inherit;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+a {
+  color: var(--ds-accent-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+}
+
+a:hover {
+  text-decoration-color: currentColor;
+}
+
+img,
+svg {
+  display: block;
+}
+
+img {
+  max-width: 100%;
+}
+
+ul,
+ol {
+  list-style: none;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-size: inherit;
+  font-weight: var(--ds-weight-semibold);
+  line-height: var(--ds-leading-title);
+}
+
+code,
+pre,
+kbd,
+samp {
+  font-family: var(--ds-font-mono);
+  font-size: 0.95em;
+}
+
+::selection {
+  background: var(--ds-accent);
+  color: var(--ds-on-accent);
+}
+
+/* 焦点环属于调色板：2px accent + 2px 间距，键盘可见、鼠标不打扰 */
+:focus {
+  outline: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ds-focus-color);
+  outline-offset: 2px;
+  border-radius: inherit;
+}
+
+/* --------------------------------------------------------------------------
+   滚动条：细、融入表面，不抢读数
+   -------------------------------------------------------------------------- */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--ds-border-strong) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: var(--ds-border-strong);
+  border: 3px solid transparent;
+  background-clip: padding-box;
+  border-radius: 8px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--ds-text-muted) 80%, var(--ds-border-strong));
+  background-clip: padding-box;
+}
+
+/* --------------------------------------------------------------------------
+   极少量跨页面工具类（页面只允许用这些，不再新增）
+   -------------------------------------------------------------------------- */
+.mono {
+  font-family: var(--ds-font-mono);
+}
+
+.tabular,
+.num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+.muted {
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-12);
+}
+
+.selectable {
+  user-select: text;
+}
+
+.grow {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.h-full {
+  height: 100%;
+}
+
+.scrollbar-slim {
+  scrollbar-width: thin;
+}
+
+/* 等宽路径/版本号允许换行断词，别让长串撑破容器 */
+.break-anywhere {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+/* --------------------------------------------------------------------------
+   减少动态效果：系统开关优先；骨架脉冲也停（保留静态面）
+   -------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0s !important;
+    scroll-behavior: auto !important;
+  }
+}

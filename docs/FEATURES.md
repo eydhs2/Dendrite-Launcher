@@ -1,6 +1,6 @@
 # 功能现状
 
-> 核对基准：`1.0.0-preview.3`（`gradle.properties` / `Cargo.toml` / `tauri.conf.json` / `package.json` 四处一致）。
+> 核对基准：`1.0.0-preview.4`（`gradle.properties` / `Cargo.toml` / `tauri.conf.json` / `package.json` 四处一致）。
 > 历史里程碑：**M1**（Forge 47.4.28 / 1.20.1 与 NeoForge 21.1.265 / 1.21.1 均实测 IN_GAME）、
 > **M1.5 考古兼容层**、**M2 微软正版登录**、**M3 整合包补齐 + 本地内容管理**、
 > **M4 设置面补齐**（代理 / 令牌加密 / 新实例默认值 / 多游戏目录 / 导入其它启动器）。

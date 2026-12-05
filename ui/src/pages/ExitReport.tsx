@@ -24,6 +24,9 @@ import { resolveAction } from "../crash-actions";
 //    · 结论来自 Core 随崩溃推下来的诊断（没有就让用户自己去看日志）；
 //    · 每个选项都是**真的能执行**的动作，不是说明文字；
 //    · 同一个会话只弹一次，主动"停止游戏"不弹（那不是意外）。
+//
+//  视觉语言：提示条 = surface-2 底 + 左侧 2px 语义色条，不整块红；
+//  8 个动作是次级行式按钮（40 高），不抢"重新启动"这一个主操作。
 // ---------------------------------------------------------------------------
 
 /**
@@ -158,6 +161,7 @@ function ExitReportBody({ session, instance }: { session: LaunchSession; instanc
 
   return (
     <div className="exit-report">
+      {/* 4 项事实：等宽读数，用 1px 刻线分隔（仪器面板语言） */}
       <div className="exit-facts">
         <Fact label="退出码" value={session.exitCode === null ? "—" : String(session.exitCode)} mono />
         <Fact label="运行时长" value={formatPlayTime(duration)} />
@@ -169,9 +173,10 @@ function ExitReportBody({ session, instance }: { session: LaunchSession; instanc
               : "—"
           }
         />
-        <Fact label="内存上限" value={instance ? `${instance.maxMemoryMb} MB` : "—"} />
+        <Fact label="内存上限" value={instance ? `${instance.maxMemoryMb} MB` : "—"} mono />
       </div>
 
+      {/* 一个结论 + 置信度 + 依据，不铺整块红 */}
       {finding ? (
         <div className={`exit-finding severity-${finding.severity.toLowerCase()}`}>
           <div className="exit-finding-head">
@@ -179,17 +184,17 @@ function ExitReportBody({ session, instance }: { session: LaunchSession; instanc
               <Icon name={finding.severity.toLowerCase() === "info" ? "info" : "warning"} size={16} />
             </span>
             <span className="exit-finding-title">{finding.title}</span>
-            <span className="chip">
+            <span className="chip mono">
               {finding.ruleId} · 置信度 {(finding.confidence * 100).toFixed(0)}%
             </span>
           </div>
           <p className="exit-finding-advice">{finding.advice}</p>
           {finding.actions.length > 0 && (
-            <div className="exit-finding-actions">
+            <div className="exit-finding-tags">
               {finding.actions.map((action) => {
                 const hint = resolveAction(action);
                 return (
-                  <span key={action} className="chip chip-primary" title={hint.description}>
+                  <span key={action} className="exit-finding-tag" title={hint.description}>
                     {hint.label}
                   </span>
                 );
@@ -265,13 +270,14 @@ function ExitReportBody({ session, instance }: { session: LaunchSession; instanc
       {scan && (
         <div className="exit-scan-result scrollbar-slim">
           <div className="exit-scan-head">
-            <Icon name="package" size={15} />
+            <Icon name="package" size={16} />
             <span>
-              模组检查：{scan.mods.length} 个模组，{scan.issues.length} 个问题
+              模组检查：<span className="mono tabular">{scan.mods.length}</span> 个模组，
+              <span className="mono tabular">{scan.issues.length}</span> 个问题
             </span>
           </div>
           {scan.issues.length === 0 ? (
-            <p className="muted">
+            <p className="exit-scan-empty">
               没发现缺前置、重复或跨加载器的问题。若仍崩溃，优先怀疑加载器版本与 Java。
             </p>
           ) : (
@@ -281,7 +287,7 @@ function ExitReportBody({ session, instance }: { session: LaunchSession; instanc
                   <span className={`exit-scan-kind kind-${issue.severity.toLowerCase()}`}>
                     {issue.severity}
                   </span>
-                  <span>
+                  <span className="exit-scan-text">
                     {issue.title}
                     {issue.files.length > 0 && <code>{issue.files[0]}</code>}
                   </span>
@@ -312,7 +318,7 @@ function Fact({ label, value, mono }: { label: string; value: string; mono?: boo
   return (
     <div className="exit-fact">
       <span className="exit-fact-label">{label}</span>
-      <span className={`exit-fact-value${mono ? " mono" : ""}`}>{value}</span>
+      <span className={`exit-fact-value${mono ? " mono tabular" : ""}`}>{value}</span>
     </div>
   );
 }

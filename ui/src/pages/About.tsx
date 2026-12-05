@@ -3,10 +3,11 @@ import assetAttribution from "../assets/instance-icons/ATTRIBUTION.txt?url";
 import assetLicense from "../assets/instance-icons/LICENSE.txt?url";
 import { formatBytes, getSystemInfo, type SystemInfo } from "../api";
 import { APP_VERSION } from "../build-info";
-import { Icon } from "../icons";
+import { Logo } from "../Logo";
 import { navigate } from "../nav";
 import { useStore } from "../state/store";
-import { Button, CardTitle, Chip, UICard, UIPrimaryButton, useSnackbar } from "../ui";
+import { Card, PageShell } from "../design";
+import { Button, CardTitle, Chip, IconButton, useSnackbar } from "../ui";
 import { useEffect, useState, type ReactNode } from "react";
 
 /**
@@ -16,7 +17,7 @@ import { useEffect, useState, type ReactNode } from "react";
  * 技术构成与第三方素材版权，是用户"想知道这个程序到底是什么"时一次性要看的
  * 内容，塞进设置标签里会被折叠掉一半。设置页只保留改动项，说明性内容集中到这里。
  *
- * 两条硬约束（见 `docs/FEATURES.md §8.1` 与 `styles/DESIGN_TOKENS.md`）：
+ * 两条硬约束（见 `docs/FEATURES.md §8.1` 与 `docs/design/UI-DIAGNOSIS.md`）：
  *  1. **素材来源与版权声明必须保留**：加载器图标与默认皮肤来自 HMCL 的图片资源，
  *     不得因为"看起来像历史残留"就删掉。
  *  2. **不编造状态**：版本、协议、PID、平台信息只来自 Core 的握手结果与
@@ -146,28 +147,23 @@ export default function About() {
   const coreState = core?.running ? "success" : "warning";
 
   return (
-    <div className="page about-page">
-      <header className="page-header">
-        <div>
-          <h1>关于</h1>
-          <p className="page-subtitle">
-            版本、运行环境、数据边界与第三方素材的版权归属，都集中在这一页。
-          </p>
-        </div>
-      </header>
-
+    <PageShell
+      className="about-page"
+      title="关于"
+      subtitle="版本、运行环境、数据边界与第三方素材的版权归属，都集中在这一页。"
+    >
       <div className="about-grid">
-        {/* 品牌主卡 */}
-        <UICard as="article" className="span-2" aria-label="启动器信息">
+        {/* 品牌主卡：品牌标记是「物品」，用草方块绿本体，不加 accent 底色 */}
+        <Card className="span-2 about-hero">
           <div className="about-brand">
             <span className="about-mark" aria-hidden="true">
-              <Icon name="sparkle" size={26} />
+              <Logo size={56} />
             </span>
             <div className="about-title">
-              <h2>Dendrite Launcher</h2>
+              <h2 className="about-title-name">Dendrite Launcher</h2>
               <div className="about-chips">
                 <Chip icon="package" tone="primary">
-                  v{APP_VERSION}
+                  <span className="mono tabular">v{APP_VERSION}</span>
                 </Chip>
                 <Chip icon="cpu">界面 · {import.meta.env.DEV ? "开发模式" : "生产构建"}</Chip>
                 <Chip icon={core?.running ? "check" : "warning"} tone={coreState}>
@@ -180,39 +176,29 @@ export default function About() {
           <p className="about-intro">{HERO_INTRO}</p>
 
           <div className="about-actions">
-            <UIPrimaryButton icon="copy" onClick={() => void copyChecked(versionSummary, "版本信息")}>
+            <Button icon="copy" onClick={() => void copyChecked(versionSummary, "版本信息")}>
               复制版本信息
-            </UIPrimaryButton>
+            </Button>
             <Button variant="outlined" icon="bug" onClick={() => navigateTo("crash")}>
               崩溃诊断
             </Button>
           </div>
-        </UICard>
+        </Card>
 
         {/* 版本与运行环境 */}
-        <UICard as="section">
+        <Card>
           <CardTitle icon="package">版本与运行环境</CardTitle>
           <dl className="about-kv">
             <AboutRow label="启动器版本" value={`v${APP_VERSION}`} mono />
-            <AboutRow
-              label="核心版本"
-              value={core?.coreVersion ? core.coreVersion : "未连接"}
-              mono
-            />
+            <AboutRow label="核心版本" value={core?.coreVersion ? core.coreVersion : "未连接"} mono />
             <AboutRow label="通信协议" value={core?.protocol || "—"} mono />
             <AboutRow
               label="核心进程"
               value={core?.running ? `PID ${core.pid} · 127.0.0.1:${core.port}` : "未运行"}
               mono
             />
-            <AboutRow
-              label="操作系统"
-              value={system ? `${system.osName} ${system.osVersion}` : "—"}
-            />
-            <AboutRow
-              label="处理器"
-              value={system ? `${system.cpuLogicalCores} 线程` : "—"}
-            />
+            <AboutRow label="操作系统" value={system ? `${system.osName} ${system.osVersion}` : "—"} />
+            <AboutRow label="处理器" value={system ? `${system.cpuLogicalCores} 线程` : "—"} />
             <AboutRow
               label="内存"
               value={
@@ -222,38 +208,32 @@ export default function About() {
               }
             />
           </dl>
-        </UICard>
+        </Card>
 
         {/* 数据目录 */}
-        <UICard as="section">
+        <Card>
           <CardTitle icon="folder">数据目录</CardTitle>
           <div className="about-path">
             <span className="about-path-label">配置目录</span>
             <code className="about-path-value selectable">{configRoot || "—"}</code>
-            <button
-              type="button"
-              className="icon-btn"
-              aria-label="复制配置目录"
-              title="复制配置目录"
+            <IconButton
+              icon="copy"
+              label="复制配置目录"
+              size={16}
               disabled={!configRoot}
               onClick={() => void copyChecked(configRoot, "配置目录")}
-            >
-              <Icon name="copy" size={16} />
-            </button>
+            />
           </div>
           <div className="about-path">
             <span className="about-path-label">游戏目录</span>
             <code className="about-path-value selectable">{gameDir || "—"}</code>
-            <button
-              type="button"
-              className="icon-btn"
-              aria-label="复制游戏目录"
-              title="复制游戏目录"
+            <IconButton
+              icon="copy"
+              label="复制游戏目录"
+              size={16}
               disabled={!gameDir}
               onClick={() => void copyChecked(gameDir, "游戏目录")}
-            >
-              <Icon name="copy" size={16} />
-            </button>
+            />
           </div>
           <dl className="about-kv">
             <AboutRow
@@ -267,10 +247,10 @@ export default function About() {
             在程序目录放一个 <code>portable.txt</code> 则切到便携模式
             （<code>&lt;程序目录&gt;/dendrite-data</code>）。
           </p>
-        </UICard>
+        </Card>
 
         {/* 数据与隐私 */}
-        <UICard as="section">
+        <Card>
           <CardTitle icon="shield">数据与隐私</CardTitle>
           <p className="about-note">
             实例、账号、日志与配置全部留在本机。除下面这些公开接口外不与任何服务器通信，
@@ -282,15 +262,15 @@ export default function About() {
             <AboutRow label="内容源" value="Modrinth 官方 API、CurseForge（默认免 Key 镜像）" />
             <AboutRow label="账号认证" value="仅在你发起认证、或登记外置认证服务器时访问对应地址" />
           </dl>
-        </UICard>
+        </Card>
 
         {/* 技术构成 */}
-        <UICard as="section">
+        <Card>
           <CardTitle icon="layers">技术构成</CardTitle>
           <dl className="about-kv">
             <AboutRow label="外壳" value="Rust · Tauri 2（窗口、Core 进程托管、IPC 通道）" />
             <AboutRow label="核心" value="Java 21 · gRPC 1.85（Netty shaded）· Gson · Logback" />
-            <AboutRow label="界面" value="React 19 · TypeScript · Tailwind CSS 4 · Vite 6" />
+            <AboutRow label="界面" value="React 19 · TypeScript · Vite 6 · 石墨仪器设计系统" />
             <AboutRow label="协议" value="proto/launcher.proto 单一来源，两侧各自生成代码" />
             <AboutRow label="下载" value="并行分块 + 断点续传 + SHA1 校验" />
             <AboutRow label="崩溃诊断" value="crash-tree-v1 规则树，41 个根节点 / 13 分类，改规则不用改代码" />
@@ -298,26 +278,23 @@ export default function About() {
           {core && core.capabilities.length > 0 && (
             <div className="chip-wrap">
               {core.capabilities.map((capability) => (
-                <span key={capability} className="chip">
+                <span key={capability} className="chip mono">
                   {capability}
                 </span>
               ))}
             </div>
           )}
-        </UICard>
+        </Card>
 
         {/* 开源许可：默认折叠全文，但许可名称与义务必须始终可见 */}
-        <UICard as="section" className="span-2">
+        <Card className="span-2">
           <CardTitle icon="shield">开源许可</CardTitle>
           <dl className="about-kv">
             <AboutRow
               label="应用代码"
               value="GNU Affero General Public License v3.0（AGPL-3.0），随程序附带完整文本"
             />
-            <AboutRow
-              label="你可以"
-              value="自由运行、研究、修改与再分发本程序（包括商业用途）"
-            />
+            <AboutRow label="你可以" value="自由运行、研究、修改与再分发本程序（包括商业用途）" />
             <AboutRow
               label="分发义务"
               value="分发本程序、或以网络服务形式提供时，须提供完整的对应源码，并保持同一许可"
@@ -359,10 +336,10 @@ export default function About() {
               )}
             </div>
           )}
-        </UICard>
+        </Card>
 
         {/* 素材来源与致谢：这一段不得删除（GPLv3 要求保留已展示的版权声明） */}
-        <UICard as="article" className="span-2">
+        <Card className="span-2">
           <CardTitle icon="image">素材来源与致谢</CardTitle>
           <p className="about-note">
             加载器图标（grass / forge / fabric / neoforge / quilt / optifine / legacyfabric /
@@ -391,36 +368,32 @@ export default function About() {
               来源与附加条款
             </a>
           </div>
-        </UICard>
+        </Card>
 
         {/* 免责声明 */}
-        <UICard as="section">
+        <Card>
           <CardTitle icon="warning">免责声明</CardTitle>
           <p className="about-note">
             本项目不是 Mojang Studios 或 Microsoft 的官方产品，也未获得其授权或认可。
             启动器按 Mojang 官方清单在你本机下载与运行游戏文件，不修改、不重新分发游戏本体。
             Minecraft 及相关名称与素材的权利归各自所有者。
           </p>
-        </UICard>
-
+        </Card>
 
         {/* 服务条款入口（条款全文在独立页，避免关于页变成长文） */}
-        <UICard as="section">
+        <Card>
           <CardTitle icon="shield">服务条款</CardTitle>
           <p className="about-note">
             使用本启动器的完整条款——EULA 边界、第三方内容责任、无担保声明与底线——见
-            <button
-              type="button"
-              className="link-button"
-              onClick={() => navigate("terms")}
-            >
+            <button type="button" className="link-button" onClick={() => navigate("terms")}>
               「Dendrite Launcher 服务条款」
             </button>
             页。
           </p>
-        </UICard>
+        </Card>
+
         {/* 遇到问题 */}
-        <UICard as="section">
+        <Card className="span-2">
           <CardTitle icon="terminal">遇到问题时</CardTitle>
           <p className="about-note">
             游戏异常退出时，主页控制台保留了完整输出，并会标注命中的崩溃规则编号。
@@ -434,8 +407,8 @@ export default function About() {
               管理实例
             </Button>
           </div>
-        </UICard>
+        </Card>
       </div>
-    </div>
+    </PageShell>
   );
 }

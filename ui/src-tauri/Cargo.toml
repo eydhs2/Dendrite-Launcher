@@ -1,6 +1,6 @@
 [package]
 name = "dendrite-launcher"
-version = "1.0.0-preview.3"
+version = "1.0.0-preview.4"
 description = "Dendrite Launcher — Tauri shell over a Java core"
 edition = "2021"
 rust-version = "1.82"

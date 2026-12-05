@@ -3,8 +3,8 @@ import {
   formatBytes,
   installMod,
   installModpack,
-  listModVersions,
   listGameVersions,
+  listModVersions,
   loaderLabel,
   searchMods,
   type GameVersion,
@@ -16,18 +16,26 @@ import { Icon, type IconName } from "../icons";
 import { navigate } from "../nav";
 import { INSTALL_VERSION_KEY } from "./InstallGame";
 import { useStore } from "../state/store";
+import { Button, IconButton, Segmented, Select, useDialog, useSnackbar } from "../ui";
 import {
-  Badge,
-  Button,
   EmptyState,
-  IconButton,
-  Segmented,
-  Select,
-  Skeleton,
-  useDialog,
-  useSnackbar,
-} from "../ui";
+  ErrorState,
+  LoadingState,
+  PageShell,
+  SectionHeader,
+} from "../design";
 import { useInstallRunner } from "./InstallDialog";
+
+/**
+ * 资源下载（对应 HMCL 下载页，页面结构按「石墨仪器」重排）：
+ *   游戏版本 → 版本清单（40 行等宽读数）+ 考古视图（分级图例 + 失传条目）
+ *   模组 / 整合包 / 材质包 / 光影 → 左侧筛选卡 + 右侧内容卡片网格 + 详情弹窗
+ *
+ * 设计约束（见 /DESIGN.md「页面巡检清单」）：
+ *   - 页面骨架只用 PageShell（唯一 h1），本页不自写标题字号与页面 padding；
+ *   - 版本表行内只用文本按钮「安装」——主按钮只出现在详情弹窗（一个）；
+ *   - 版本号 / 日期 / 大小 / 下载量全部等宽（tabular-nums）。
+ */
 
 type DownloadTab = "game" | "mod" | "modpack" | "resourcepack" | "shader";
 
@@ -39,39 +47,33 @@ const TABS: { id: DownloadTab; label: string; icon: IconName }[] = [
   { id: "shader", label: "光影", icon: "sparkle" },
 ];
 
-/**
- * 资源下载（对应 HMCL 下载页，视觉按内容平台的浏览习惯组织）：
- *   游戏版本 → 版本清单 + 加载器安装
- *   模组 / 整合包 / 材质包 / 光影 → 双源内容浏览 + 一键安装
- *
- * 浏览区是「左侧筛选 + 右侧卡片网格」：内容平台（Modrinth/CurseForge）的信息
- * 密度与筛选习惯值得借，但**不借任何品牌元素**——不用它们的 logo、配色或命名，
- * 内容源只作为事实标注（我们查的是哪个接口）。
- */
+const TAB_LABELS: Record<DownloadTab, string> = {
+  game: "游戏",
+  mod: "模组",
+  modpack: "整合包",
+  resourcepack: "材质包",
+  shader: "光影",
+};
+
 export default function Download() {
   const [tab, setTab] = useState<DownloadTab>("game");
   const { selectedInstance } = useStore();
 
   return (
-    <div className="page download-page">
-      <header className="page-header">
-        <div>
-          <h1>资源下载</h1>
-          <p className="page-subtitle">
-            游戏版本走 BMCLAPI 镜像（官方回退）；模组内容来自 Modrinth 与 CurseForge 双源，
-            只读取公开接口，不内置任何游戏本体或第三方内容。
-          </p>
+    <PageShell
+      className="download-page"
+      title="资源下载"
+      subtitle="游戏版本走 BMCLAPI 镜像（官方回退）；模组、整合包、材质与光影来自 Modrinth / CurseForge 公开接口。"
+      toolbar={
+        <div className="download-tabs">
+          <Segmented<DownloadTab>
+            value={tab}
+            onChange={setTab}
+            options={TABS.map((item) => ({ value: item.id, label: item.label, icon: item.icon }))}
+          />
         </div>
-      </header>
-
-      <div className="download-tabs">
-        <Segmented<DownloadTab>
-          value={tab}
-          onChange={setTab}
-          options={TABS.map((item) => ({ value: item.id, label: item.label, icon: item.icon }))}
-        />
-      </div>
-
+      }
+    >
       {tab === "game" ? (
         <GameTab />
       ) : (
@@ -81,47 +83,59 @@ export default function Download() {
           defaultGameVersion={selectedInstance?.gameVersion ?? ""}
         />
       )}
-    </div>
+    </PageShell>
   );
 }
 
 // ---------------------------------------------------------------------------
-//  游戏 Tab：版本清单 + 安装
+//  游戏 Tab：版本清单（正式版 / 快照 / 考古分级）
 // ---------------------------------------------------------------------------
 
+type Scope = "release" | "all" | "archaeology";
+
 function GameTab() {
-  const notify = useSnackbar();
   const { instances } = useStore();
   const [versions, setVersions] = useState<GameVersion[] | null>(null);
   const [source, setSource] = useState("");
+  const [loadError, setLoadError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+
   /**
    * 清单口径：正式版 / 含快照与旧版 / 考古版本。
    *
-   * "考古版本"并不是第三份清单，而是**同一次完整清单请求**的过滤视图：
+   * 「考古版本」不是第三份清单，而是同一次完整清单请求的过滤视图：
    * 官方清单里 old_alpha / old_beta 就是远古版本，Core 会在完整清单里额外追加
-   * 已失传条目（lost=true，只展示介绍，不给安装按钮）。
+   * 已失传条目（lost=true，只展示介绍，不给安装入口）。
    */
-  const [scope, setScope] = useState<"release" | "all" | "archaeology">("release");
+  const [scope, setScope] = useState<Scope>("release");
   const [query, setQuery] = useState("");
   const includeSnapshots = scope !== "release";
 
   useEffect(() => {
+    let alive = true;
     setVersions(null);
+    setLoadError("");
     void listGameVersions(includeSnapshots, 0)
       .then(([list, fetchedFrom]) => {
+        if (!alive) return;
         setVersions(list);
         setSource(fetchedFrom);
       })
       .catch((error) => {
-        notify(`获取版本清单失败：${String(error)}`, "error");
+        if (!alive) return;
+        setLoadError(String(error));
         setVersions([]);
       });
-  }, [includeSnapshots, notify]);
+    return () => {
+      alive = false;
+    };
+  }, [includeSnapshots, attempt]);
 
   const filtered = useMemo(() => {
     if (!versions) return [];
     // 考古视图只保留带分级标签的条目（含失传条目）
-    const scoped = scope === "archaeology" ? versions.filter((version) => version.era !== "") : versions;
+    const scoped =
+      scope === "archaeology" ? versions.filter((version) => version.era !== "") : versions;
     const keyword = query.trim().toLowerCase();
     if (!keyword) return scoped;
     return scoped.filter(
@@ -148,12 +162,29 @@ function GameTab() {
     navigate({ page: "install" });
   };
 
+  const sourceLabel = source === "bmclapi" ? "BMCLAPI 镜像" : "官方清单";
+
+  const resetFilters = () => {
+    setQuery("");
+    setScope(scope === "archaeology" ? "all" : "release");
+  };
+
   return (
-    <div className="game-browser">
-      <div className="download-toolbar panel">
-        <Segmented
+    <>
+      <SectionHeader
+        title="版本清单"
+        count={versions === null ? "…" : filtered.length}
+        subtitle={
+          scope === "archaeology"
+            ? "按年代展示考古版本；已失传条目只保留介绍，没有可下载的元数据。"
+            : "按发布日期排列；点「安装」进入安装页，再选加载器与目标实例。"
+        }
+      />
+
+      <div className="download-toolbar">
+        <Segmented<Scope>
           value={scope}
-          onChange={(value) => setScope(value as "release" | "all" | "archaeology")}
+          onChange={(value) => setScope(value)}
           options={[
             { value: "release", label: "正式版" },
             { value: "all", label: "含快照" },
@@ -161,7 +192,7 @@ function GameTab() {
           ]}
         />
         <label className="content-search">
-          <Icon name="search" size={15} />
+          <Icon name="search" size={16} />
           <input
             placeholder="搜索版本号…"
             value={query}
@@ -169,80 +200,130 @@ function GameTab() {
             aria-label="搜索游戏版本"
           />
         </label>
-        <span className="muted">
-          {versions === null
-            ? "加载中…"
-            : `共 ${filtered.length} 个版本 · 清单来源 ${source === "bmclapi" ? "BMCLAPI 镜像" : "官方"}`}
+        <span className="library-meta">
+          {versions === null ? "正在读取清单…" : `清单来源：${sourceLabel}`}
         </span>
       </div>
 
-      <div className="version-table panel scrollbar-slim">
-        {versions === null && (
-          <div className="skeleton-list">
-            {[0, 1, 2, 3, 4].map((index) => (
-              <Skeleton key={index} height={44} />
-            ))}
+      {loadError !== "" ? (
+        <ErrorState
+          title="版本清单读取失败"
+          message={`没能从镜像或官方清单拿到版本数据。先重试一次；仍失败时检查网络与代理设置。`}
+          detail={loadError}
+          onRetry={() => setAttempt((value) => value + 1)}
+          retryLabel="重新读取"
+        />
+      ) : versions === null ? (
+        <LoadingState label="正在读取版本清单…" rows={4} />
+      ) : filtered.length === 0 ? (
+        <EmptyState
+          title="没有匹配的版本"
+          description={
+            query
+              ? `没有版本号包含「${query}」的条目；换个关键词，或放宽到其它视图。`
+              : "当前视图下没有可展示的版本。"
+          }
+          action={
+            <Button variant="outlined" onClick={resetFilters}>
+              换一个视图
+            </Button>
+          }
+        />
+      ) : (
+        <div className="version-table" aria-label="游戏版本清单">
+          <div className="version-table-head">
+            <span>版本</span>
+            <span>分级</span>
+            <span>Java</span>
+            <span>发布日期</span>
+            <span>操作</span>
           </div>
-        )}
-        {versions !== null && filtered.length === 0 && (
-          <EmptyState icon="search" title="没有匹配的版本" />
-        )}
-        {filtered.slice(0, 160).map((version) => (
-          <div
-            key={version.id}
-            className={`version-table-row${version.lost ? " version-lost" : ""}`}
-          >
-            <span className="version-table-id">
-              <span className="version-table-name">{version.id}</span>
-              {version.notes && (
-                <span className="version-notes" title={version.notes}>
-                  {version.notes}
+
+          {scope === "archaeology" && (
+            <div className="version-legend">
+              <span className="version-legend-title">考古分级</span>
+              {["先经典版", "经典版", "Indev", "Infdev", "Alpha", "Beta"].map((era) => (
+                <span key={era} className="version-legend-tag">
+                  {era}
                 </span>
-              )}
-            </span>
-            <span
-              className={
-                version.lost
-                  ? "version-kind kind-lost"
-                  : version.era
-                    ? "version-kind kind-legacy"
-                    : `version-kind kind-${version.kind}`
-              }
+              ))}
+              <span className="version-legend-note">
+                已失传的构建只剩介绍：官方清单里没有它们的元数据，无法安装。
+              </span>
+            </div>
+          )}
+
+          {filtered.slice(0, 160).map((version) => (
+            <div
+              key={version.id}
+              className={`version-table-row${version.lost ? " version-lost" : ""}`}
             >
-              {version.lost
-                ? "已失传"
-                : version.eraLabel || (version.kind === "release" ? "正式版" : version.kind === "snapshot" ? "快照" : "旧版")}
-            </span>
-            {version.javaMajor > 0 && (
-              <span className="version-java">Java {version.javaMajor}</span>
-            )}
-            <span className="muted">
-              {version.releasedAtMs > 0
-                ? new Date(version.releasedAtMs).toLocaleDateString()
-                : "—"}
-            </span>
-            <span className="version-table-actions">
-              {installedVersions.has(version.id) && <span className="chip chip-success">已有实例</span>}
-              {version.lost ? (
-                <span className="chip chip-error" title={version.notes}>
-                  已失传
-                </span>
-              ) : (
-                <Button variant="tonal" icon="download" onClick={() => openInstall(version)}>
-                  安装
-                </Button>
-              )}
-            </span>
+              <span className="version-table-id">
+                <span className="version-table-name">{version.id}</span>
+                {version.notes !== "" && (
+                  <span className="version-notes" title={version.notes}>
+                    {version.notes}
+                  </span>
+                )}
+              </span>
+              <span className="version-table-kind">
+                <span className={versionKindClass(version)}>{versionKindLabel(version)}</span>
+              </span>
+              <span className="version-table-java">
+                {version.javaMajor > 0 ? (
+                  <span className="version-java">Java {version.javaMajor}</span>
+                ) : (
+                  <span className="version-java-empty">—</span>
+                )}
+              </span>
+              <span className="version-table-date">{formatReleaseDate(version.releasedAtMs)}</span>
+              <span className="version-table-actions">
+                {installedVersions.has(version.id) && (
+                  <span className="chip chip-success">已有实例</span>
+                )}
+                {!version.lost && (
+                  <button
+                    type="button"
+                    className="btn btn-text"
+                    onClick={() => openInstall(version)}
+                  >
+                    安装
+                  </button>
+                )}
+              </span>
+            </div>
+          ))}
+
+          <div className="version-table-foot">
+            {`清单来源：${sourceLabel} · 共 ${filtered.length} 个版本`}
+            {filtered.length > 160 ? " · 只显示前 160 条，用搜索缩小范围" : ""}
           </div>
-        ))}
-        {filtered.length > 120 && (
-          <div className="muted" style={{ padding: "10px 16px" }}>
-            仅显示前 120 条，请用搜索缩小范围。
-          </div>
-        )}
-      </div>
-    </div>
+        </div>
+      )}
+    </>
   );
+}
+
+/** 分级徽标：失传用危险色（状态），考古/正式版/快照用中性底。 */
+function versionKindClass(version: GameVersion): string {
+  if (version.lost) return "version-kind kind-lost";
+  if (version.era !== "") return "version-kind kind-legacy";
+  if (version.kind === "release") return "version-kind kind-release";
+  if (version.kind === "snapshot") return "version-kind kind-snapshot";
+  return "version-kind kind-legacy";
+}
+
+function versionKindLabel(version: GameVersion): string {
+  if (version.lost) return "已失传";
+  if (version.eraLabel !== "") return version.eraLabel;
+  if (version.kind === "release") return "正式版";
+  if (version.kind === "snapshot") return "快照";
+  return "旧版";
+}
+
+/** 0 = 元数据里没有日期（失传条目）：显示破折号，绝不渲染成 1970。 */
+function formatReleaseDate(ms: number): string {
+  return ms > 0 ? new Date(ms).toLocaleDateString("zh-CN") : "—";
 }
 
 // ---------------------------------------------------------------------------
@@ -258,8 +339,7 @@ const PROJECT_TYPE_API: Record<string, string> = {
 
 const TAB_NOTICES: Record<string, string> = {
   modpack:
-    "整合包支持 Modrinth `.mrpack`：点安装会自动补齐原版与加载器、建独立实例、下载全部文件并铺开作者预置配置。" +
-    "在线浏览只接了内容平台公开接口；本地导入已支持整合包 zip（实例页「导入整合包」选 .zip）。",
+    "整合包支持 Modrinth `.mrpack`：点安装会自动补齐原版与加载器、建独立实例、下载全部文件并铺开作者预置配置。",
   resourcepack: "材质包装进实例的 resourcepacks/ 目录，与模组互不影响。",
   shader: "光影装进实例的 shaderpacks/ 目录；需要实例本身装有 Iris/OptiFine 才能生效。",
 };
@@ -287,6 +367,22 @@ const SOURCE_LABELS: Record<string, string> = {
   curseforge: "CurseForge",
 };
 
+/** 内容分类 → 现有图标集里的一个真实图标（没有图标 URL 时用它，而不是灰块）。 */
+const CATEGORY_ICONS: Record<string, IconName> = {
+  performance: "zap",
+  optimization: "zap",
+  library: "package",
+  utility: "sliders",
+  rendering: "image",
+  graphics: "image",
+  adventure: "gamepad",
+  worldgen: "globe",
+  technology: "cpu",
+  storage: "server",
+  decoration: "sparkle",
+  magic: "sparkle",
+};
+
 function ContentTab({
   projectType,
   defaultGameVersion,
@@ -306,8 +402,9 @@ function ContentTab({
   const [targetId, setTargetId] = useState(selectedInstance?.instanceId ?? "");
   const [projects, setProjects] = useState<ModProject[]>([]);
   const [result, setResult] = useState<SearchModsResult | null>(null);
+  const [offset, setOffset] = useState(0);
   const [loading, setLoading] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
+  const [searchError, setSearchError] = useState("");
   const [versionOptions, setVersionOptions] = useState<string[]>([]);
   const runner = useInstallRunner();
 
@@ -322,8 +419,13 @@ function ContentTab({
       .catch(() => setVersionOptions([]));
   }, [isMod]);
 
+  // 目标实例：store 加载完成后补上默认值
+  useEffect(() => {
+    if (targetId === "" && selectedInstance?.instanceId) setTargetId(selectedInstance.instanceId);
+  }, [selectedInstance, targetId]);
+
   const fetchPage = useCallback(
-    (offset: number) =>
+    (nextOffset: number) =>
       searchMods({
         query,
         source,
@@ -332,38 +434,36 @@ function ContentTab({
         projectType: PROJECT_TYPE_API[projectType] ?? "mod",
         sort,
         limit: PAGE_SIZE,
-        offset,
+        offset: nextOffset,
       }),
     [query, source, isMod, gameVersion, loader, projectType, sort],
   );
 
   const doSearch = useCallback(
-    (offset = 0) => {
-      if (offset === 0) {
-        setLoading(true);
-        setProjects([]);
-      } else {
-        setLoadingMore(true);
-      }
-      fetchPage(offset)
+    (nextOffset = 0) => {
+      setOffset(nextOffset);
+      setLoading(true);
+      setSearchError("");
+      fetchPage(nextOffset)
         .then((page) => {
           setResult(page);
-          setProjects((current) => (offset === 0 ? page.projects : [...current, ...page.projects]));
+          setProjects(page.projects);
         })
-        .catch((error) => notify(`搜索失败：${String(error)}`, "error"))
-        .finally(() => {
-          setLoading(false);
-          setLoadingMore(false);
-        });
+        .catch((error) => {
+          setSearchError(String(error));
+          setProjects([]);
+          setResult(null);
+        })
+        .finally(() => setLoading(false));
     },
-    [fetchPage, notify],
+    [fetchPage],
   );
 
-  // 换源/换排序/换版本/换加载器/换分类都要重新查第一页
+  // 换源/换排序/换版本/换加载器都要重新查第一页；分类是本地过滤，不重新请求
   useEffect(() => {
     doSearch(0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [source, sort, gameVersion, loader, category]);
+  }, [source, sort, gameVersion, loader]);
 
   // 分类是从当前结果里归纳出来的（平台上没有"分类清单"接口），换源/换查询会自动更新
   const categories = useMemo(() => {
@@ -373,7 +473,10 @@ function ContentTab({
         counts.set(tag, (counts.get(tag) ?? 0) + 1);
       }
     }
-    return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([tag]) => tag);
+    return [...counts.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 8)
+      .map(([tag]) => tag);
   }, [projects]);
 
   const visible = useMemo(
@@ -381,48 +484,61 @@ function ContentTab({
     [projects, category],
   );
 
+  const total = result?.totalHits ?? 0;
+  const pageNumber = Math.floor(offset / PAGE_SIZE) + 1;
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+  const installVersion = (project: ModProject, version: ModVersion) => {
+    // 整合包不需要预先选实例 —— 导入过程会自己建一个
+    if (projectType === "modpack") {
+      runner({
+        title: `导入整合包 ${project.title} · ${version.versionNumber}`,
+        run: (onEvent) =>
+          installModpack(onEvent, {
+            projectId: project.projectId,
+            source: project.source || source,
+            versionId: version.versionId,
+          }),
+        onSettled: () => void reloadInstances(),
+      });
+      return;
+    }
+    const target = targetId || selectedInstance?.instanceId;
+    if (!target) {
+      notify("请先在左侧筛选里选择安装目标实例", "error");
+      return;
+    }
+    runner({
+      title: `安装 ${project.title} · ${version.versionNumber}`,
+      run: (onEvent) =>
+        installMod(target, project.projectId, onEvent, {
+          source: project.source || source,
+          versionId: version.versionId,
+          target: targetOf(projectType),
+        }),
+      onSettled: () => void reloadInstances(),
+    });
+  };
+
   const openProject = (project: ModProject) => {
-    dialog.showDialog({
+    // 弹窗里只能有一个填充主按钮：行只负责选择，安装由动作区的「安装所选版本」执行。
+    const selection: { version: ModVersion | null } = { version: null };
+    const close = dialog.showDialog({
       title: project.title,
-      subtitle: project.description,
-      width: 680,
+      subtitle: `${SOURCE_LABELS[project.source] ?? project.source}${
+        project.license ? ` · ${project.license}` : ""
+      }`,
+      width: 560,
       children: (
         <ProjectDetail
           project={project}
           gameVersion={gameVersion}
           loader={loader}
           isMod={isMod}
-          onInstall={(version) => {
-            // 整合包不需要预先选实例 —— 导入过程会自己建一个
-            if (projectType === "modpack") {
-              runner({
-                title: `导入整合包 ${project.title} · ${version.versionNumber}`,
-                run: (onEvent) =>
-                  installModpack(onEvent, {
-                    projectId: project.projectId,
-                    source: project.source || source,
-                    versionId: version.versionId,
-                  }),
-                onSettled: () => void reloadInstances(),
-              });
-              return;
-            }
-            const target = targetId || selectedInstance?.instanceId;
-            if (!target) {
-              notify("请先在左侧筛选里选择安装目标实例", "error");
-              return;
-            }
-            runner({
-              title: `安装 ${project.title} · ${version.versionNumber}`,
-              run: (onEvent) =>
-                installMod(target, project.projectId, onEvent, {
-                  source: project.source || source,
-                  versionId: version.versionId,
-                  target: targetOf(projectType),
-                }),
-              onSettled: () => void reloadInstances(),
-            });
+          onSelect={(version) => {
+            selection.version = version;
           }}
+          onClose={() => close()}
           onCopyLink={async (version) => {
             const url = version.files.find((file) => file.isPrimary)?.url ?? version.files[0]?.url;
             if (!url) {
@@ -438,226 +554,282 @@ function ContentTab({
           }}
         />
       ),
-      actions: [{ label: "关闭", variant: "text" }],
+      actions: [
+        { label: "关闭", variant: "text" },
+        {
+          label: "安装所选版本",
+          variant: "filled",
+          icon: "download",
+          onClick: () => {
+            if (!selection.version) {
+              notify("先选择一个版本", "error");
+              return false;
+            }
+            installVersion(project, selection.version);
+            return true;
+          },
+        },
+      ],
     });
   };
 
-  return (
-    <div className="content-browser">
-      {/* 左：筛选 */}
-      <aside className="content-filters panel scrollbar-slim" aria-label="内容筛选">
-        <div className="content-filter-group">
-          <div className="content-filter-title">内容源</div>
-          <div className="content-source-list">
-            {["modrinth", "curseforge"].map((value) => (
-              <button
-                key={value}
-                type="button"
-                className={`content-source${source === value ? " active" : ""}`}
-                onClick={() => setSource(value)}
-                aria-pressed={source === value}
-              >
-                <Icon name="globe" size={14} />
-                <span>{SOURCE_LABELS[value]}</span>
-              </button>
-            ))}
-          </div>
-        </div>
+  const tabLabel = TAB_LABELS[projectType as DownloadTab] ?? "内容";
 
-        {isMod && (
-          <>
-            <FilterGroup title="游戏版本">
+  return (
+    <>
+      <SectionHeader
+        title={`${tabLabel}浏览`}
+        count={loading ? "…" : formatCount(total)}
+        subtitle={
+          projectType === "modpack"
+            ? "整合包会自带实例与加载器；点卡片查看可用版本，再从动作区安装。"
+            : "内容来自公开接口；点卡片查看版本，选中后再安装到目标实例。"
+        }
+      />
+
+      <div className="content-browser">
+        {/* 左：筛选 */}
+        <aside className="content-filters" aria-label="内容筛选">
+          <div className="content-filter-group">
+            <div className="content-filter-title">内容源</div>
+            <div className="content-source-list">
+              {["modrinth", "curseforge"].map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={`content-source${source === value ? " active" : ""}`}
+                  onClick={() => setSource(value)}
+                  aria-pressed={source === value}
+                >
+                  <Icon name="globe" size={16} />
+                  <span>{SOURCE_LABELS[value]}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {isMod && (
+            <>
+              <FilterGroup title="游戏版本">
+                <button
+                  type="button"
+                  className={`content-filter-chip${gameVersion === "" ? " active" : ""}`}
+                  onClick={() => setGameVersion("")}
+                >
+                  全部
+                </button>
+                {defaultGameVersion !== "" && (
+                  <button
+                    type="button"
+                    className={`content-filter-chip${
+                      gameVersion === defaultGameVersion ? " active" : ""
+                    }`}
+                    onClick={() => setGameVersion(defaultGameVersion)}
+                  >
+                    {defaultGameVersion}（当前实例）
+                  </button>
+                )}
+                {versionOptions
+                  .filter((version) => version !== defaultGameVersion)
+                  .slice(0, 12)
+                  .map((version) => (
+                    <button
+                      key={version}
+                      type="button"
+                      className={`content-filter-chip${gameVersion === version ? " active" : ""}`}
+                      onClick={() => setGameVersion(version)}
+                    >
+                      {version}
+                    </button>
+                  ))}
+              </FilterGroup>
+
+              <FilterGroup title="加载器">
+                {[
+                  { value: "", label: "全部" },
+                  { value: "fabric", label: "Fabric" },
+                  { value: "forge", label: "Forge" },
+                  { value: "neoforge", label: "NeoForge" },
+                  { value: "quilt", label: "Quilt" },
+                ].map((option) => (
+                  <button
+                    key={option.value || "all"}
+                    type="button"
+                    className={`content-filter-chip${loader === option.value ? " active" : ""}`}
+                    onClick={() => setLoader(option.value)}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </FilterGroup>
+            </>
+          )}
+
+          {categories.length > 0 && (
+            <FilterGroup title="分类">
               <button
                 type="button"
-                className={`content-filter-chip${gameVersion === "" ? " active" : ""}`}
-                onClick={() => setGameVersion("")}
+                className={`content-filter-chip${category === "" ? " active" : ""}`}
+                onClick={() => setCategory("")}
               >
                 全部
               </button>
-              {defaultGameVersion && (
+              {categories.map((tag) => (
                 <button
+                  key={tag}
                   type="button"
-                  className={`content-filter-chip${gameVersion === defaultGameVersion ? " active" : ""}`}
-                  onClick={() => setGameVersion(defaultGameVersion)}
+                  className={`content-filter-chip${category === tag ? " active" : ""}`}
+                  onClick={() => setCategory(tag === category ? "" : tag)}
                 >
-                  {defaultGameVersion}（当前实例）
-                </button>
-              )}
-              {versionOptions
-                .filter((version) => version !== defaultGameVersion)
-                .slice(0, 12)
-                .map((version) => (
-                  <button
-                    key={version}
-                    type="button"
-                    className={`content-filter-chip${gameVersion === version ? " active" : ""}`}
-                    onClick={() => setGameVersion(version)}
-                  >
-                    {version}
-                  </button>
-                ))}
-            </FilterGroup>
-
-            <FilterGroup title="加载器">
-              {[
-                { value: "", label: "全部" },
-                { value: "fabric", label: "Fabric" },
-                { value: "forge", label: "Forge" },
-                { value: "neoforge", label: "NeoForge" },
-                { value: "quilt", label: "Quilt" },
-              ].map((option) => (
-                <button
-                  key={option.value || "all"}
-                  type="button"
-                  className={`content-filter-chip${loader === option.value ? " active" : ""}`}
-                  onClick={() => setLoader(option.value)}
-                >
-                  {option.label}
+                  {tag}
                 </button>
               ))}
             </FilterGroup>
-          </>
-        )}
+          )}
 
-        {categories.length > 0 && (
-          <FilterGroup title="分类">
-            <button
-              type="button"
-              className={`content-filter-chip${category === "" ? " active" : ""}`}
-              onClick={() => setCategory("")}
-            >
-              全部
-            </button>
-            {categories.map((tag) => (
+          <FilterGroup title="排序">
+            {[
+              { value: "relevance", label: "相关度" },
+              { value: "downloads", label: "下载量" },
+              { value: "follows", label: "关注数" },
+              { value: "updated", label: "最近更新" },
+              { value: "newest", label: "最新发布" },
+            ].map((option) => (
               <button
-                key={tag}
+                key={option.value}
                 type="button"
-                className={`content-filter-chip${category === tag ? " active" : ""}`}
-                onClick={() => setCategory(tag === category ? "" : tag)}
+                className={`content-filter-chip${sort === option.value ? " active" : ""}`}
+                onClick={() => setSort(option.value)}
               >
-                {tag}
+                {option.label}
               </button>
             ))}
           </FilterGroup>
-        )}
 
-        <FilterGroup title="排序">
-          {[
-            { value: "relevance", label: "相关度" },
-            { value: "downloads", label: "下载量" },
-            { value: "follows", label: "关注数" },
-            { value: "updated", label: "最近更新" },
-            { value: "newest", label: "最新发布" },
-          ].map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              className={`content-filter-chip${sort === option.value ? " active" : ""}`}
-              onClick={() => setSort(option.value)}
-            >
-              {option.label}
-            </button>
-          ))}
-        </FilterGroup>
-
-        {projectType !== "modpack" && (
-          <div className="content-filter-group">
-            <div className="content-filter-title">安装到</div>
-            <Select value={targetId} onChange={(event) => setTargetId(event.target.value)}>
-              <option value="">当前实例</option>
-              {instances.map((instance) => (
-                <option key={instance.instanceId} value={instance.instanceId}>
-                  {instance.name}
-                </option>
-              ))}
-            </Select>
-          </div>
-        )}
-      </aside>
-
-      {/* 右：搜索 + 卡片 */}
-      <section className="content-main">
-        <div className="content-topbar panel">
-          <label className="content-search grow">
-            <Icon name="search" size={16} />
-            <input
-              placeholder={defaultPlaceholder(projectType)}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") doSearch(0);
-              }}
-              aria-label={defaultPlaceholder(projectType)}
-            />
-          </label>
-          <Button icon="search" loading={loading} onClick={() => doSearch(0)}>
-            搜索
-          </Button>
-        </div>
-
-        {notice && (
-          <div className="banner banner-info">
-            <Icon name="info" size={17} />
-            <span>{notice}</span>
-          </div>
-        )}
-
-        {result?.notice && (
-          <div className="banner banner-warning">
-            <Icon name="info" size={17} />
-            <span>{result.notice}</span>
-          </div>
-        )}
-
-        <div className="content-count">
-          {loading ? (
-            "正在搜索…"
-          ) : (
-            <>
-              共 <strong>{formatCount(result?.totalHits ?? 0)}</strong> 个结果
-              {visible.length > 0 && ` · 已显示 ${visible.length}`}
-            </>
+          {projectType !== "modpack" && (
+            <div className="content-filter-group">
+              <div className="content-filter-title">安装到</div>
+              <Select value={targetId} onChange={(event) => setTargetId(event.target.value)}>
+                <option value="">当前实例</option>
+                {instances.map((instance) => (
+                  <option key={instance.instanceId} value={instance.instanceId}>
+                    {instance.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
           )}
-        </div>
+        </aside>
 
-        {loading && (
-          <div className="content-grid">
-            {[...Array(6)].map((_, index) => (
-              <Skeleton key={index} height={124} />
-            ))}
-          </div>
-        )}
-
-        {!loading && visible.length === 0 && (
-          <EmptyState
-            icon="search"
-            title="没有找到相关内容"
-            description="换个关键词，或放宽游戏版本 / 加载器筛选。"
-          />
-        )}
-
-        {!loading && visible.length > 0 && (
-          <div className="content-grid">
-            {visible.map((project) => (
-              <ProjectCard key={`${project.source}-${project.projectId}`} project={project} onOpen={() => openProject(project)} />
-            ))}
-          </div>
-        )}
-
-        {!loading && result?.hasMore && visible.length > 0 && (
-          <div className="content-more">
+        {/* 右：搜索 + 卡片 */}
+        <section className="content-main" aria-label="内容列表">
+          <div className="content-toolbar">
+            <label className="content-search grow">
+              <Icon name="search" size={16} />
+              <input
+                placeholder={defaultPlaceholder(projectType)}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") doSearch(0);
+                }}
+                aria-label={defaultPlaceholder(projectType)}
+              />
+            </label>
             <Button
               variant="outlined"
-              icon="chevronDown"
-              loading={loadingMore}
-              onClick={() => doSearch(projects.length)}
+              icon="search"
+              loading={loading}
+              onClick={() => doSearch(0)}
             >
-              加载更多
+              搜索
             </Button>
           </div>
-        )}
-      </section>
-    </div>
+
+          {notice !== undefined && (
+            <div className="banner banner-info">
+              <Icon name="info" size={16} />
+              <span>{notice}</span>
+            </div>
+          )}
+
+          {result !== null && result.notice !== null && result.notice !== "" && (
+            <div className="banner banner-warning">
+              <Icon name="info" size={16} />
+              <span>{result.notice}</span>
+            </div>
+          )}
+
+          {searchError !== "" ? (
+            <ErrorState
+              title="搜索失败"
+              message="内容平台接口没有返回可用的结果。先重试；仍失败时检查网络或稍后再试。"
+              detail={searchError}
+              onRetry={() => doSearch(0)}
+            />
+          ) : loading ? (
+            <LoadingState label="正在搜索内容…" rows={4} />
+          ) : visible.length === 0 ? (
+            <EmptyState
+              title="没有找到相关内容"
+              description={
+                category !== ""
+                  ? `当前分类「${category}」下没有结果。`
+                  : "换个关键词，或放宽游戏版本 / 加载器筛选。"
+              }
+              action={
+                <Button
+                  variant="outlined"
+                  onClick={() => {
+                    setCategory("");
+                    setQuery("");
+                    setLoader("");
+                  }}
+                >
+                  重置筛选
+                </Button>
+              }
+            />
+          ) : (
+            <div className="content-grid">
+              {visible.map((project) => (
+                <ProjectCard
+                  key={`${project.source}-${project.projectId}`}
+                  project={project}
+                  onOpen={() => openProject(project)}
+                />
+              ))}
+            </div>
+          )}
+
+          {result !== null && (
+            <div className="content-pager">
+              <span className="content-pager-info">
+                {`第 ${pageNumber} / ${pageCount} 页 · 本页 ${visible.length} 项 · 共 ${formatCount(total)} 个`}
+              </span>
+              <div className="content-pager-actions">
+                <Button
+                  variant="outlined"
+                  icon="chevronLeft"
+                  disabled={offset === 0 || loading}
+                  onClick={() => doSearch(Math.max(0, offset - PAGE_SIZE))}
+                >
+                  上一页
+                </Button>
+                <Button
+                  variant="outlined"
+                  trailingIcon="chevronRight"
+                  disabled={!result.hasMore || loading}
+                  onClick={() => doSearch(offset + PAGE_SIZE)}
+                >
+                  下一页
+                </Button>
+              </div>
+            </div>
+          )}
+        </section>
+      </div>
+    </>
   );
 }
 
@@ -670,7 +842,7 @@ function FilterGroup({ title, children }: { title: string; children: ReactNode }
   );
 }
 
-/** 内容卡片：图标 + 标题 + 简介 + 分类 + 数据。点击打开详情。 */
+/** 内容卡片：真实图标（没有时用分类图标/首字母）+ 标题 + 简介 + 分类 + 数据。 */
 function ProjectCard({ project, onOpen }: { project: ModProject; onOpen: () => void }) {
   return (
     <article
@@ -685,15 +857,7 @@ function ProjectCard({ project, onOpen }: { project: ModProject; onOpen: () => v
         }
       }}
     >
-      <span className="content-card-icon">
-        {project.iconUrl ? (
-          <img src={project.iconUrl} alt="" loading="lazy" />
-        ) : (
-          <span className="content-card-icon-fallback">
-            {project.title.replace(/^\[[^\]]*\]\s*/, "").slice(0, 1).toUpperCase()}
-          </span>
-        )}
-      </span>
+      <ProjectMark project={project} />
 
       <div className="content-card-body">
         <div className="content-card-head">
@@ -723,16 +887,43 @@ function ProjectCard({ project, onOpen }: { project: ModProject; onOpen: () => v
             ))}
           </span>
           <span className="content-card-stats">
-            <span className="tabular" title="下载量">
-              <Icon name="download" size={12} /> {formatCount(project.downloadCount)}
+            <span title="下载量">
+              <Icon name="download" size={14} />
+              {formatCount(project.downloadCount)}
             </span>
-            <span className="tabular" title="关注数">
-              <Icon name="star" size={12} /> {formatCount(project.followerCount)}
+            <span title="关注数">
+              <Icon name="star" size={14} />
+              {formatCount(project.followerCount)}
             </span>
           </span>
         </div>
       </div>
     </article>
+  );
+}
+
+/**
+ * 内容图标位：真实图标 URL → 分类图标（icons.tsx）→ 首字母。
+ *
+ * 浏览器演示数据没有 iconUrl，因此截图里看到的是分类图标/首字母——
+ * 这是「没有图标时的诚实降级」，不是灰块占位；真实数据会显示平台图标。
+ */
+function ProjectMark({ project, big = false }: { project: ModProject; big?: boolean }) {
+  const initial = project.title.replace(/^\[[^\]]*\]\s*/, "").slice(0, 1).toUpperCase();
+  const icon = project.categories
+    .map((tag) => CATEGORY_ICONS[tag])
+    .find((name): name is IconName => Boolean(name));
+
+  return (
+    <span className={`content-card-icon${big ? " big" : ""}`} aria-hidden="true">
+      {project.iconUrl ? (
+        <img src={project.iconUrl} alt="" loading="lazy" />
+      ) : icon ? (
+        <Icon name={icon} size={big ? 24 : 20} />
+      ) : (
+        <span className="content-card-icon-fallback">{initial}</span>
+      )}
+    </span>
   );
 }
 
@@ -761,11 +952,7 @@ function defaultPlaceholder(projectType: string): string {
 }
 
 // ---------------------------------------------------------------------------
-//  安装目标选择（对话框内容）
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-//  项目详情（对话框内容）
+//  项目详情（对话框内容）：行负责选版本，主按钮在对话框动作区（唯一一个）
 // ---------------------------------------------------------------------------
 
 function ProjectDetail({
@@ -773,54 +960,80 @@ function ProjectDetail({
   gameVersion,
   loader,
   isMod,
-  onInstall,
+  onSelect,
+  onClose,
   onCopyLink,
 }: {
   project: ModProject;
   gameVersion: string;
   loader: string;
   isMod: boolean;
-  onInstall: (version: ModVersion) => void;
+  onSelect: (version: ModVersion) => void;
+  onClose: () => void;
   onCopyLink: (version: ModVersion) => void | Promise<void>;
 }) {
   const [versions, setVersions] = useState<ModVersion[] | null>(null);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const [selectedId, setSelectedId] = useState("");
 
   useEffect(() => {
+    let alive = true;
+    setVersions(null);
+    setError("");
     void listModVersions(project.projectId, {
       source: project.source,
       gameVersion: isMod ? gameVersion : "",
       loader: isMod ? loader : "",
       limit: 30,
     })
-      .then(setVersions)
-      .catch(() => setVersions([]));
-  }, [project, gameVersion, loader, isMod]);
+      .then((list) => {
+        if (!alive) return;
+        setVersions(list);
+        const first = list[0];
+        if (first) {
+          setSelectedId(first.versionId);
+          onSelect(first);
+        }
+      })
+      .catch((reason) => {
+        if (!alive) return;
+        setError(String(reason));
+        setVersions([]);
+      });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project, gameVersion, loader, isMod, attempt]);
+
+  const choose = (version: ModVersion) => {
+    setSelectedId(version.versionId);
+    onSelect(version);
+  };
 
   return (
     <div className="project-detail">
       <div className="project-hero">
-        <span className="content-card-icon big">
-          {project.iconUrl ? (
-            <img src={project.iconUrl} alt="" />
-          ) : (
-            <span className="content-card-icon-fallback">
-              {project.title.replace(/^\[[^\]]*\]\s*/, "").slice(0, 1).toUpperCase()}
-            </span>
-          )}
-        </span>
+        <ProjectMark project={project} big />
         <div className="project-hero-main">
-          <div className="project-hero-title">{project.title}</div>
           <div className="project-hero-meta">
-            <Badge tone="primary">{SOURCE_LABELS[project.source] ?? project.source}</Badge>
-            {project.compatible ? <Badge tone="success">与当前实例兼容</Badge> : <Badge>版本未验证</Badge>}
-            {project.license && <span className="chip">{project.license}</span>}
+            <span className="chip">{SOURCE_LABELS[project.source] ?? project.source}</span>
+            {project.compatible ? (
+              <span className="chip chip-success">与当前实例兼容</span>
+            ) : (
+              <span className="chip">版本未验证</span>
+            )}
+            {project.license ? <span className="chip">{project.license}</span> : null}
           </div>
           <div className="project-hero-stats">
             <span>
-              <Icon name="download" size={13} /> {formatCount(project.downloadCount)} 次下载
+              <Icon name="download" size={14} />
+              {formatCount(project.downloadCount)} 次下载
             </span>
             <span>
-              <Icon name="star" size={13} /> {formatCount(project.followerCount)} 关注
+              <Icon name="star" size={14} />
+              {formatCount(project.followerCount)} 关注
             </span>
           </div>
         </div>
@@ -828,54 +1041,92 @@ function ProjectDetail({
 
       <p className="project-desc">{project.description}</p>
 
-      <div className="chip-wrap">
-        {project.categories.map((tag) => (
-          <span key={tag} className="chip">
-            {tag}
-          </span>
-        ))}
-      </div>
+      {project.categories.length > 0 && (
+        <div className="chip-wrap">
+          {project.categories.map((tag) => (
+            <span key={tag} className="chip">
+              {tag}
+            </span>
+          ))}
+        </div>
+      )}
 
-      <div className="project-versions scrollbar-slim">
-        {versions === null && <Skeleton height={140} />}
-        {versions !== null && versions.length === 0 && (
-          <EmptyState
-            icon="package"
-            title="没有匹配的版本"
-            description={`在 ${gameVersion || "全部版本"}${loader ? ` · ${loaderLabel(loader)}` : ""} 下没有可用文件。`}
+      <div className="project-section-label">可用版本（选中后点右下角安装）</div>
+
+      <div className="project-versions" role="radiogroup" aria-label="可用版本">
+        {versions === null && <LoadingState rows={3} />}
+        {error !== "" && (
+          <ErrorState
+            title="版本列表读取失败"
+            message="没有拿到该项目的文件清单。先重试；仍失败时检查网络或换一个内容源。"
+            detail={error}
+            onRetry={() => setAttempt((value) => value + 1)}
           />
         )}
-        {versions?.map((version) => {
-          const primary = version.files.find((file) => file.isPrimary) ?? version.files[0];
-          const hasRequired = version.dependencies.some((dependency) => dependency.required);
-          return (
-            <div key={version.versionId} className="project-version-row">
-              <div className="project-version-main">
-                <div className="project-version-title">
-                  <span className="mono">{version.versionNumber}</span>
-                  {hasRequired && <span className="chip chip-warning">有前置</span>}
-                  {version.loaders.slice(0, 3).map((item) => (
-                    <span key={item} className="chip">
-                      {item}
-                    </span>
-                  ))}
+        {versions !== null && error === "" && versions.length === 0 && (
+          <EmptyState
+            title="没有匹配的版本"
+            description={`在 ${gameVersion || "全部游戏版本"}${
+              loader ? ` · ${loaderLabel(loader)}` : ""
+            } 下没有可用文件；放宽筛选后再看。`}
+            action={
+              <Button variant="outlined" onClick={onClose}>
+                关闭弹窗，放宽筛选
+              </Button>
+            }
+          />
+        )}
+        {error === "" &&
+          versions?.map((version) => {
+            const primary = version.files.find((file) => file.isPrimary) ?? version.files[0];
+            const hasRequired = version.dependencies.some((dependency) => dependency.required);
+            const selected = selectedId === version.versionId;
+            return (
+              <div
+                key={version.versionId}
+                className={`project-version-row${selected ? " selected" : ""}`}
+                role="radio"
+                aria-checked={selected}
+                tabIndex={0}
+                onClick={() => choose(version)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    choose(version);
+                  }
+                }}
+              >
+                <div className="project-version-main">
+                  <div className="project-version-title">
+                    <span className="mono">{version.versionNumber}</span>
+                    {hasRequired && <span className="chip chip-warning">有前置</span>}
+                    {version.loaders.slice(0, 3).map((item) => (
+                      <span key={item} className="chip">
+                        {item}
+                      </span>
+                    ))}
+                  </div>
+                  <div className="project-version-meta">
+                    {version.gameVersions.slice(0, 4).join(" / ")}
+                    {version.gameVersions.length > 4 ? " …" : ""}
+                    {` · ${new Date(version.publishedAtMs).toLocaleDateString("zh-CN")}`}
+                    {primary ? ` · ${formatBytes(primary.sizeBytes)}` : ""}
+                  </div>
                 </div>
-                <div className="project-version-meta muted">
-                  {version.gameVersions.slice(0, 4).join(", ")}
-                  {version.gameVersions.length > 4 && " …"} ·{" "}
-                  {new Date(version.publishedAtMs).toLocaleDateString()}
-                  {primary && ` · ${formatBytes(primary.sizeBytes)}`}
+                <div className="project-version-actions">
+                  <IconButton
+                    icon="link"
+                    label="复制下载链接"
+                    size={16}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      void onCopyLink(version);
+                    }}
+                  />
                 </div>
               </div>
-              <div className="project-version-actions">
-                <IconButton icon="link" label="复制下载链接" onClick={() => void onCopyLink(version)} />
-                <Button variant="tonal" icon="download" onClick={() => onInstall(version)}>
-                  安装
-                </Button>
-              </div>
-            </div>
-          );
-        })}
+            );
+          })}
       </div>
     </div>
   );

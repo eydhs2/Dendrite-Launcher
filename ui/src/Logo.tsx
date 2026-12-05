@@ -1,47 +1,61 @@
 import { useId } from "react";
+import markSvg from "./assets/brand/dendrite-mark.svg?raw";
+import markMonoSvg from "./assets/brand/dendrite-mark-mono.svg?raw";
 
 /**
- * 应用 Logo（内联 SVG，无外部资源）。
+ * 品牌标记（Dendrite Launcher）。
  *
- * 形态：一个等距立方体的三个面 + 中间的"上升气流"折线——立方体对应 Minecraft，
- * 折线对应 Dendrite（以太/上升）。三面用同色不同明度，缩到 16px 仍能分辨。
+ * 直接内联 `assets/brand/*.svg` 的矢量资产，不在组件里另抄一份几何——
+ * 应用图标（ui/src-tauri/icons）也是从同一份 SVG 构建的（scripts/build-icons.mjs），
+ * 抄第二份迟早会漂移。
  *
- * 为什么内联而不是引 png：标题栏、关于页、对话框都要用，尺寸从 16 到 44 不等，
- * SVG 在任何缩放下都锐利，也不用管打包资源路径。
+ * 两个变体：
+ *  · `color` = dendrite-mark.svg：草方块绿底板 + 深板岩墨树突，用于标题栏 / 关于页 /
+ *    空态大图。这是「物品的颜色」，**不要**放在 accent 底色上，也不要改成青绿。
+ *  · `mono`  = dendrite-mark-mono.svg：只有树突，`currentColor`，用于必须跟随文字色的
+ *    场合（水印、单色印刷、深/浅底自适应）。
+ *
+ * 尺寸由调用处给（14–64），SVG 本身按 16 单位栅格绘制，缩放任意倍率都锐利。
  */
-export function Logo({ size = 26 }: { size?: number }) {
-  // 渐变 id 必须唯一，否则同页多个 Logo 会互相抢定义
-  const id = useId().replace(/:/g, "");
+export type LogoVariant = "color" | "mono";
+
+interface LogoProps {
+  /** 外框尺寸（px）。默认 24。 */
+  size?: number;
+  /** color = 品牌底板；mono = currentColor 单色 */
+  variant?: LogoVariant;
+  className?: string;
+}
+
+/**
+ * 清理内联 SVG：
+ *  · 去掉 XML 注释（避免每个 Logo 往 DOM 里塞一段说明）；
+ *  · 把 clipPath 的 id 变成唯一（同页多个标记不会互相抢定义）；
+ *  · 去掉内层 title / aria 关系（语义由外层 span 的 role=img + aria-label 承担）。
+ */
+function inlineMarkup(raw: string, uid: string): string {
+  const clipId = `dendrite-mark-clip-${uid}`;
+  return raw
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/\s+role="img"/g, "")
+    .replace(/aria-labelledby="[^"]*"/g, "")
+    .replace(/<title[^>]*>[\s\S]*?<\/title>/g, "")
+    .replace(/id="dendrite-mark-clip"/g, `id="${clipId}"`)
+    .replace(/url\(#dendrite-mark-clip\)/g, `url(#${clipId})`)
+    .replace(/\s+xmlns="http:\/\/www\.w3\.org\/2000\/svg"/g, "");
+}
+
+export function Logo({ size = 24, variant = "color", className = "" }: LogoProps) {
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const markup = inlineMarkup(variant === "mono" ? markMonoSvg : markSvg, uid);
+
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
+    <span
       role="img"
       aria-label="Dendrite Launcher"
-      className="logo-svg"
-    >
-      <defs>
-        <linearGradient id={`top-${id}`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.95" />
-          <stop offset="100%" stopColor="#ffffff" stopOpacity="0.72" />
-        </linearGradient>
-      </defs>
-      {/* 立方体：顶面 + 左右侧面 */}
-      <path d="M16 3.2 28 9.6 16 16 4 9.6Z" fill={`url(#top-${id})`} />
-      <path d="M4 9.6 16 16v12.8L4 22.4Z" fill="#000000" fillOpacity="0.28" />
-      <path d="M28 9.6 16 16v12.8l12-6.4Z" fill="#000000" fillOpacity="0.46" />
-      {/* 以太：向上的气流折线 */}
-      <path
-        d="M11.5 20.6 16 12l4.5 8.6"
-        fill="none"
-        stroke="#0b1b33"
-        strokeOpacity="0.82"
-        strokeWidth="2.2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <circle cx="16" cy="9.2" r="1.5" fill="#0b1b33" fillOpacity="0.82" />
-    </svg>
+      className={`logo-svg logo-${variant}${className ? ` ${className}` : ""}`}
+      style={{ width: size, height: size }}
+      dangerouslySetInnerHTML={{ __html: markup }}
+    />
   );
 }

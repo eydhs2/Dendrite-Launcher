@@ -14,7 +14,7 @@ CurseForge zip 导入 + `.mrpack` 导出）、本地模组检查、材质/光影
 **M1.5 考古兼容层**（Pre-Classic～Beta）、**M2 微软正版登录**（免 Azure 注册）、
 **M3 整合包补齐 + 本地内容管理**（仅剩 CurseForge 在线浏览）、**M4 设置面补齐**（含 Java 运行时时装）
 均已完成；**M5 进行中**：资源下载页已按内容平台重做（严禁品牌元素）、Java 已并入设置。
-版本已提到 `1.0.0-preview.3`（改名 Dendrite Launcher）并跑完出包脚本。
+版本已提到 `1.0.0-preview.4`（改名 Dendrite Launcher）并跑完出包脚本。
 
 | 差距 | 影响 | 状态 |
 | --- | --- | --- |

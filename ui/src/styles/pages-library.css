@@ -1,0 +1,1224 @@
+/* ==========================================================================
+   pages-library — 资源下载 + 安装游戏（Phase 2B）
+   --------------------------------------------------------------------------
+   世界：Graphite Instrument（规格见 /DESIGN.md 与 docs/design/WORLD-BRIEF.md）
+   本文件只负责这两页的「内容布局」：表格行结构、内容浏览栅格、安装页两栏、
+   进度 dock。标题字号 / 页面 padding / 卡片圆角全部来自基础层与 ui/src/design。
+
+   硬约束（页面巡检清单）：
+   - 颜色只认 var(--ds-*)；不出现 --md-* / --ui-* / --gap-* 与裸 hex
+   - 间距只用 --ds-space-1..9；控件 28/32/36、列表行 40、进度 4、圆角 4/6/8/10
+   - 字号只认 7 级；数字一律 tabular-nums（.tabular / 内联 font-variant-numeric）
+   - 动效 120/160/180ms，只动 background / border-color / color / opacity
+   - 卡片零阴影、不嵌套；行内动作是幽灵/文本按钮，填充主按钮一屏最多一个
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. 下载页 · 视图切换 / 筛选带 / 搜索
+   -------------------------------------------------------------------------- */
+.download-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-2);
+  min-width: 0;
+}
+
+.download-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-2);
+  min-width: 0;
+}
+
+.download-toolbar .content-search {
+  flex: 1 1 240px;
+  max-width: 360px;
+}
+
+/* 工具栏右侧的读数：清单来源 / 条数（等宽，不抢视觉） */
+.library-meta {
+  margin-left: auto;
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-12);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 带前置图标的搜索输入：32 高、surface-2 底、focus 用 accent 边框 + 2px 软环 */
+.content-search {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+  min-width: 0;
+  height: var(--ds-control-md);
+  padding: 0 var(--ds-space-3);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-control);
+  background: var(--ds-surface-2);
+  color: var(--ds-text-secondary);
+  transition:
+    border-color var(--ds-dur-fast) var(--ds-ease),
+    box-shadow var(--ds-dur-fast) var(--ds-ease);
+}
+
+.content-search > svg {
+  flex: 0 0 auto;
+  color: var(--ds-text-muted);
+}
+
+.content-search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ds-text);
+  font-size: var(--ds-text-13);
+  user-select: text;
+}
+
+.content-search input::placeholder {
+  /* 占位符是 13px 输入说明：用次文字色（≥4.5:1）。 */
+  color: var(--ds-text-secondary);
+  opacity: 1;
+}
+
+.content-search:focus-within {
+  border-color: var(--ds-accent-solid);
+  box-shadow: 0 0 0 2px var(--ds-accent-soft);
+}
+
+.content-search.grow {
+  flex: 1 1 auto;
+  max-width: none;
+}
+
+/* --------------------------------------------------------------------------
+   2. 版本表（游戏视图 / 考古视图）
+   仪器读数：等宽版本号、40 行、1px 刻线、hover surface-2；表格自己滚。
+   height 用视口推算并封顶，保证「版本列表滚动」在任何窗口高度都成立。
+   -------------------------------------------------------------------------- */
+.version-table {
+  height: clamp(280px, calc(100vh - 380px), 520px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid var(--ds-border);
+  border-bottom: 1px solid var(--ds-border);
+  scrollbar-width: thin;
+}
+
+.version-table-head,
+.version-table-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 132px 88px 104px 140px;
+  align-items: center;
+  gap: var(--ds-space-3);
+  padding: var(--ds-space-2) var(--ds-space-3);
+}
+
+.version-table-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  border-bottom: 1px solid var(--ds-border);
+  background: var(--ds-canvas);
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-11);
+  font-weight: var(--ds-weight-medium);
+}
+
+.version-table-head > :nth-child(n + 2) {
+  text-align: right;
+}
+
+.version-table-row {
+  min-height: var(--ds-row-height);
+  border-bottom: 1px solid var(--ds-border-soft);
+  color: var(--ds-text);
+  font-size: var(--ds-text-13);
+  transition: background var(--ds-dur-fast) var(--ds-ease);
+}
+
+.version-table-row:hover {
+  background: var(--ds-surface-2);
+}
+
+.version-table-row > * {
+  min-width: 0;
+}
+
+.version-table-id {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+  min-width: 0;
+}
+
+.version-table-name {
+  overflow: hidden;
+  color: var(--ds-text);
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-text-13);
+  font-weight: var(--ds-weight-medium);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--ds-leading-list);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.version-notes {
+  overflow: hidden;
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-12);
+  line-height: var(--ds-leading-list);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 失传行没有可下载的元数据：只留介绍（两行），行本身不再整块染色 */
+.version-table-row.version-lost .version-notes {
+  display: -webkit-box;
+  overflow: hidden;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.version-table-row.version-lost .version-table-name {
+  color: var(--ds-text-muted);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in oklab, var(--ds-danger) 65%, transparent);
+}
+
+/* 分级徽标（跨页类）：下载 / 安装 / 实例创建三处共用，唯一实现在此。
+   中性底 + 1px 刻线；只有「已失传」用危险色（状态色只表达状态，版本新旧不是错误）。
+   旧 home 样式文件曾各自定义一套高度/配色，已删除以免同角色两种外观。 */
+.version-kind {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  height: 20px;
+  padding: 0 var(--ds-space-2);
+  overflow: hidden;
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-sm);
+  background: var(--ds-surface-2);
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-11);
+  font-weight: var(--ds-weight-medium);
+  line-height: 1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.version-kind.kind-legacy {
+  border-color: var(--ds-border-strong);
+}
+
+.version-kind.kind-snapshot {
+  border-color: var(--ds-border-strong);
+}
+
+.version-kind.kind-lost {
+  border-color: color-mix(in oklab, var(--ds-danger) 36%, var(--ds-border));
+  background: var(--ds-danger-soft);
+  color: var(--ds-danger);
+}
+
+/* 单元格包装：让徽标/日期在固定列里靠右对齐（表格读数右对齐） */
+.version-table-kind,
+.version-table-java {
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.version-java {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 var(--ds-space-1);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-sm);
+  background: var(--ds-surface-2);
+  color: var(--ds-text-secondary);
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-text-11);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.version-java-empty {
+  color: var(--ds-text-muted);
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-text-11);
+}
+
+.version-table-date {
+  color: var(--ds-text-muted);
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-text-12);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.version-table-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--ds-space-2);
+  min-width: 0;
+}
+
+/* 考古视图的年代图例：解释分级标签与失传含义（不是装饰） */
+.version-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-2);
+  padding: var(--ds-space-2) var(--ds-space-3);
+  border-bottom: 1px solid var(--ds-border-soft);
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-12);
+}
+
+.version-legend-title {
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-11);
+  font-weight: var(--ds-weight-medium);
+}
+
+.version-legend-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 var(--ds-space-1);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-sm);
+  background: var(--ds-surface-2);
+  color: var(--ds-text-secondary);
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-text-11);
+}
+
+.version-legend-note {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.version-table-foot {
+  padding: var(--ds-space-2) var(--ds-space-3);
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-12);
+  font-variant-numeric: tabular-nums;
+}
+
+/* --------------------------------------------------------------------------
+   3. 内容浏览：左侧筛选卡 + 右侧卡片网格
+   -------------------------------------------------------------------------- */
+.content-browser {
+  display: grid;
+  grid-template-columns: 224px minmax(0, 1fr);
+  gap: var(--ds-card-gap);
+  align-items: start;
+  min-width: 0;
+}
+
+.content-filters {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-4);
+  min-width: 0;
+  padding: var(--ds-space-4);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-card);
+  background: var(--ds-surface-1);
+  box-shadow: none;
+}
+
+.content-filter-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-2);
+  min-width: 0;
+}
+
+.content-filter-title {
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-11);
+  font-weight: var(--ds-weight-medium);
+  line-height: var(--ds-leading-list);
+}
+
+.content-filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-space-1);
+  min-width: 0;
+}
+
+.content-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 var(--ds-space-2);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-sm);
+  background: var(--ds-surface-2);
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-11);
+  font-weight: var(--ds-weight-medium);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--ds-dur-fast) var(--ds-ease),
+    border-color var(--ds-dur-fast) var(--ds-ease),
+    color var(--ds-dur-fast) var(--ds-ease);
+}
+
+.content-filter-chip:hover {
+  border-color: var(--ds-border-strong);
+  color: var(--ds-text);
+}
+
+.content-filter-chip.active {
+  border-color: color-mix(in oklab, var(--ds-accent) 36%, transparent);
+  background: var(--ds-accent-soft);
+  color: var(--ds-accent-text);
+}
+
+.content-source-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+  min-width: 0;
+}
+
+.content-source {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+  height: var(--ds-control-md);
+  padding: 0 var(--ds-space-2);
+  border: 1px solid transparent;
+  border-radius: var(--ds-radius-control);
+  background: transparent;
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-13);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--ds-dur-fast) var(--ds-ease),
+    border-color var(--ds-dur-fast) var(--ds-ease),
+    color var(--ds-dur-fast) var(--ds-ease);
+}
+
+.content-source:hover {
+  background: var(--ds-surface-2);
+  color: var(--ds-text);
+}
+
+.content-source.active {
+  border-color: var(--ds-border);
+  background: var(--ds-surface-2);
+  color: var(--ds-text);
+}
+
+.content-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-3);
+  min-width: 0;
+}
+
+.content-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-2);
+  min-width: 0;
+}
+
+.content-toolbar .content-search {
+  flex: 1 1 240px;
+}
+
+.content-count {
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-12);
+  font-variant-numeric: tabular-nums;
+}
+
+.content-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: var(--ds-card-gap);
+  min-width: 0;
+}
+
+/* 内容卡片：surface-1 + 1px 刻线 + radius 8 + padding 16 + 零阴影 */
+.content-card {
+  display: flex;
+  gap: var(--ds-space-3);
+  min-width: 0;
+  padding: var(--ds-card-pad);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-card);
+  background: var(--ds-surface-1);
+  color: var(--ds-text);
+  text-align: left;
+  box-shadow: none;
+  cursor: pointer;
+  transition:
+    background var(--ds-dur-fast) var(--ds-ease),
+    border-color var(--ds-dur-fast) var(--ds-ease);
+}
+
+.content-card:hover {
+  border-color: var(--ds-border-strong);
+  background: var(--ds-surface-2);
+}
+
+.content-card:focus-visible {
+  outline: 2px solid var(--ds-focus-color);
+  outline-offset: 2px;
+}
+
+.content-card-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  overflow: hidden;
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-control);
+  background: var(--ds-surface-2);
+  color: var(--ds-text-secondary);
+}
+
+.content-card-icon.big {
+  flex-basis: 48px;
+  width: 48px;
+  height: 48px;
+}
+
+.content-card-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.content-card-icon-fallback {
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-16);
+  font-weight: var(--ds-weight-semibold);
+}
+
+.content-card-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+  min-width: 0;
+}
+
+.content-card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+  min-width: 0;
+}
+
+.content-card-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ds-text);
+  font-size: var(--ds-text-13);
+  font-weight: var(--ds-weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.content-card-author {
+  overflow: hidden;
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-12);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.content-card-desc {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-12);
+  line-height: var(--ds-leading-body);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.content-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-space-2);
+  margin-top: auto;
+  padding-top: var(--ds-space-1);
+  min-width: 0;
+}
+
+.content-card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-space-1);
+  min-width: 0;
+}
+
+.content-card-stats {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--ds-space-2);
+  color: var(--ds-text-muted);
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-text-11);
+  font-variant-numeric: tabular-nums;
+}
+
+.content-card-stats span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-space-1);
+}
+
+.content-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-space-3);
+  padding-top: var(--ds-space-3);
+  border-top: 1px solid var(--ds-border-soft);
+}
+
+.content-pager-info {
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-12);
+  font-variant-numeric: tabular-nums;
+}
+
+.content-pager-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+}
+
+/* --------------------------------------------------------------------------
+   4. 内容详情弹窗内部（外壳 .dialog 由基础层提供：radius 10 / surface-2 / 遮罩 .55）
+   -------------------------------------------------------------------------- */
+.project-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-4);
+  min-width: 0;
+}
+
+.project-hero {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ds-space-3);
+  min-width: 0;
+}
+
+.project-hero-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+  min-width: 0;
+}
+
+.project-hero-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-1);
+}
+
+.project-hero-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-3);
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-12);
+  font-variant-numeric: tabular-nums;
+}
+
+.project-hero-stats span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-space-1);
+}
+
+.project-desc {
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-13);
+  line-height: var(--ds-leading-body);
+}
+
+.project-section-label {
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-11);
+  font-weight: var(--ds-weight-medium);
+}
+
+.project-versions {
+  display: flex;
+  flex-direction: column;
+  max-height: 300px;
+  overflow-y: auto;
+  border-top: 1px solid var(--ds-border-soft);
+  scrollbar-width: thin;
+}
+
+/* 文件行：40 高、hover surface-2、选中左侧 2px accent 条 */
+.project-version-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-3);
+  min-height: var(--ds-row-height);
+  padding: var(--ds-space-2) var(--ds-space-3);
+  border-bottom: 1px solid var(--ds-border-soft);
+  color: var(--ds-text);
+  cursor: pointer;
+  transition: background var(--ds-dur-fast) var(--ds-ease);
+}
+
+.project-version-row:last-child {
+  border-bottom: 0;
+}
+
+.project-version-row:hover {
+  background: var(--ds-surface-2);
+}
+
+.project-version-row:focus-visible {
+  outline: 2px solid var(--ds-focus-color);
+  outline-offset: -2px;
+}
+
+.project-version-row.selected {
+  background: var(--ds-surface-2);
+}
+
+.project-version-row.selected::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 2px;
+  height: 20px;
+  border-radius: 0 2px 2px 0;
+  background: var(--ds-accent);
+  transform: translateY(-50%);
+}
+
+.project-version-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+}
+
+.project-version-title {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+  min-width: 0;
+  font-size: var(--ds-text-13);
+}
+
+.project-version-title .mono {
+  font-weight: var(--ds-weight-medium);
+  font-variant-numeric: tabular-nums;
+}
+
+.project-version-meta {
+  overflow: hidden;
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-12);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-version-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--ds-space-1);
+}
+
+/* --------------------------------------------------------------------------
+   5. 加载器选择（安装页右栏 + 未来实例抽屉共用）
+   选项是 40 高行式列表，不是「卡片套卡片」。
+   -------------------------------------------------------------------------- */
+.loader-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-3);
+  min-width: 0;
+}
+
+.loader-picker-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-space-2);
+}
+
+.loader-grid {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--ds-border-soft);
+}
+
+.loader-option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+  min-height: var(--ds-row-height);
+  padding: var(--ds-space-2) var(--ds-space-3);
+  border: 0;
+  border-bottom: 1px solid var(--ds-border-soft);
+  background: transparent;
+  color: var(--ds-text);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--ds-dur-fast) var(--ds-ease);
+}
+
+.loader-option:hover:not(.disabled) {
+  background: var(--ds-surface-2);
+}
+
+.loader-option.selected {
+  background: var(--ds-surface-2);
+}
+
+.loader-option.selected::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 2px;
+  height: 20px;
+  border-radius: 0 2px 2px 0;
+  background: var(--ds-accent);
+  transform: translateY(-50%);
+}
+
+.loader-option.disabled {
+  color: var(--ds-text-muted);
+  cursor: not-allowed;
+}
+
+.loader-option-name {
+  flex: 0 0 auto;
+  color: inherit;
+  font-size: var(--ds-text-13);
+  font-weight: var(--ds-weight-medium);
+  white-space: nowrap;
+}
+
+.loader-option.disabled .loader-option-name {
+  color: var(--ds-text-muted);
+}
+
+.loader-option-state {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-12);
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.loader-option svg {
+  flex: 0 0 auto;
+  color: var(--ds-accent-text);
+}
+
+.loader-caveats {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+  margin: 0;
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-12);
+}
+
+/* --------------------------------------------------------------------------
+   6. 安装游戏页：左版本列表 + 右配置卡 + 底部固定动作 dock
+   页面占满内容区高度：列表与配置各自滚动，主操作永远在首屏（不在折叠线下）。
+   -------------------------------------------------------------------------- */
+.ds-page.install-page {
+  overflow: hidden;
+}
+
+.install-page .ds-page-inner {
+  height: 100%;
+  min-height: 0;
+}
+
+.install-page .ds-page-body {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.install-layout {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  gap: var(--ds-card-gap);
+  height: 100%;
+  min-height: 0;
+}
+
+.install-versions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-3);
+  min-width: 0;
+  min-height: 0;
+  padding: var(--ds-space-4);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-card);
+  background: var(--ds-surface-1);
+  box-shadow: none;
+}
+
+.install-versions .ds-section-header {
+  margin-bottom: 0;
+}
+
+.install-versions-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-2);
+  min-width: 0;
+}
+
+.install-versions-head .content-search {
+  flex: 1 1 200px;
+}
+
+.install-version-list {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid var(--ds-border-soft);
+  scrollbar-width: thin;
+}
+
+/* 版本行：40 高、等宽版本号、选中 surface-2 + 左侧 2px accent 条 */
+.install-version-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: var(--ds-space-2);
+  min-height: var(--ds-row-height);
+  padding: var(--ds-space-2) var(--ds-space-3);
+  border: 0;
+  border-bottom: 1px solid var(--ds-border-soft);
+  background: transparent;
+  color: var(--ds-text);
+  font-size: var(--ds-text-13);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--ds-dur-fast) var(--ds-ease);
+}
+
+.install-version-row:hover:not(:disabled) {
+  background: var(--ds-surface-2);
+}
+
+.install-version-row:disabled {
+  color: var(--ds-text-muted);
+  cursor: not-allowed;
+}
+
+.install-version-row.selected {
+  background: var(--ds-surface-2);
+}
+
+.install-version-row.selected::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 2px;
+  height: 20px;
+  border-radius: 0 2px 2px 0;
+  background: var(--ds-accent);
+  transform: translateY(-50%);
+}
+
+.install-version-row:focus-visible {
+  outline: 2px solid var(--ds-focus-color);
+  outline-offset: -2px;
+}
+
+.install-version-id {
+  overflow: hidden;
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-text-13);
+  font-weight: var(--ds-weight-medium);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+/* 行内单元格：徽标/Java 靠右，与版本表同一套读数对齐 */
+.install-version-kind,
+.install-version-java {
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.install-version-date {
+  color: var(--ds-text-muted);
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-text-12);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.install-versions-foot {
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-12);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 右栏：配置卡可滚，dock 固定 */
+.install-config {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-3);
+  min-width: 0;
+  min-height: 0;
+}
+
+.install-config-scroll {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.install-config-scroll > .ds-card + .ds-card {
+  margin-top: var(--ds-card-gap);
+}
+
+.install-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-3);
+  min-width: 0;
+}
+
+.install-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ds-space-2);
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-12);
+  line-height: var(--ds-leading-body);
+}
+
+.install-hint svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+
+/* 动作 dock：始终可见的「将安装什么 + 开始安装 / 进度」 */
+.install-dock {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: var(--ds-space-3);
+  padding: var(--ds-space-3) var(--ds-space-4);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-card);
+  background: var(--ds-surface-1);
+  box-shadow: none;
+}
+
+.install-dock-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-space-3);
+  min-width: 0;
+}
+
+.install-dock-info {
+  display: flex;
+  flex: 1 1 160px;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+  min-width: 0;
+}
+
+.install-dock-title {
+  overflow: hidden;
+  color: var(--ds-text);
+  font-size: var(--ds-text-13);
+  font-weight: var(--ds-weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.install-dock-sub {
+  overflow: hidden;
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-12);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 进度区：4px 进度条 + 等宽百分比 + 剩余时间 + 当前文件（不是转圈） */
+.install-progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-2);
+  min-width: 0;
+}
+
+.install-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-space-3);
+  min-width: 0;
+}
+
+.install-progress-stage {
+  overflow: hidden;
+  color: var(--ds-text);
+  font-size: var(--ds-text-13);
+  font-weight: var(--ds-weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.install-progress-pct {
+  flex: 0 0 auto;
+  color: var(--ds-text);
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-text-14);
+  font-variant-numeric: tabular-nums;
+}
+
+.install-progress-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-3);
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-12);
+  font-variant-numeric: tabular-nums;
+}
+
+.install-progress-meta span {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.install-progress-file {
+  overflow: hidden;
+  color: var(--ds-text-muted);
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-text-11);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 安装进度对话框（pages/InstallDialog.tsx 共用这几条读数样式） */
+.install-stage {
+  color: var(--ds-text);
+  font-size: var(--ds-text-13);
+  font-weight: var(--ds-weight-medium);
+}
+
+.install-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--ds-space-3);
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-12);
+  font-variant-numeric: tabular-nums;
+}
+
+.install-meta span {
+  font-variant-numeric: tabular-nums;
+}
+
+.install-file {
+  overflow: hidden;
+  color: var(--ds-text-muted);
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-text-11);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* --------------------------------------------------------------------------
+   7. 窄窗适配（最小窗口 960×620）：只收列宽 / 隐藏次要列，不改结构
+   -------------------------------------------------------------------------- */
+@media (max-width: 1120px) {
+  .install-layout {
+    grid-template-columns: minmax(0, 1fr) 340px;
+  }
+
+  .install-version-date {
+    display: none;
+  }
+
+  .install-version-row {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+}
+
+@media (max-width: 1020px) {
+  .content-browser {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
