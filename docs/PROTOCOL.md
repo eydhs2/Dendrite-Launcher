@@ -32,8 +32,8 @@ Java 侧用 `protobuf-gradle-plugin` 生成，Rust 侧用 `tonic-prost-build` + 
 | `CancelTask` | unary | ✓ | 取消任意长任务 |
 | `GetLauncherSettings` | unary | ✓ | 目录信息 + **出站代理及其生效来源**（`system-property` / `env:…` / `config` / `none`）+ 下载源摘要 |
 | `UpdateLauncherSettings` | unary | ✓ | 改出站代理：先校验后落盘，非法值一律 `INVALID_ARGUMENT` 且不写文件 |
-| `GetInstanceDefaults` | unary | ✓ | 新实例默认值（隔离策略 / 内存 / 窗口 / 额外参数），越界值已收敛 |
-| `UpdateInstanceDefaults` | unary | ✓ | 覆盖新实例默认值（**全量提交**，返回生效值） |
+| `GetInstanceDefaults` | unary | ✓ | 新实例默认值（隔离策略 / 内存 / 窗口 / 额外参数）+ **全局默认 Java**（`java_path`，空 = 自动选择），越界值已收敛 |
+| `UpdateInstanceDefaults` | unary | ✓ | 覆盖新实例默认值与全局默认 Java（**全量提交**，返回生效值）；入参是 `UpdateInstanceDefaultsRequest`，用 `clear_java_path` 显式恢复自动选择 |
 | `ListGameDirectories` | unary | ✓ | 已知游戏目录（登记过的 + 生效的 + 平台默认），带存在性与版本数 |
 | `AddGameDirectory` | unary | ✓ | 登记目录（幂等；必须是已存在的绝对目录） |
 | `RemoveGameDirectory` | unary | ✓ | 从清单移除；**生效目录拒绝**（`FAILED_PRECONDITION`） |
@@ -81,9 +81,10 @@ Core 一起校验、一起落盘（只改一项时另一项要传原值，否则
 > 生效范围：保存后**新建**的连接立即生效；已建好的 `HttpClient` 仍持有旧策略，
 > 重启启动器后全部生效。这句必须在界面上如实说明，不能含糊成"已生效"。
 
-### 新实例默认值（`InstanceDefaults`）
+### 新实例默认值 + 全局默认 Java（`InstanceDefaults` / `UpdateInstanceDefaultsRequest`）
 
-`GetInstanceDefaults` / `UpdateInstanceDefaults` 共用同一个消息，**全量提交语义**：
+读用 `InstanceDefaults`，写用 `UpdateInstanceDefaultsRequest`（字段 1~6 与旧消息同号同类型，
+因此旧客户端在线上仍可工作），**全量提交语义**：
 
 | 字段 | 含义与收敛规则 |
 | --- | --- |
@@ -91,6 +92,25 @@ Core 一起校验、一起落盘（只改一项时另一项要传原值，否则
 | `isolation` | `isolated`（推荐）/ `shared`；其它非空值 → `INVALID_ARGUMENT` |
 | `window_width` / `window_height` | 320～7680，越界收敛 |
 | `extra_jvm_args` / `extra_game_args` | 每项一条；写入前去掉空行与首尾空白，上限 200 条 |
+| `java_path` | **全局默认 Java**（java 可执行文件绝对路径）；空串 = 未设置（启动时自动选择） |
+| `clear_java_path`（仅请求） | true = 清空全局默认 Java、恢复自动选择；**优先于 `java_path`** |
+
+默认 Java 的三种提交意图（这就是它不能只靠「空串 = 清除」表达的原因）：
+1. `java_path` 非空 → 设为该路径；
+2. `clear_java_path = true` → 清空，恢复自动选择；
+3. 两者都为空/假 → **保持现状**——旧客户端不认识新字段，它做全量提交时不能把用户已选的默认 Java 误清掉。
+
+启动时的 Java 解析优先级（Core `JavaPathResolver`，日志写明来源）：
+
+```
+LaunchRequest.java_path（本次临时覆盖）
+  > 实例 InstanceInfo.java_path
+    > 全局默认 InstanceDefaults.java_path
+      > 自动选择（JavaSuitability 按目标游戏版本评分）
+```
+
+实例级 Java 的清空：`UpdateInstanceRequest.clear_java_path = true` 会清空实例 pin（恢复跟随全局默认）；
+不传该位时 `instance.java_path` 的空串仍表示「不修改」（历史语义，保护旧客户端）。
 
 契约要点（都是为了消灭"界面与后端各说各话"）：
 1. **返回的是生效值**，界面必须用它刷新自己（提交 99999 会拿回 7680）；

@@ -2,8 +2,35 @@
 
 > 用途：把当前进度、验证状态、剩余目标与踩过的坑一次性交给下一个会话。
 > **先读这一份，再读 `docs/ROADMAP.md`（里程碑）与 `docs/FEATURES.md`（功能现状）。**
-> 文档日期：2026-12-05（改名 Dendrite Launcher / **UI 大重构：石墨仪器设计系统** / 微软登录准入现实 / 优化目标草案）。
+> 文档日期：2026-12-06（**Refined Matrix M1–M8 收口：Fluent 材质 / i18n / 个性化 / 引导 / 品牌**；上一版 2026-12-05 的石墨仪器 v1 内容仍保留在 §1.1 作为历史）。
 > 工作区：`C:/Users/zyr/Desktop/Minecraft`。
+
+---
+
+## 0. 2026-12-06 · Refined Matrix 收口（**先读这一节**）
+
+**版本 `1.0.0-preview.7`**（四端一致：`gradle.properties` / `ui/package.json` / `Cargo.toml` / `tauri.conf.json`；`:core:checkVersion` 通过）。
+`Project: Refined Matrix` 的 **M1–M8 全部完成并各自通过全量验证**；M8 的独立评审报告在
+[`docs/design/REVIEW-M8.md`](design/REVIEW-M8.md)，方案与阶段清单在 [`docs/design/REFINED-MATRIX.md`](design/REFINED-MATRIX.md)。
+
+| 项 | 结果 |
+| --- | --- |
+| 设计令牌 | Fluent 2 权威值：深/浅两套 `--ds-*`（canvas `#141414`/`#F5F5F5`、Fluent 蓝 brand[100] `#479EF5`、文字档 brand[90] `#62ABF5`、圆角 4/8、e1–e3 elevation、Mica/Acrylic、动效 150/200/250/100ms） |
+| 信息架构 | 一级导航 4 项（主页/实例/下载/设置）；设置单页 + 6 锚点（去 5 页签）；实例/下载详情抽屉；全站功能入口 ≤2 点击（`IA-AUDIT.md`） |
+| Java | 设置 → Java 一屏：默认 Java 下拉一步切换 + 已安装折叠 + 下载抽屉；实例级 Java 可 `clearJavaPath` 恢复自动选择 |
+| i18n | 中/英双语 1343 key，即时切换；EN 9 页 + 引导 + 彩蛋无 CJK 残留 |
+| 个性化 | 强调色/背景 6 张生成图/材质/密度/字号/圆角/动效/品牌特效；`.dendrite-theme` 声明式外观包（4 内置，非法包给具体原因） |
+| 动效 | 页面切换 200ms、浮层进出 250/100ms、hover 150ms；reduced-motion 与「动效=关闭」全部归零；标题栏树突信号 |
+| 引导 | 3 步（欢迎 → 条款滚到底同意 → 环境自检）；「下载 Java」直达并自动打开下载抽屉；设置→关于可重新查看 |
+| 品牌 | 树突母题三态 + 空态线稿 + 4 个彩蛋（可关）；代码 AGPL-3.0 + 品牌资产 ARR（`BRAND.md` / `TRADEMARKS.md`） |
+| 断言 | `ui-check` **153/153 PASS**（新增「代表性路径点击深度 ≤2」「彩蛋面板 EN 文案」；令牌/功能断言全部保留） |
+| detect | 源码 **0**；渲染 26 个状态（深/浅 × 中/英 + 首次引导）**0**（M8 新发现并修复 5 类渲染态问题） |
+| critique / audit | **38/40 Excellent**（M4 前 32）/ **19/20 Excellent**（M4 前 18），P0/P1 = 0 |
+| 主 chunk | **469.90 kB**（gzip 158.78，无 `>500 kB` 警告）；9 个页面 + 引导 `React.lazy`，浏览器预览垫片动态 import |
+| 全量验证 | tsc ✅ / vite build ✅ / ui-check 153 ✅ / cargo build ✅ / core **425 tests** ✅ / checkVersion ✅ |
+
+**接手注意**：UI 的视觉真相仍以本文 §7（设计系统）与根 `DESIGN.md` 为准；`docs/design/after/final/` 是 preview.7 的
+40 张最终截图（1080×700，深/浅 × 中/英 + 引导），`docs/design/after/final/tools/` 可一键复现。
 
 ---
 
@@ -501,6 +528,39 @@ Rust 外壳（Tauri 2）──gRPC(tonic)──> Java 21 Core（无 UI）
 49. **断言要跟着设计一起演进，但不许悄悄删**：本轮 39 → 85 条，两条旧令牌断言按新系统重写，
     每条旧断言的去向都写进 `docs/design/REVIEW.md §6`。新增断言要能"保护规格"
     （圆角集合、字号集合、动效时长集合、间距 4 倍数、图标尺寸集合），而不是"保护像素"。
+
+---
+
+### 7.1 Refined Matrix（M1–M8）新增的坑（2026-12-06）
+
+1. **ui-check 的端口必须先确认空闲，并核对服务身份。** 旧阶段残留的 `serve-dist` 会占着端口；
+   PowerShell `Start-Process` 端口冲突是**静默失败**，ui-check 会连到旧服务器，结果是一屏"假失败"
+   （本轮踩过：149 条里 27 条失败，其实连的是 M2 临时快照）。做法：先
+   `Get-NetTCPConnection -State Listen -LocalPort <port>`，或 probe 一次 `/index.html` 核对当前 bundle hash / 注入标记。
+2. **`impeccable detect` 只扫源码不够。** 渐变缩略图、卡中卡、行宽、soft 底对比度这些只有渲染态才抓得到；
+   必须用「有状态副本」（注入条款已同意 + 引导完成 + 外观 scheme）扫 26 个状态（深/浅 × 中/英 + 首次引导）。
+   生成脚本与复现命令：`docs/design/after/final/tools/`。
+3. **外观包缩略图不能用渐变。** `linear-gradient` 拼的迷你界面会被判 `ai-color-palette`；改用纯色 +
+   `box-shadow: inset` 拼（accent 左条 + 画布带）。
+4. **detect 的「~4px」把 2px 也算进去。** `monotonous-spacing` 在设置长页命中时，真正采样源包含
+   `.segmented` / `.theme-pack-text` 的 2px gap；统一到 4 基数即清零。紧分组 4px 主要抬到 8（设置页 12 组），
+   否则长页会被判"全页只有一种间距"。
+5. **卡片里不要再放圆角填充行。** 账户页「当前账户」行 = `background + border-radius` 会被判 `nested-cards`；
+   选中行用**整行高亮 + 2px accent 左条、圆角 0**。
+6. **浅色 success 的 soft 底对比度。** `#107C10` 对自身 14% soft 底只有 4.1–4.4:1；浅色 `--ds-success`
+   必须用 `#0E700E`（4.69–5.09:1）。同类语义色新增时都要按"文字 vs 自身 soft 底"复算。
+7. **路由级 `React.lazy` 与 ui-check 时序。** 页面 chunk 首次加载 ~100ms；`Page.navigate` 后固定 sleep 1500
+   仍稳。新增断言时不要把这个等待压到 800ms 以下（尤其首次引导 case 要等 lazy 的 `OnboardingGate` 挂载）。
+8. **引导测试必须用全新 browser profile。** ui-check 每次生成临时 `user-data-dir`；复用 profile 会因
+   `dendrite.onboarding.v1` / `dendrite.terms.accepted` 落盘而不出现 first-run，步骤断言全错位。
+9. **Tauri 生产包不要首屏加载浏览器预览垫片。** `ui/src/dev-browser.ts` 约 54 kB（压缩后）演示数据；
+   `main.tsx` 用 `"__TAURI_INTERNALS__" in window` 判断后再动态 `import`。ui-check 跑浏览器模式仍会加载它，
+   所以页面 ready 等待要留余量。
+10. **版本 bump 后必须重新 `vite build`。** 关于页版本号来自 `import pkg from "../package.json"`（构建期内联），
+    只改 package.json 不重建 dist，ui-check 的版本断言会失败。
+11. **改 accent 家族要改两处。** `tokens.css` 的 `--ds-accent-text` 只是默认值；`theme.tsx` 的 `ACCENT_SPEC`
+    还会为自定义种子推导 accent 家族（L/C 锚点）。M8 把深色 text 档从 brand[100] 的 L/C 调到 brand[90]
+    （0.7250 / 0.1309），否则用户换强调色后导航选中行又只有 4.49:1。
 
 ---
 

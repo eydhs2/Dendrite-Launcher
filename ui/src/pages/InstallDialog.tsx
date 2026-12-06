@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { cancelTask, formatBytes, formatEta, formatSpeed, type InstallEvent } from "../api";
 import { Icon } from "../icons";
 import { useDialog } from "../ui";
+import { t, type MessageKey } from "../i18n";
+import { CopyDiagnosticsButton, CoreErrorMessage } from "../i18n/errors";
 
 // ---------------------------------------------------------------------------
 //  安装任务运行器：任何「流式安装」都在这个进度对话框里跑
@@ -53,7 +55,7 @@ export function useInstallRunner() {
       ),
       actions: [
         {
-          label: "取消",
+          label: t("install.cancel"),
           variant: "text",
           onClick: () => {
             if (taskId && !finished) void cancelTask(taskId, true);
@@ -92,19 +94,25 @@ export function useInstallRunner() {
   };
 }
 
-const STAGE_LABELS: Record<string, string> = {
-  resolving: "解析元数据",
-  resolvingDependencies: "解析依赖",
-  downloading: "下载文件",
-  verifying: "SHA1 校验",
-  extractingNatives: "解压本地库",
-  runningInstaller: "运行安装器",
-  patching: "写入版本配置",
-  finalizing: "收尾",
-  completed: "完成",
-  failed: "失败",
-  cancelled: "已取消",
+/** 安装阶段 → 文案 key（模块级常量存 key，渲染期用 stageLabel 取当前语言）。 */
+const STAGE_LABELS: Record<string, MessageKey> = {
+  resolving: "install.stageResolving",
+  resolvingDependencies: "install.stageResolvingDependencies",
+  downloading: "install.stageDownloading",
+  verifying: "install.stageVerifyingSha1",
+  extractingNatives: "install.stageExtracting",
+  runningInstaller: "install.stageInstaller",
+  patching: "install.stagePatching",
+  finalizing: "install.stageFinalizing",
+  completed: "install.stageCompleted",
+  failed: "install.stageFailed",
+  cancelled: "install.stageCancelled",
 };
+
+function stageLabel(stage: string): string {
+  const key = STAGE_LABELS[stage];
+  return key ? t(key) : t("install.stagePreparing");
+}
 
 function InstallProgressBody({
   subscribe,
@@ -129,28 +137,35 @@ function InstallProgressBody({
       {error ? (
         <div className="banner banner-error">
           <Icon name="error" size={17} />
-          <span>安装失败：{error.errorMessage ?? "未知错误"}</span>
+          <span>
+            {t("install.installFailed")}
+            <CoreErrorMessage
+              code={error.errorCode}
+              message={error.errorMessage}
+              fallback={t("install.unknownError")}
+            />
+            <CopyDiagnosticsButton code={error.errorCode} message={error.errorMessage} />
+          </span>
         </div>
       ) : summary ? (
         summary.success ? (
           <div className="banner banner-success">
             <Icon name="check" size={17} />
             <span>
-              安装完成 · {formatBytes(summary.totalDownloadedBytes)} ·{" "}
-              {(summary.elapsedMs / 1000).toFixed(1)} 秒
-              {summary.warnings.length > 0 && ` · ${summary.warnings.length} 条警告`}
+              {t("install.installedS", { value: formatBytes(summary.totalDownloadedBytes), value2: " ", value3: (summary.elapsedMs / 1000).toFixed(1) })}
+              {summary.warnings.length > 0 && t("install.warnings", { length: summary.warnings.length })}
             </span>
           </div>
         ) : (
           <div className="banner banner-error">
             <Icon name="error" size={17} />
-            <span>安装未完成，已保留断点可续传。</span>
+            <span>{t("install.installIncompleteThePartialDownload")}</span>
           </div>
         )
       ) : (
         <>
           <div className="install-stage">
-            {STAGE_LABELS[last?.stage ?? ""] ?? "准备中…"}
+            {stageLabel(last?.stage ?? "")}
             {last?.message ? ` · ${last.message}` : ""}
           </div>
           <div className="progress big">
@@ -160,9 +175,7 @@ function InstallProgressBody({
             <span className="tabular">{progress}%</span>
             {transfer && (
               <span className="tabular">
-                {transfer.filesCompleted}/{transfer.filesTotal} 个文件 ·{" "}
-                {formatBytes(transfer.bytesReceived)}/{formatBytes(transfer.bytesTotal)} ·{" "}
-                {formatSpeed(transfer.bytesPerSecond)} · 剩余 {formatEta(transfer.etaSeconds)}
+                {t("install.filesLeft", { filesCompleted: transfer.filesCompleted, filesTotal: transfer.filesTotal, value: " ", value2: formatBytes(transfer.bytesReceived), value3: formatBytes(transfer.bytesTotal), value4: " ", value5: formatSpeed(transfer.bytesPerSecond), value6: formatEta(transfer.etaSeconds) })}
               </span>
             )}
           </div>

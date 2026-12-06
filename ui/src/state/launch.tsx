@@ -9,6 +9,7 @@ import {
 } from "react";
 import { attachConsole, launchGame, stopGame, type CrashAnalysis, type LaunchEvent } from "../api";
 import { useStore } from "./store";
+import { t, type MessageKey } from "../i18n";
 
 // ---------------------------------------------------------------------------
 //  启动会话：每个实例一条，包含日志缓冲、阶段、退出与崩溃提示
@@ -71,17 +72,28 @@ interface LaunchValue {
 
 const LaunchContext = createContext<LaunchValue | null>(null);
 
-/** LaunchPhase → 中文。 */
-export const PHASE_LABELS: Record<string, string> = {
-  preparing: "准备启动",
-  jvmLaunching: "启动 JVM",
-  mixinLoading: "加载 Mixin",
-  modsLoading: "加载模组",
-  gameWindowOpened: "游戏窗口已打开",
-  inGame: "游戏中",
-  exiting: "退出中",
-  unknown: "…",
+/**
+ * LaunchPhase → 文案 key。
+ *
+ * 存 key 而不是中文：这是模块级常量，语言切换时不会重新求值；
+ * 渲染期用 {@link phaseLabel} 取当前语言的文案。
+ */
+export const PHASE_LABELS: Record<string, MessageKey> = {
+  preparing: "launch.phasePreparing",
+  jvmLaunching: "launch.phaseJvm",
+  mixinLoading: "launch.phaseMixin",
+  modsLoading: "launch.phaseMods",
+  gameWindowOpened: "launch.phaseWindow",
+  inGame: "launch.phaseInGame",
+  exiting: "launch.phaseExiting",
+  unknown: "launch.phaseUnknown",
 };
+
+/** 阶段名 → 当前语言文案；未知阶段原样显示（不隐藏信息）。 */
+export function phaseLabel(phase: string): string {
+  const key = PHASE_LABELS[phase];
+  return key ? t(key) : phase;
+}
 
 /** 阶段步进器用的固定顺序。 */
 export const PHASE_ORDER = [
@@ -173,7 +185,7 @@ export function LaunchProvider({ children }: { children: ReactNode }) {
           patchSession(instanceId, (session) => ({
             ...session,
             running: false,
-            error: event.message ?? "启动失败",
+            error: event.message ?? t("launch.launchFailed"),
           }));
           break;
         default:
@@ -192,7 +204,7 @@ export function LaunchProvider({ children }: { children: ReactNode }) {
           instanceId,
           taskId: "",
           phase: "preparing",
-          phaseMessage: "正在准备启动环境…",
+          phaseMessage: t("launch.preparingLaunchEnvironment"),
           pid: null,
           startedAtMs: Date.now(),
           lines: [],

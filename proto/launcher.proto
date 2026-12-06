@@ -210,12 +210,15 @@ service CoreService {
   /// 修改启动器设置（当前只支持出站代理）。校验通过才落盘，返回修改后的完整设置。
   rpc UpdateLauncherSettings(UpdateLauncherSettingsRequest) returns (LauncherSettings);
 
-  /// 读取「新实例默认值」（隔离策略 / 内存 / 窗口 / 额外参数）。
+  /// 读取「新实例默认值」（隔离策略 / 内存 / 窗口 / 额外参数）+ 全局默认 Java。
   rpc GetInstanceDefaults(google.protobuf.Empty) returns (InstanceDefaults);
 
-  /// 覆盖「新实例默认值」。**全量提交**：提交什么就是什么（越界值由 Core 收敛），
-  /// 返回生效后的值，避免界面与后端各说各话。
-  rpc UpdateInstanceDefaults(InstanceDefaults) returns (InstanceDefaults);
+  /// 覆盖「新实例默认值」与全局默认 Java。**全量提交**：提交什么就是什么
+  /// （越界值由 Core 收敛），返回生效后的值，避免界面与后端各说各话。
+  ///
+  /// 请求与响应刻意拆成两个消息：默认 Java 需要表达「保持现状 / 改成新值 / 恢复自动选择」
+  /// 三种意图，而 `java_path` 的空串只能表达前两种中的一种。
+  rpc UpdateInstanceDefaults(UpdateInstanceDefaultsRequest) returns (InstanceDefaults);
 
   /// 列出已知的游戏目录（登记过的 + 当前生效的 + 平台默认），带版本数量与存在性。
   rpc ListGameDirectories(google.protobuf.Empty) returns (GameDirectoryList);
@@ -399,7 +402,10 @@ message UpdateLauncherSettingsRequest {
   string microsoft_client_id = 2;
 }
 
-/// 新实例默认值。全量提交语义（没有「只改一项」的增量语义）。
+/// 新实例默认值 + 全局默认 Java。
+///
+/// 作为 `UpdateInstanceDefaults` 的**响应**与 `GetInstanceDefaults` 的返回值使用；
+/// 写入请用 `UpdateInstanceDefaultsRequest`（它多一个显式的 `clear_java_path`）。
 message InstanceDefaults {
   /// 内存（MB）：256～65536，越界由 Core 收敛。
   int32 max_memory_mb = 1;
@@ -411,6 +417,35 @@ message InstanceDefaults {
   /// 额外 JVM / 游戏参数（每项一条，启动时追加在自动生成的参数之后）。
   repeated string extra_jvm_args = 5;
   repeated string extra_game_args = 6;
+  /// **全局默认 Java**：java 可执行文件绝对路径（Windows 为 java.exe/javaw.exe）。
+  ///
+  /// 空串 = 未设置，启动时按目标游戏版本自动挑选（`JavaSuitability` 评分）。
+  /// 启动解析优先级：实例自己的 `InstanceInfo.java_path` > 这里的全局默认 > 自动选择。
+  string java_path = 7;
+}
+
+/// 覆盖「新实例默认值」与全局默认 Java 的请求（`UpdateInstanceDefaults` 的入参）。
+///
+/// 字段 1~6 与 `InstanceDefaults` 对齐（全量提交，越界值由 Core 收敛）；
+/// 默认 Java 用「java_path + clear_java_path」表达三种意图：
+///   · `java_path` 非空                     → 设为该路径；
+///   · `clear_java_path = true`             → 清空，恢复「自动选择」（优先于 java_path）；
+///   · 两者都为空/假                        → **保持现状**（兼容旧客户端与「只改其它默认值」的提交）。
+message UpdateInstanceDefaultsRequest {
+  /// 内存（MB）：256～65536，越界由 Core 收敛。
+  int32 max_memory_mb = 1;
+  /// "isolated"（独立目录，推荐）/ "shared"（共用游戏根目录）。
+  string isolation = 2;
+  /// 窗口尺寸：320～7680。
+  int32 window_width = 3;
+  int32 window_height = 4;
+  /// 额外 JVM / 游戏参数（每项一条，启动时追加在自动生成的参数之后）。
+  repeated string extra_jvm_args = 5;
+  repeated string extra_game_args = 6;
+  /// 全局默认 Java：java 可执行文件绝对路径；空 = 不修改（要清空用 clear_java_path）。
+  string java_path = 7;
+  /// true = 清空全局默认 Java，恢复「自动选择」；优先级高于 java_path。
+  bool clear_java_path = 8;
 }
 
 /// 一个已知的游戏目录。
@@ -655,7 +690,7 @@ message InstanceInfo {
   InstanceIsolationMode isolation = 6;
   /// 该实例的 .minecraft 绝对路径。
   string minecraft_dir = 7;
-  /// 空表示「自动选择」。
+  /// 空表示「跟随全局默认 Java，再回退到自动选择」（见 `GetInstanceDefaults.java_path`）。
   string java_path = 8;
   int32 max_memory_mb = 9;
   int32 min_memory_mb = 10;
@@ -695,6 +730,7 @@ message CreateInstanceRequest {
   /// 空 = 自动选推荐版本。
   string loader_version = 4;
   InstanceIsolationMode isolation = 5;
+  /// 空 = 跟随全局默认 Java / 自动选择。
   string java_path = 6;
   int32 max_memory_mb = 7;
   string icon_path = 8;
@@ -705,6 +741,11 @@ message CreateInstanceRequest {
 message UpdateInstanceRequest {
   /// 提交完整实例配置；icon_path 空串明确清除，icon_data_url/default_icon_key 被忽略。
   InstanceInfo instance = 1;
+  /// true = 清除实例自己的 Java（`instance.java_path` 被忽略），恢复「跟随全局默认 / 自动选择」。
+  ///
+  /// 为什么必须有这个显式位：空串在历史协议里表示「不修改」，只传 `java_path=""`
+  /// 清不掉已 pin 的实例 Java；不传该位时旧客户端的行为保持原样。
+  bool clear_java_path = 2;
 }
 
 message DeleteInstanceRequest {
@@ -976,7 +1017,7 @@ message LaunchRequest {
   /// 返回 ERROR_CODE_GAME_ALREADY_RUNNING（不静默排队）。
   string task_id = 1;
   InstanceRef instance = 2;
-  /// 空 = 用实例配置 / 自动挑选。
+  /// 空 = 依次用「实例配置 → 全局默认 Java → 自动挑选」。
   string java_path = 3;
   /// 0 = 用实例配置。
   int32 max_memory_mb = 4;

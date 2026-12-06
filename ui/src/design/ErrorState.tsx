@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Icon } from "../icons";
+import { t } from "../i18n";
 
 /**
  * ErrorState —— 错误态。
@@ -24,11 +25,11 @@ export interface ErrorStateProps {
 }
 
 export function ErrorState({
-  title = "加载失败",
+  title = t("common.couldnTLoad"),
   message,
   detail,
   onRetry,
-  retryLabel = "重试",
+  retryLabel = t("common.retry"),
   action,
   className = "",
 }: ErrorStateProps) {

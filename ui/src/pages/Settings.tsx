@@ -1,16 +1,20 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   BUILTIN_BACKGROUNDS,
   FONT_OPTIONS,
   SEED_PRESETS,
+  resolveAccentPreview,
   resolveFileUrl,
   useTheme,
   type Appearance,
   type BackgroundType,
+  type BrandEffect,
   type ColorSource,
   type Density,
+  type MotionLevel,
   type Scheme,
 } from "../theme";
+import { buildBuiltinBackground, describeThemeError, useThemePacks } from "../themes";
 import {
   addGameDirectory,
   detectExternalLaunchers,
@@ -30,10 +34,11 @@ import {
   type LauncherSettings,
 } from "../api";
 import { Icon, type IconName } from "../icons";
-import type { SettingsTabId } from "../nav";
+import { navigate, type SettingsAnchorId } from "../nav";
+import { openOnboarding } from "../onboarding";
 import { useExitReportPrefs } from "../prefs";
 import { useStore } from "../state/store";
-import { PageShell, SectionHeader } from "../design";
+import { ErrorState, LoadingState, PageShell, SectionHeader } from "../design";
 import JavaSettings from "./JavaSettings";
 import {
   Button,
@@ -48,109 +53,267 @@ import {
   useDialog,
   useSnackbar,
 } from "../ui";
+import { APP_VERSION } from "../build-info";
+import { t, useI18n, useT, type LanguagePreference, type MessageKey } from "../i18n";
 
-type SettingsTab = SettingsTabId;
-
-interface TabDef {
-  id: SettingsTab;
-  label: string;
+interface SettingsSectionDef {
+  id: SettingsAnchorId;
+  /** 文案 key：模块级常量不能存已经取好的文案（切语言时要重新取） */
+  labelKey: MessageKey;
   icon: IconName;
-  hint: string;
+  hintKey: MessageKey;
+  subtitleKey: MessageKey;
 }
 
 /**
- * 设置导航按「作用对象」分三组，而不是把标签平铺：
- * 外观改的是**看起来什么样**，应用改的是**跑起来怎么样**，
- * 运行时（Java）改的是**用什么跑游戏**。
+ * 设置页的 6 个锚点分区（REFINED-MATRIX §3.2）。
  *
- * 「Java 管理」原本是侧栏里的一级页面，现已并入这里（见 pages/JavaSettings.tsx）。
- * 说明性内容（版本 / 许可 / 素材来源）不在设置里，收敛在侧栏底部的「关于」页。
+ * 顺序就是长滚动的阅读顺序，也是左侧锚点的顺序；不再有「组 → 页签」两层。
+ * 账户与关于是**设置页内的分区**，所以一级导航可以只留 4 项；
+ * 它们背后的独立页面（?page=accounts / ?page=about）仍然存在，用于深链与完整内容。
  */
-const NAV_GROUPS: { title: string; tabs: TabDef[] }[] = [
+const SETTINGS_SECTIONS: SettingsSectionDef[] = [
   {
-    title: "外观",
-    tabs: [
-      { id: "personalization", label: "个性化", icon: "palette", hint: "主题色 / 背景 / 排版" },
-    ],
+    id: "look",
+    labelKey: "settings.sectionLook",
+    icon: "palette",
+    hintKey: "settings.sectionLookHint",
+    subtitleKey: "settings.sectionLookSubtitle",
   },
   {
-    title: "应用",
-    tabs: [
-      { id: "general", label: "通用", icon: "settings", hint: "核心状态、目录与提醒" },
-      { id: "download", label: "下载", icon: "download", hint: "镜像、代理与内容源" },
-      { id: "accounts", label: "账户", icon: "key", hint: "微软登录应用 ID" },
-    ],
+    id: "launch",
+    labelKey: "settings.sectionLaunch",
+    icon: "power",
+    hintKey: "settings.sectionLaunchHint",
+    subtitleKey: "settings.sectionLaunchSubtitle",
   },
   {
-    title: "运行时",
-    tabs: [{ id: "java", label: "Java", icon: "coffee", hint: "扫描 / 安装 / 适配评分" }],
+    id: "network",
+    labelKey: "settings.sectionNetwork",
+    icon: "download",
+    hintKey: "settings.sectionNetworkHint",
+    subtitleKey: "settings.sectionNetworkSubtitle",
+  },
+  {
+    id: "account",
+    labelKey: "settings.sectionAccount",
+    icon: "user",
+    hintKey: "settings.sectionAccountHint",
+    subtitleKey: "settings.sectionAccountSubtitle",
+  },
+  {
+    id: "java",
+    labelKey: "settings.sectionJava",
+    icon: "coffee",
+    hintKey: "settings.sectionJavaHint",
+    subtitleKey: "settings.sectionJavaSubtitle",
+  },
+  {
+    id: "about",
+    labelKey: "settings.sectionAbout",
+    icon: "info",
+    hintKey: "settings.sectionAboutHint",
+    subtitleKey: "settings.sectionAboutSubtitle",
   },
 ];
 
 /**
- * 启动器设置。
+ * 启动器设置（M2：单页长滚动 + 左侧锚点，取消 5 页签）。
  *
- * 布局：PageShell 提供 h1 / 副标题；内容区是「左侧分组导航 + 右侧设置卡」两列。
- * 设置卡之间用卡片分组，卡内一律"左说明 / 右控件"的行式排布，行间 1px 分隔线
- * （.setting-row 自带），不把每一行做成一张卡。
+ * - 锚点是**页内定位**，不算一级/二级菜单：任何设置从侧栏「设置」1 次点击即可进入。
+ * - 深链 `?page=settings&tab=java`（旧）与 `?page=settings&anchor=java`（新）都会滚到对应分区。
+ * - 滚动容器是 PageShell 的 `.ds-page`；左侧锚点 sticky，滚动时高亮跟随。
  */
 export default function Settings({
-  tab,
-  onTabChange,
+  anchor,
+  onAnchorChange,
 }: {
-  tab: SettingsTab;
-  onTabChange: (tab: SettingsTab) => void;
+  anchor: SettingsAnchorId;
+  onAnchorChange?: (anchor: SettingsAnchorId) => void;
 }) {
-  const active = NAV_GROUPS.flatMap((group) => group.tabs).find((item) => item.id === tab);
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const sectionRefs = useRef<Partial<Record<SettingsAnchorId, HTMLElement | null>>>({});
+  /** 点击锚点触发的 prop 变化：滚动已在 goTo 里做过（smooth），不要再跳一次 */
+  const clickedRef = useRef<SettingsAnchorId | null>(null);
+  /** 深链落点锁定：上方分区异步加载把内容撑高时，保持目标分区还在视口顶部 */
+  const stickRef = useRef<SettingsAnchorId | null>(null);
+  /**
+   * 显式选中的分区：点锚点 / 深链进入后，高亮钉在选择上，直到用户自己滚动。
+   * 没有它会有一个坑：Java 分区（或任何倒数第二个分区）收起后比视口矮，
+   * 滚到它时页面已经到底，「滚到底 → 高亮最后分区」的兜底会把「关于」点亮。
+   */
+  const pinnedRef = useRef<SettingsAnchorId | null>(null);
+  const [active, setActive] = useState<SettingsAnchorId>(anchor);
+
+  const scrollContainer = () =>
+    contentRef.current?.closest<HTMLElement>(".ds-page") ?? null;
+
+  /** 把某个分区滚到滚动区顶部（留 8px 呼吸位）。 */
+  const scrollToSection = useCallback(
+    (id: SettingsAnchorId, behavior: ScrollBehavior) => {
+      const target = sectionRefs.current[id];
+      const container = scrollContainer();
+      if (!target || !container) return;
+      const top =
+        target.getBoundingClientRect().top -
+        container.getBoundingClientRect().top +
+        container.scrollTop -
+        8;
+      container.scrollTo({ top: Math.max(0, top), behavior });
+      setActive(id);
+    },
+    [],
+  );
+
+  // 深链 / 其它页「直接跳到某分区」：Shell 把锚点传进来，这里负责滚动。
+  // 用 layout effect 而不是 rAF：深链首屏必须在第一次绘制前就落到分区，
+  // 否则会先闪一下页首；落点锁定交给下面的 ResizeObserver（异步数据撑高时补滚）。
+  useLayoutEffect(() => {
+    if (clickedRef.current === anchor) {
+      clickedRef.current = null;
+      return;
+    }
+    stickRef.current = anchor;
+    pinnedRef.current = anchor;
+    scrollToSection(anchor, "auto");
+    // 最多锁 4 秒：之后即使数据还在来，也不该和用户抢滚动条
+    const release = window.setTimeout(() => {
+      stickRef.current = null;
+    }, 4000);
+    return () => window.clearTimeout(release);
+  }, [anchor, scrollToSection]);
+
+  // 深链落点锁定：游戏目录/代理/Java 这些分区的内容是异步来的，加载完会把
+  // 目标分区往下推。ResizeObserver 在内容高度变化时重对齐，用户一动滚动条就解锁。
+  useEffect(() => {
+    const content = contentRef.current;
+    const scroller = scrollContainer();
+    if (!content || !scroller) return;
+    const observer = new ResizeObserver(() => {
+      const target = stickRef.current;
+      if (target) scrollToSection(target, "auto");
+    });
+    observer.observe(content);
+    const release = () => {
+      stickRef.current = null;
+      pinnedRef.current = null;
+    };
+    scroller.addEventListener("wheel", release, { passive: true });
+    scroller.addEventListener("pointerdown", release, { passive: true });
+    scroller.addEventListener("touchstart", release, { passive: true });
+    return () => {
+      observer.disconnect();
+      scroller.removeEventListener("wheel", release);
+      scroller.removeEventListener("pointerdown", release);
+      scroller.removeEventListener("touchstart", release);
+    };
+  }, [scrollToSection]);
+
+  // 滚动跟随：视口顶部往下 96px 是判定线，越过它的最后一个分区即当前分区
+  useEffect(() => {
+    const container = scrollContainer();
+    if (!container) return;
+    const pick = () => {
+      // 用户显式选中的分区优先：滚动到底的兜底规则不能把它抢走
+      if (pinnedRef.current) {
+        setActive(pinnedRef.current);
+        return;
+      }
+      const limit = container.getBoundingClientRect().top + 96;
+      let next: SettingsAnchorId = "look";
+      for (const section of SETTINGS_SECTIONS) {
+        const el = sectionRefs.current[section.id];
+        if (el && el.getBoundingClientRect().top <= limit) next = section.id;
+      }
+      // 最后一个分区往往比视口矮：滚到底也无法把它顶到顶部。
+      // 这时高亮必须落在最后一个分区，否则用户点了「关于」却看到「Java」亮着。
+      if (container.scrollTop + container.clientHeight >= container.scrollHeight - 4) {
+        next = SETTINGS_SECTIONS[SETTINGS_SECTIONS.length - 1].id;
+      }
+      setActive((current) => (current === next ? current : next));
+    };
+    container.addEventListener("scroll", pick, { passive: true });
+    pick();
+    return () => container.removeEventListener("scroll", pick);
+  }, []);
+
+  const goTo = (id: SettingsAnchorId) => {
+    // 用户主动点锚点 = 最高优先级：立刻解除深链落点锁定，否则异步内容撑高时
+    // 观察器会把页面拉回原来的深链分区，和用户的操作打架。
+    stickRef.current = null;
+    pinnedRef.current = id;
+    clickedRef.current = id;
+    // 即时定位，不做平滑滚动：设置页是工具界面，锚点要的是"立刻到"；
+    // 4600px 的平滑滚动实测要 1s+，反而像卡住（REFINED-MATRIX §6.7 的动效清单
+    // 也只登记页面切换 / 浮层 / hover / 按压，不含长距离锚点滚动）。
+    scrollToSection(id, "auto");
+    onAnchorChange?.(id);
+  };
 
   return (
     <PageShell
       className="settings-page"
-      title="启动器设置"
-      subtitle={
-        active
-          ? `${active.label} · ${active.hint}；所有改动即时生效并保存在本机。`
-          : "所有改动即时生效并保存在本机；版本、许可与数据边界在「关于」页。"
-      }
+      title={t("settings.settings")}
+      subtitle={t("settings.changesApplyInstantlyAndAre")}
     >
       <div className="settings-layout">
-        <nav className="settings-nav" aria-label="设置分组">
-          {NAV_GROUPS.map((group) => (
-            <div key={group.title} className="settings-nav-group">
-              <div className="settings-nav-title">{group.title}</div>
-              {group.tabs.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={`settings-nav-item${item.id === tab ? " active" : ""}`}
-                  aria-current={item.id === tab ? "page" : undefined}
-                  title={item.hint}
-                  onClick={() => onTabChange(item.id)}
-                >
-                  <Icon name={item.icon} size={16} />
-                  <span>{item.label}</span>
-                </button>
-              ))}
-            </div>
+        <nav className="settings-nav" aria-label={t("settings.settingsSections")}>
+          {SETTINGS_SECTIONS.map((section) => (
+            <button
+              key={section.id}
+              type="button"
+              className={`settings-nav-item${active === section.id ? " active" : ""}`}
+              aria-current={active === section.id ? "true" : undefined}
+              title={t(section.hintKey)}
+              onClick={() => goTo(section.id)}
+            >
+              <Icon name={section.icon} size={16} />
+              <span>{t(section.labelKey)}</span>
+            </button>
           ))}
         </nav>
 
-        <div className="settings-content">
-          {tab === "personalization" && <Personalization />}
-          {tab === "general" && (
-            <>
-              <General />
-              <InstanceDefaultsSettings />
-            </>
-          )}
-          {tab === "download" && (
-            <>
-              <DownloadSettings />
-              <NetworkSettings />
-            </>
-          )}
-          {tab === "java" && <JavaSettings />}
-          {tab === "accounts" && <AccountSettings />}
+        <div className="settings-content" ref={contentRef}>
+          {SETTINGS_SECTIONS.map((section) => (
+            <section
+              key={section.id}
+              id={`settings-${section.id}`}
+              data-anchor={section.id}
+              className="settings-section"
+              aria-labelledby={`settings-${section.id}-title`}
+              ref={(element) => {
+                sectionRefs.current[section.id] = element;
+              }}
+            >
+              <SectionHeader
+                id={`settings-${section.id}-title`}
+                title={t(section.labelKey)}
+                subtitle={t(section.subtitleKey)}
+              />
+              {section.id === "look" && <Personalization />}
+              {section.id === "launch" && (
+                <>
+                  <General />
+                  <InstanceDefaultsSettings />
+                  <DiagnosticsSettings />
+                </>
+              )}
+              {section.id === "network" && (
+                <>
+                  <DownloadSettings />
+                  <NetworkSettings />
+                </>
+              )}
+              {section.id === "account" && (
+                <>
+                  <AccountOverview />
+                  <AccountSettings />
+                </>
+              )}
+              {section.id === "java" && <JavaSettings />}
+              {section.id === "about" && <AboutSettings />}
+            </section>
+          ))}
         </div>
       </div>
     </PageShell>
@@ -162,16 +325,18 @@ export default function Settings({
 // ---------------------------------------------------------------------------
 
 function Personalization() {
-  const { appearance, update, reset, systemAccent } = useTheme();
+  const { appearance, update, reset, systemAccent, resolvedScheme } = useTheme();
   const dialog = useDialog();
+  const notify = useSnackbar();
+  const packs = useThemePacks();
 
   const confirmReset = () => {
     void dialog
       .confirm({
-        title: "恢复默认外观？",
+        title: t("settings.resetAppearanceToDefaults"),
         message:
-          "主题色、背景、字体、圆角、信息密度与动效都会回到出厂值；不影响实例与账户，但当前外观设置无法撤销。",
-        confirmLabel: "恢复默认外观",
+          t("settings.accentColorBackgroundFontRadius"),
+        confirmLabel: t("settings.resetAppearance"),
         danger: true,
       })
       .then((yes) => {
@@ -179,22 +344,54 @@ function Personalization() {
       });
   };
 
+  const enablePack = (pack: (typeof packs.packs)[number]) => {
+    void packs.enable(pack).then((ok) => {
+      if (ok) notify(t("themes.enabled"));
+    });
+  };
+
+  const importPack = () => {
+    void packs.importFromFile().then((pack) => {
+      if (pack) notify(t("themes.importSucceeded", { name: pack.name }));
+    });
+  };
+
+  const exportAppearance = () => {
+    void packs.exportCurrent().then((path) => {
+      if (path) notify(t("themes.exportSaved", { path }));
+      else if (!packs.error) notify(t("themes.exportCanceled"));
+    });
+  };
+
+  const deletePack = (pack: (typeof packs.packs)[number]) => {
+    void dialog
+      .confirm({
+        title: t("themes.deleteTitle"),
+        message: t("themes.deleteMessage", { name: pack.name }),
+        confirmLabel: t("themes.delete"),
+        danger: true,
+      })
+      .then((yes) => {
+        if (!yes) return;
+        void packs.remove(pack).then((removed) => {
+          if (removed) notify(t("themes.deleted"));
+        });
+      });
+  };
+
   return (
     <div className="settings-grid">
       <Card className="span-2">
-        <CardTitle icon="palette">主题色</CardTitle>
-        <p className="settings-help">
-          主题色<strong>只影响强调色</strong>（主按钮、焦点环、选中条与进度条）。石墨中性色、
-          文字色与语义色是锁定的，保证对比度与「强调色面积 ≤ 3%」不会被配色带偏。
-        </p>
-        <SettingRow label="取色方式" description="预设一组常用色，或直接用取色器指定任意颜色">
+        <CardTitle icon="palette">{t("settings.accentColor")}</CardTitle>
+        <p className="settings-help">{t("settings.affectsAccentsOnlyPrimaryButtons")}</p>
+        <SettingRow label={t("settings.colorSource")} description={t("settings.presetOrCustomColor")}>
           <Segmented<ColorSource>
             value={appearance.colorSource}
             onChange={(colorSource) => update({ colorSource })}
             options={[
-              { value: "preset", label: "预设" },
-              { value: "custom", label: "自定义" },
-              { value: "system", label: "跟随系统", disabled: !systemAccent },
+              { value: "preset", label: t("settings.preset") },
+              { value: "custom", label: t("settings.custom") },
+              { value: "system", label: t("settings.followSystem"), disabled: !systemAccent },
             ]}
           />
         </SettingRow>
@@ -207,12 +404,12 @@ function Personalization() {
                 type="button"
                 className={`seed-swatch${appearance.seed === preset.seed ? " selected" : ""}`}
                 style={{ ["--swatch" as string]: preset.seed }}
-                title={preset.label}
+                title={t(preset.labelKey)}
                 aria-pressed={appearance.seed === preset.seed}
                 onClick={() => update({ seed: preset.seed, colorSource: "preset" })}
               >
                 <span className="seed-dot" />
-                <span className="seed-name">{preset.label}</span>
+                <span className="seed-name">{t(preset.labelKey)}</span>
               </button>
             ))}
           </div>
@@ -225,10 +422,10 @@ function Personalization() {
               className="color-well"
               value={appearance.seed}
               onChange={(event) => update({ seed: event.target.value })}
-              aria-label="自定义主题色"
+              aria-label={t("settings.customAccentColor")}
             />
             <TextField
-              label="HEX 颜色值"
+              label={t("settings.hexColorValue")}
               value={appearance.seed}
               onChange={(event) => {
                 const value = event.target.value.trim();
@@ -246,91 +443,116 @@ function Personalization() {
 
         {appearance.colorSource === "system" && (
           <p className="settings-help">
-            正在使用系统强调色
+            {t("settings.usingTheSystemAccentColor")}
             {systemAccent && <code className="mono selectable"> {systemAccent}</code>}
-            （仅 Windows 支持；其它平台自动回退默认色）
+            {t("settings.windowsOnlyOtherPlatformsFall")}
           </p>
         )}
       </Card>
 
       <Card>
-        <CardTitle icon="sun">明暗模式</CardTitle>
-        <SettingRow label="界面配色" description="跟随系统会随系统外观实时切换">
+        <CardTitle icon="sun">{t("settings.lightOrDark")}</CardTitle>
+        <SettingRow label={t("settings.colorScheme")} description={t("settings.followsTheSystemAppearanceIn")}>
           <Segmented<Scheme>
             value={appearance.scheme}
             onChange={(scheme) => update({ scheme })}
             options={[
-              { value: "light", label: "浅色", icon: "sun" },
-              { value: "dark", label: "深色", icon: "moon" },
-              { value: "system", label: "跟随", icon: "system" },
+              { value: "light", label: t("settings.light"), icon: "sun" },
+              { value: "dark", label: t("settings.dark"), icon: "moon" },
+              { value: "system", label: t("settings.system"), icon: "system" },
             ]}
           />
         </SettingRow>
       </Card>
 
+      {/* 语言：跟随系统 / 简体中文 / English。切换会立即重挂界面，不需要重启。 */}
       <Card>
-        <CardTitle icon="sliders">信息密度与动效</CardTitle>
-        <SettingRow label="列表与卡片间距" description="紧凑模式一屏能多看几行">
+        <CardTitle icon="globe">{t("settings.languageTitle")}</CardTitle>
+        <LanguageSettingRow />
+      </Card>
+
+      <Card>
+        <CardTitle icon="sliders">{t("settings.density")}</CardTitle>
+        <SettingRow label={t("settings.density")} description={t("settings.densityDesc")}>
           <Segmented<Density>
             value={appearance.density}
             onChange={(density) => update({ density })}
             options={[
-              { value: "comfortable", label: "宽松" },
-              { value: "compact", label: "紧凑" },
+              { value: "compact", label: t("settings.densityCompact") },
+              { value: "standard", label: t("settings.densityStandard") },
+              { value: "comfortable", label: t("settings.densityComfortable") },
             ]}
           />
         </SettingRow>
-        <Switch
-          label="启用动效"
-          description="页面切换与元素过渡（关闭后界面零动画）"
-          checked={appearance.motion}
-          onChange={(motion) => update({ motion })}
-        />
+        <SettingRow label={t("settings.motionLevel")} description={t("settings.motionLevelDesc")}>
+          <Segmented<MotionLevel>
+            value={appearance.motion}
+            onChange={(motion) => update({ motion })}
+            options={[
+              { value: "full", label: t("settings.motionFull") },
+              { value: "reduced", label: t("settings.motionReduced") },
+              { value: "off", label: t("settings.motionOff") },
+            ]}
+          />
+        </SettingRow>
       </Card>
 
       <Card className="span-2">
-        <CardTitle icon="image">背景壁纸</CardTitle>
-        <SettingRow label="背景来源" description="壁纸垫在内容层下方；面板为纯色，只在内容区空隙可见">
+        <CardTitle icon="image">{t("settings.background")}</CardTitle>
+        <SettingRow label={t("settings.backgroundSource")} description={t("settings.visibleOnlyInTheGaps")}>
           <Segmented<BackgroundType>
             value={appearance.backgroundType}
             onChange={(backgroundType) => update({ backgroundType })}
             options={[
-              { value: "none", label: "无" },
-              { value: "builtin", label: "内置" },
-              { value: "custom", label: "本地图片" },
-              { value: "network", label: "网络图片" },
+              { value: "none", label: t("settings.none") },
+              { value: "builtin", label: t("settings.builtIn") },
+              { value: "image", label: t("settings.localImage") },
+              { value: "video", label: t("settings.localVideo") },
             ]}
           />
         </SettingRow>
 
         {appearance.backgroundType === "builtin" && (
-          <div className="bg-grid">
-            {BUILTIN_BACKGROUNDS.map((preset) => (
-              <button
-                key={preset.id}
-                type="button"
-                className={`bg-swatch${appearance.builtinBackground === preset.id ? " selected" : ""}`}
-                style={{ background: preset.css }}
-                aria-pressed={appearance.builtinBackground === preset.id}
-                onClick={() => update({ builtinBackground: preset.id })}
-              >
-                <span className="bg-swatch-label">{preset.label}</span>
-                {appearance.builtinBackground === preset.id && (
-                  <span className="bg-check">
-                    <Icon name="check" size={14} />
-                  </span>
-                )}
-              </button>
-            ))}
+          <div className="bg-grid" role="group" aria-label={t("settings.builtinBackground")}>
+            {BUILTIN_BACKGROUNDS.map((preset) => {
+              // 缩略图直接复用运行时那套 CSS/SVG 生成参数（跟随强调色与深浅）
+              const render = buildBuiltinBackground(
+                preset.id,
+                resolvedScheme,
+                resolveAccentPreview(appearance, resolvedScheme),
+              );
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  className={`bg-swatch${appearance.builtinBackground === preset.id ? " selected" : ""}`}
+                  style={{
+                    backgroundImage: render?.image ?? undefined,
+                    backgroundSize: render?.size,
+                    backgroundRepeat: render?.repeat,
+                    backgroundPosition: render?.position,
+                  }}
+                  aria-pressed={appearance.builtinBackground === preset.id}
+                  onClick={() => update({ builtinBackground: preset.id })}
+                >
+                  <span className="bg-swatch-label">{t(preset.labelKey)}</span>
+                  {appearance.builtinBackground === preset.id && (
+                    <span className="bg-check">
+                      <Icon name="check" size={14} />
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
         )}
 
-        {appearance.backgroundType === "custom" && (
+        {appearance.backgroundType === "image" && (
           <div className="bg-custom-row">
             <TextField
-              label="图片路径"
-              value={appearance.customBackgroundPath}
-              placeholder="点击右侧按钮选择图片…"
+              label={t("settings.imagePath")}
+              value={appearance.customImagePath}
+              placeholder={t("settings.clickTheButtonOnThe")}
               readOnly
               className="grow"
             />
@@ -339,81 +561,77 @@ function Personalization() {
               icon="folder"
               className="bg-pick"
               onClick={async () => {
-                const path = await pickFile("选择背景图片", ["jpg", "jpeg", "png", "webp", "bmp", "gif"]);
-                if (path) update({ customBackgroundPath: path });
+                const path = await pickFile(t("settings.chooseBackgroundImage"), ["jpg", "jpeg", "png", "webp", "bmp", "gif"]);
+                if (path) update({ customImagePath: path });
               }}
             >
-              选择图片
+              {t("settings.chooseImage")}
             </Button>
-            {appearance.customBackgroundPath && resolveFileUrl(appearance.customBackgroundPath) && (
+            {appearance.customImagePath && resolveFileUrl(appearance.customImagePath) && (
               <div
                 className="bg-preview"
-                style={{ backgroundImage: `url("${resolveFileUrl(appearance.customBackgroundPath)}")` }}
+                style={{ backgroundImage: `url("${resolveFileUrl(appearance.customImagePath)}")` }}
               />
             )}
           </div>
         )}
 
-        {appearance.backgroundType === "network" && (
+        {appearance.backgroundType === "video" && (
           <div className="bg-custom-row">
             <TextField
-              label="图片 URL"
-              placeholder="https://…"
-              value={appearance.networkBackgroundUrl}
-              onChange={(event) => update({ networkBackgroundUrl: event.target.value })}
-              icon="link"
+              label={t("settings.videoPath")}
+              value={appearance.customVideoPath}
+              placeholder={t("settings.videoHint")}
+              readOnly
               className="grow"
             />
-            {/^https?:\/\//.test(appearance.networkBackgroundUrl.trim()) && (
-              <div
-                className="bg-preview"
-                style={{ backgroundImage: `url("${appearance.networkBackgroundUrl.trim()}")` }}
-              />
-            )}
+            <Button
+              variant="outlined"
+              icon="folder"
+              className="bg-pick"
+              onClick={async () => {
+                const path = await pickFile(t("settings.chooseVideo"), ["mp4", "webm", "ogv", "mov", "m4v"]);
+                if (path) update({ customVideoPath: path });
+              }}
+            >
+              {t("settings.chooseVideo")}
+            </Button>
+            <p className="settings-help">{t("settings.videoHint")}</p>
           </div>
         )}
 
-        {appearance.backgroundType !== "none" && appearance.backgroundType !== "builtin" && (
+        {appearance.backgroundType !== "none" && (
           <div className="bg-tune">
             <Slider
-              label="背景遮暗"
+              label={t("settings.backgroundDim")}
               min={0}
-              max={0.85}
+              max={0.8}
               step={0.05}
               value={appearance.backgroundDim}
               onChange={(backgroundDim) => update({ backgroundDim })}
               format={(value) => `${Math.round(value * 100)}%`}
-            />
-            <Slider
-              label="背景模糊"
-              min={0}
-              max={24}
-              step={1}
-              value={appearance.backgroundBlur}
-              onChange={(backgroundBlur) => update({ backgroundBlur })}
-              format={(value) => `${value} px`}
             />
           </div>
         )}
       </Card>
 
       <Card>
-        <CardTitle icon="pen">字体</CardTitle>
+        <CardTitle icon="pen">{t("settings.font")}</CardTitle>
         <Select
-          label="界面字体"
+          label={t("settings.uiFont")}
           value={appearance.fontFamily}
           onChange={(event) => update({ fontFamily: event.target.value })}
         >
           {FONT_OPTIONS.map((option) => (
             <option key={option.id} value={option.value}>
-              {option.label}
+              {t(option.labelKey)}
             </option>
           ))}
         </Select>
         <Slider
-          label="字号缩放"
-          min={0.85}
-          max={1.25}
+          label={t("settings.fontScale")}
+          min={0.9}
+          max={1.2}
           step={0.05}
           value={appearance.fontScale}
           onChange={(fontScale) => update({ fontScale })}
@@ -422,46 +640,218 @@ function Personalization() {
       </Card>
 
       <Card>
-        <CardTitle icon="grid">形状与导航</CardTitle>
-        <Slider
-          label="圆角缩放"
-          min={0}
-          max={1.6}
-          step={0.1}
-          value={appearance.shapeScale}
-          onChange={(shapeScale) => update({ shapeScale })}
-          format={(value) => `${Math.round(value * 100)}%`}
-        />
-        <SettingRow label="侧栏样式" description="紧凑模式只留图标，给内容让出宽度">
+        <CardTitle icon="grid">{t("settings.cornerStyle")}</CardTitle>
+        <SettingRow label={t("settings.cornerStyle")} description={t("settings.cornerStyleDesc")}>
+          <Segmented<"sharp" | "standard" | "round">
+            value={
+              appearance.shapeScale <= 0.25
+                ? "sharp"
+                : appearance.shapeScale >= 1.25
+                  ? "round"
+                  : "standard"
+            }
+            onChange={(preset) =>
+              update({ shapeScale: preset === "sharp" ? 0 : preset === "round" ? 1.5 : 1 })
+            }
+            options={[
+              { value: "sharp", label: t("settings.cornerSharp") },
+              { value: "standard", label: t("settings.cornerStandard") },
+              { value: "round", label: t("settings.cornerRound") },
+            ]}
+          />
+        </SettingRow>
+        <SettingRow label={t("settings.sidebarStyle")} description={t("settings.compactShowsIconsOnly")}>
           <Segmented<Appearance["navStyle"]>
             value={appearance.navStyle}
             onChange={(navStyle) => update({ navStyle })}
             options={[
-              { value: "labeled", label: "带文字" },
-              { value: "compact", label: "纯图标" },
+              { value: "labeled", label: t("settings.withLabels") },
+              { value: "compact", label: t("settings.iconsOnly") },
             ]}
           />
         </SettingRow>
       </Card>
 
+      <Card className="span-2">
+        <CardTitle icon="layers">{t("settings.material")}</CardTitle>
+        <p className="settings-help">{t("settings.materialDesc")}</p>
+        <Switch
+          label={t("settings.performanceMode")}
+          description={t("settings.performanceModeDesc")}
+          checked={appearance.performanceMode}
+          onChange={(performanceMode) => update({ performanceMode })}
+        />
+        <Slider
+          label={t("settings.micaBlur")}
+          min={0}
+          max={40}
+          step={1}
+          value={appearance.performanceMode ? 0 : appearance.micaBlur}
+          onChange={(micaBlur) => update({ micaBlur })}
+          disabled={appearance.performanceMode}
+          format={(value) => `${value} px`}
+        />
+        {!appearance.performanceMode && (
+          <>
+            <Switch
+              label={t("settings.acrylic")}
+              description={t("settings.acrylicDesc")}
+              checked={appearance.acrylic}
+              onChange={(acrylic) => update({ acrylic })}
+            />
+            <Switch
+              label={t("settings.elevation")}
+              description={t("settings.elevationDesc")}
+              checked={appearance.elevation}
+              onChange={(elevation) => update({ elevation })}
+            />
+          </>
+        )}
+      </Card>
+
+      <Card>
+        <CardTitle icon="sparkle">{t("settings.brandEffect")}</CardTitle>
+        <SettingRow label={t("settings.brandEffect")} description={t("settings.brandEffectDesc")}>
+          <Segmented<BrandEffect>
+            value={appearance.brandEffect}
+            onChange={(brandEffect) => update({ brandEffect })}
+            options={[
+              { value: "dendrite", label: t("settings.brandEffectDendrite") },
+              { value: "none", label: t("settings.brandEffectNone") },
+            ]}
+          />
+        </SettingRow>
+        {/* M7：彩蛋总开关（默认开）；只在这一张卡里加这 1 个开关 */}
+        <Switch
+          label={t("settings.easterEggs")}
+          description={t("settings.easterEggsDesc")}
+          checked={appearance.easterEggs === "on"}
+          onChange={(on) => update({ easterEggs: on ? "on" : "off" })}
+        />
+      </Card>
+
+      <Card className="span-2 theme-packs-card">
+        <CardTitle icon="package">{t("themes.title")}</CardTitle>
+        <p className="settings-help">{t("themes.desc")}</p>
+        {packs.loading && packs.packs.length === 0 ? (
+          <p className="muted">{t("themes.loading")}</p>
+        ) : (
+          <div className="theme-pack-list" role="list">
+            {packs.packs.map((pack) => {
+              const active = pack.id === packs.activePackId;
+              return (
+                <div
+                  key={pack.id}
+                  className={`theme-pack-row${active ? " active" : ""}`}
+                  data-pack-id={pack.id}
+                  data-source={pack.source}
+                  role="listitem"
+                >
+                  <span
+                    className="theme-pack-preview"
+                    style={packs.previewStyle(pack, resolvedScheme)}
+                    aria-hidden="true"
+                  />
+                  <span className="theme-pack-text">
+                    <span className="theme-pack-name">
+                      {pack.name}
+                      <span className="chip">
+                        {pack.source === "builtin" ? t("themes.builtin") : t("themes.imported")}
+                      </span>
+                      {active && <span className="chip chip-primary">{t("themes.current")}</span>}
+                    </span>
+                    <span className="theme-pack-meta">
+                      {pack.description ?? `${pack.author} · v${pack.version}`}
+                    </span>
+                  </span>
+                  <span className="theme-pack-actions">
+                    <Button
+                      variant={active ? "text" : "outlined"}
+                      icon="check"
+                      disabled={active || packs.busy}
+                      onClick={() => enablePack(pack)}
+                    >
+                      {active ? t("themes.enabled") : t("themes.enable")}
+                    </Button>
+                    {pack.source === "imported" && (
+                      <Button
+                        variant="text"
+                        icon="trash"
+                        disabled={packs.busy}
+                        onClick={() => deletePack(pack)}
+                      >
+                        {t("themes.delete")}
+                      </Button>
+                    )}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+        <div className="settings-actions">
+          <Button variant="outlined" icon="download" disabled={packs.busy} onClick={importPack}>
+            {t("themes.import")}
+          </Button>
+          <Button variant="outlined" icon="package" disabled={packs.busy} onClick={exportAppearance}>
+            {t("themes.export")}
+          </Button>
+        </div>
+        {packs.error && (
+          <div className="theme-pack-error" role="alert">
+            <Icon name="error" size={16} />
+            <span className="theme-pack-error-text">
+              <strong>{t("themes.importFailed")}</strong>
+              <span>{describeThemeError(packs.error)}</span>
+            </span>
+          </div>
+        )}
+      </Card>
+
       {/* 危险操作单独分区：不混进普通设置行 */}
       <div className="span-2 settings-danger">
         <SectionHeader
-          title="危险操作"
-          subtitle="以下操作会覆盖当前配置，无法撤销；实例与账户不受影响。"
+          title={t("settings.dangerZone")}
+          subtitle={t("settings.overwritesTheCurrentAppearanceAnd")}
         />
         <Card>
           <SettingRow
-            label="重置全部外观项"
-            description="主题色、背景、字体、圆角、密度与动效一起回到出厂值。"
+            label={t("settings.resetAllAppearanceSettings")}
+            description={t("settings.accentColorBackgroundFontRadius2")}
           >
             <Button variant="outlined" icon="refresh" onClick={confirmReset}>
-              恢复默认外观
+              {t("settings.resetAppearance")}
             </Button>
           </SettingRow>
         </Card>
       </div>
     </div>
+  );
+}
+
+/**
+ * 语言选择（设置 → 外观 → 语言）。
+ *
+ * 切换后 AppRoot 按 locale 重挂整棵界面：所有文案即时换成新语言，不需要重启。
+ * 「跟随系统」= 用 navigator.language，非中文系统回退英文。
+ */
+function LanguageSettingRow() {
+  const { preference, setPreference } = useI18n();
+  // 用 useT() 拿 t：这是「订阅语言变化」的官方入口（其余页面靠 AppRoot 按 locale 重挂，
+  // 不需要逐组件订阅；这里保留一个真实使用点，避免 hook 成为死代码）。
+  const tr = useT();
+  return (
+    <SettingRow label={tr("settings.languageTitle")} description={tr("settings.languageDesc")}>
+      <Segmented<LanguagePreference>
+        value={preference}
+        onChange={setPreference}
+        options={[
+          { value: "system", label: tr("settings.languageSystem"), icon: "system" },
+          { value: "zh-CN", label: tr("settings.languageZh") },
+          { value: "en-US", label: tr("settings.languageEn") },
+        ]}
+      />
+    </SettingRow>
   );
 }
 
@@ -528,7 +918,7 @@ function InstanceDefaultsSettings() {
       setHeight(String(effective.windowHeight));
       setJvmArgs(effective.extraJvmArgs.join("\n"));
       setGameArgs(effective.extraGameArgs.join("\n"));
-      notify("新实例默认值已保存");
+      notify(t("settings.newInstanceDefaultsSaved"));
     } catch (reason) {
       setError(String(reason));
     } finally {
@@ -539,13 +929,10 @@ function InstanceDefaultsSettings() {
   return (
     <div className="settings-grid">
       <Card className="span-2">
-        <CardTitle icon="grid">新实例默认值</CardTitle>
-        <p className="settings-help">
-          只在<strong>创建实例那一刻</strong>抄进实例；之后改这里不会影响已有实例——
-          改已有实例请到实例详情。
-        </p>
+        <CardTitle icon="grid">{t("settings.newInstanceDefaults")}</CardTitle>
+        <p className="settings-help">{t("settings.appliedOnlyWhenCreatingAn")}</p>
         <Slider
-          label="默认内存 (MB)"
+          label={t("settings.defaultMemoryMb")}
           min={512}
           max={32768}
           step={256}
@@ -553,39 +940,39 @@ function InstanceDefaultsSettings() {
           onChange={setMemory}
           format={(value) => `${value} MB`}
         />
-        <SettingRow label="隔离策略" description="独立目录让多实例互不干扰；共享则共用游戏根目录">
+        <SettingRow label={t("settings.isolation")} description={t("settings.isolatedKeepsInstancesSeparateShared")}>
           <Segmented<"isolated" | "shared">
             value={isolation}
             onChange={setIsolation}
             options={[
-              { value: "isolated", label: "独立" },
-              { value: "shared", label: "共享" },
+              { value: "isolated", label: t("settings.isolated") },
+              { value: "shared", label: t("settings.shared") },
             ]}
           />
         </SettingRow>
         <div className="field-pair">
           <TextField
-            label="默认窗口宽"
+            label={t("settings.defaultWindowWidth")}
             value={width}
             onChange={(event) => setWidth(event.target.value)}
             placeholder="854"
           />
           <TextField
-            label="默认窗口高"
+            label={t("settings.defaultWindowHeight")}
             value={height}
             onChange={(event) => setHeight(event.target.value)}
             placeholder="480"
           />
         </div>
         <TextField
-          label="默认额外 JVM 参数（每行一条）"
+          label={t("settings.defaultExtraJvmArgumentsOne")}
           value={jvmArgs}
           onChange={(event) => setJvmArgs(event.target.value)}
           multiline
           placeholder="-XX:+UseG1GC"
         />
         <TextField
-          label="默认额外游戏参数（每行一条）"
+          label={t("settings.defaultExtraGameArgumentsOne")}
           value={gameArgs}
           onChange={(event) => setGameArgs(event.target.value)}
           multiline
@@ -598,12 +985,12 @@ function InstanceDefaultsSettings() {
         )}
         <div className="settings-actions">
           <Button variant="outlined" icon="check" loading={saving} onClick={() => void save()}>
-            保存默认值
+            {t("settings.saveDefaults")}
           </Button>
           {defaults && (
             <span className="settings-help settings-help-inline">
-              当前生效：<span className="mono tabular">{defaults.maxMemoryMb} MB</span> ·{" "}
-              {defaults.isolation === "shared" ? "共享" : "独立"} ·{" "}
+              {t("settings.currentlyActive")}<span className="mono tabular">{defaults.maxMemoryMb} MB</span> ·{" "}
+              {defaults.isolation === "shared" ? t("settings.shared") : t("settings.isolated")} ·{" "}
               <span className="mono tabular">
                 {defaults.windowWidth}×{defaults.windowHeight}
               </span>
@@ -648,13 +1035,13 @@ function GameDirectoriesCard() {
   }, []);
 
   const add = async () => {
-    const path = await pickFolder("选择游戏目录（.minecraft）");
+    const path = await pickFolder(t("settings.chooseGameDirectoryMinecraft"));
     if (!path) return;
     setError("");
     setBusyPath(path);
     try {
       setList(await addGameDirectory(path));
-      notify("已加入游戏目录清单");
+      notify(t("settings.addedToTheGameDirectory"));
     } catch (reason) {
       setError(String(reason));
     } finally {
@@ -667,7 +1054,7 @@ function GameDirectoriesCard() {
     setBusyPath(path);
     try {
       setList(await removeGameDirectory(path));
-      notify("已从清单移除");
+      notify(t("settings.removedFromTheList"));
     } catch (reason) {
       setError(String(reason));
     } finally {
@@ -680,7 +1067,7 @@ function GameDirectoriesCard() {
     setBusyPath(path);
     try {
       setList(await setActiveGameDirectory(path));
-      notify("已切换游戏目录，Core 已重启");
+      notify(t("settings.gameDirectorySwitchedCoreRestarted"));
       // 实例列表按新目录重新对齐（旧实例可能显示「版本缺失」）
       void reloadInstances();
     } catch (reason) {
@@ -693,11 +1080,10 @@ function GameDirectoriesCard() {
   return (
     <>
       <p className="settings-help">
-        同时只有一个目录生效；切换会<strong>重启 Core</strong>（游戏在跑时不允许切换）。
-        只想复用某个现成的 <code className="mono">.minecraft</code> 时，直接把它加进来切过去即可。
+        {t("settings.onlyOneDirectoryIsActive")}<strong>{t("settings.restartsCore")}</strong>{t("settings.notAllowedWhileTheGame")}
       </p>
       {list === null ? (
-        <p className="muted">读取中…</p>
+        <p className="muted">{t("settings.loading")}</p>
       ) : (
         <ul className="dir-list">
           {list.directories.map((dir) => (
@@ -705,10 +1091,10 @@ function GameDirectoriesCard() {
               <div className="dir-main">
                 <code className="dir-path selectable">{dir.path}</code>
                 <div className="dir-chips">
-                  {dir.isActive && <span className="chip chip-primary">生效</span>}
-                  {dir.isPlatformDefault && <span className="chip">平台默认</span>}
-                  <span className="chip tabular">{dir.versionCount} 个版本</span>
-                  {!dir.exists && <span className="chip chip-warning">目录不存在</span>}
+                  {dir.isActive && <span className="chip chip-primary">{t("settings.active")}</span>}
+                  {dir.isPlatformDefault && <span className="chip">{t("settings.platformDefault")}</span>}
+                  <span className="chip tabular">{t("settings.versions", { versionCount: dir.versionCount })}</span>
+                  {!dir.exists && <span className="chip chip-warning">{t("settings.directoryMissing")}</span>}
                 </div>
               </div>
               <div className="dir-actions">
@@ -720,7 +1106,7 @@ function GameDirectoriesCard() {
                     disabled={!dir.exists}
                     onClick={() => void activate(dir.path)}
                   >
-                    切换
+                    {t("settings.switch")}
                   </Button>
                 )}
                 {!dir.isActive && (
@@ -730,7 +1116,7 @@ function GameDirectoriesCard() {
                     loading={busyPath === dir.path}
                     onClick={() => void remove(dir.path)}
                   >
-                    移除
+                    {t("settings.remove")}
                   </Button>
                 )}
               </div>
@@ -746,13 +1132,13 @@ function GameDirectoriesCard() {
       )}
       <div className="settings-actions">
         <Button variant="outlined" icon="plus" loading={busyPath !== ""} onClick={() => void add()}>
-          添加目录…
+          {t("settings.addDirectory")}
         </Button>
       </div>
       <ExternalLauncherImport
         onImported={(next) => {
           setList(next);
-          notify("已加入游戏目录清单");
+          notify(t("settings.addedToTheGameDirectory"));
           void reloadInstances();
         }}
       />
@@ -803,21 +1189,20 @@ function ExternalLauncherImport({
   };
 
   const label = (kind: string) =>
-    kind === "hmcl" ? "HMCL" : kind === "prism" ? "Prism / MultiMC" : "官方启动器";
+    kind === "hmcl" ? "HMCL" : kind === "prism" ? "Prism / MultiMC" : t("settings.officialLauncher");
 
   const visible = (launchers ?? []).filter((launcher) => launcher.exists);
 
   return (
     <div className="import-block">
-      <div className="import-title">从其它启动器导入</div>
+      <div className="import-title">{t("settings.importFromOtherLaunchers")}</div>
       <p className="settings-help">
-        只扫描它们的目录结构，用来把现成的 <code className="mono">.minecraft</code> 加进上面的清单；
-        <strong>不会读取或导入它们的账号与令牌</strong>。
+        {t("settings.readsOnlyTheDirectoryStructure")}<strong>{t("settings.neverReadsOrImportsAccounts")}</strong>{t("common.punctPeriod")}
       </p>
       {launchers === null ? (
-        <p className="muted">扫描中…</p>
+        <p className="muted">{t("settings.scanning")}</p>
       ) : visible.length === 0 ? (
-        <p className="muted">这台机器上没找到其它启动器的数据目录。</p>
+        <p className="muted">{t("settings.noDataDirectoriesFromOther")}</p>
       ) : (
         <ul className="dir-list">
           {visible.map((launcher) => (
@@ -825,12 +1210,12 @@ function ExternalLauncherImport({
               <div className="dir-main">
                 <span className="dir-title">
                   {label(launcher.kind)}
-                  <span className="chip tabular">{launcher.instanceCount} 个实例</span>
+                  <span className="chip tabular">{t("settings.instances", { instanceCount: launcher.instanceCount })}</span>
                 </span>
                 <code className="dir-path selectable">{launcher.root}</code>
                 <div className="dir-chips">
                   {launcher.gameDirectories.length === 0 ? (
-                    <span className="chip chip-warning">没找到可用游戏目录</span>
+                    <span className="chip chip-warning">{t("settings.noUsableGameDirectoryFound")}</span>
                   ) : (
                     launcher.gameDirectories.map((dir) => (
                       <button
@@ -840,7 +1225,7 @@ function ExternalLauncherImport({
                         disabled={busy !== ""}
                         onClick={() => void importDirectory(dir)}
                       >
-                        加入清单：{dir}
+                        {t("settings.addToList", { dir: dir })}
                       </button>
                     ))
                   )}
@@ -861,23 +1246,23 @@ function ExternalLauncherImport({
 }
 
 function General() {
-  const { core, coreError } = useStore();
+  const { core, coreError, reconnect } = useStore();
 
   return (
     <div className="settings-grid">
       <Card className="span-2">
-        <CardTitle icon="power">核心进程</CardTitle>
+        <CardTitle icon="power">{t("settings.coreProcess")}</CardTitle>
         {core ? (
           <>
-            <SettingRow label="运行状态" description={`Core ${core.coreVersion} · 协议 ${core.protocol}`}>
+            <SettingRow label={t("settings.status")} description={t("settings.coreProtocol", { coreVersion: core.coreVersion, protocol: core.protocol })}>
               <span className="badge badge-success">
-                已连接 · PID {core.pid} · :{core.port}
+                {t("settings.connectedPid", { pid: core.pid, port: core.port })}
               </span>
             </SettingRow>
-            <SettingRow label="数据锁" description="同一配置目录同时只允许一个 Core 运行">
-              <span className="badge">{core.dataLockAcquired ? "已持有" : "未持有"}</span>
+            <SettingRow label={t("settings.dataLock")} description={t("settings.onlyOneCoreMayRun")}>
+              <span className="badge">{core.dataLockAcquired ? t("settings.held") : t("settings.notHeld")}</span>
             </SettingRow>
-            <SettingRow label="能力" description="Core 自报的功能标签，可用来判断某项功能是否可用">
+            <SettingRow label={t("settings.capabilities")} description={t("settings.featureTagsReportedByCore")}>
               <div className="chip-wrap chip-wrap-right">
                 {core.capabilities.map((capability) => (
                   <span key={capability} className="chip">
@@ -887,25 +1272,30 @@ function General() {
               </div>
             </SettingRow>
           </>
+        ) : coreError ? (
+          <ErrorState
+            title={t("settings.coreDisconnected")}
+            message={t("settings.settingsAreUnavailableForNow")}
+            detail={coreError}
+            onRetry={() => void reconnect()}
+          />
         ) : (
-          <p className="settings-help">
-            {coreError ? `Core 未连接：${coreError}。可在标题栏点击状态胶囊重试。` : "正在连接 Core…"}
-          </p>
+          <LoadingState label={t("settings.connectingToCore")} rows={2} />
         )}
       </Card>
 
       <Card className="span-2">
-        <CardTitle icon="folder">游戏目录</CardTitle>
+        <CardTitle icon="folder">{t("settings.gameDirectory")}</CardTitle>
         <GameDirectoriesCard />
       </Card>
 
       <Card>
-        <CardTitle icon="server">配置目录</CardTitle>
+        <CardTitle icon="server">{t("settings.configDirectory")}</CardTitle>
         <div className="kv-table">
-          <Kv label="位置" value={core?.configRoot ?? "—"} mono />
-          <Kv label="便携模式" value="在程序目录放 portable.txt 即启用" />
+          <Kv label={t("settings.location")} value={core?.configRoot ?? "—"} mono />
+          <Kv label={t("settings.portableMode")} value={t("settings.enabledByPlacingPortableTxt")} />
         </div>
-        <p className="settings-help">账号、实例、日志与数据锁都在这里，与游戏文件完全分离。</p>
+        <p className="settings-help">{t("settings.accountsInstancesLogsAndThe")}</p>
       </Card>
 
       <ExitReportCard />
@@ -924,16 +1314,14 @@ function ExitReportCard() {
 
   return (
     <Card>
-      <CardTitle icon="warning">游戏意外退出</CardTitle>
+      <CardTitle icon="warning">{t("settings.unexpectedGameExit")}</CardTitle>
       <Switch
         checked={prefs.autoOpen}
         onChange={(autoOpen) => update({ autoOpen })}
-        label="退出时自动弹出排查面板"
-        description="识别到异常退出后，把崩溃报告、日志、Java、内存与模组检查一次给全"
+        label={t("settings.openTheTroubleshootingPanelAutomatically")}
+        description={t("settings.afterAnAbnormalExitShows")}
       />
-      <p className="settings-help">
-        正常退出（退出码 0）与你自己点「停止游戏」不会弹。关掉提醒不影响崩溃诊断页。
-      </p>
+      <p className="settings-help">{t("settings.normalExitsAndManualStops")}</p>
     </Card>
   );
 }
@@ -960,7 +1348,7 @@ function DownloadSettings() {
   return (
     <div className="settings-grid">
       <Card className="span-2">
-        <CardTitle icon="download">下载源策略</CardTitle>
+        <CardTitle icon="download">{t("settings.downloadSources")}</CardTitle>
         {settings ? (
           <>
             <ul className="source-list">
@@ -978,8 +1366,8 @@ function DownloadSettings() {
                   onClick={() => setShowSourceDetails((value) => !value)}
                 >
                   {showSourceDetails
-                    ? "收起镜像映射明细"
-                    : `展开镜像映射明细（${settings.downloadSourceDetails.length} 条）`}
+                    ? t("settings.hideMirrorMappingDetails")
+                    : t("settings.showMirrorMappingDetails", { length: settings.downloadSourceDetails.length })}
                 </button>
                 {showSourceDetails && (
                   <div className="source-details scrollbar-slim">
@@ -992,24 +1380,21 @@ function DownloadSettings() {
             )}
           </>
         ) : (
-          <p className="muted">读取中…</p>
+          <p className="muted">{t("settings.loading")}</p>
         )}
-        <SettingRow label="下载引擎" description="每个文件独立校验，失败可续传">
-          <span className="settings-help settings-help-inline">
-            多线程分块 · 断点续传 · SHA1 校验
-          </span>
+        <SettingRow label={t("settings.downloadEngine")} description={t("settings.eachFileVerifiedIndividuallyFailed")}>
+          <span className="settings-help settings-help-inline">{t("settings.multiThreadedResumableSha1")}</span>
         </SettingRow>
         <p className="settings-help">
-          这张表按 Core 里真实的镜像规则表生成，不是宣传文案。目前<strong>只读</strong>——
-          镜像顺序由候选回退决定，界面还不能改。想用 CurseForge 官方接口（内容更新更及时）时，
-          把 API Key 放在环境变量 <code className="mono">DENDRITE_CURSEFORGE_KEY</code> 里，
-          或写进配置文件的 <code className="mono">curseforgeApiKey</code> 字段，重启启动器生效。
+          {t("settings.mirrorOrderIsDeterminedBy", { value: " " })}
+          <code className="mono">DENDRITE_CURSEFORGE_KEY</code> {t("settings.orConfigKey", { value: " " })}
+          <code className="mono">curseforgeApiKey</code>{t("settings.restartToApply")}
         </p>
       </Card>
 
       {core && core.capabilities.length > 0 && (
         <Card className="span-2">
-          <CardTitle icon="zap">运行时能力</CardTitle>
+          <CardTitle icon="zap">{t("settings.runtimeCapabilities")}</CardTitle>
           <div className="chip-wrap">
             {core.capabilities.map((capability) => (
               <span key={capability} className="chip">
@@ -1025,17 +1410,17 @@ function DownloadSettings() {
 
 /** 代理来源的人话版本：用户需要知道"我填的值到底生效没有"。 */
 function describeProxySource(settings: LauncherSettings): string {
-  const suffix = settings.httpProxyExplicitDirect ? "（显式关闭代理）" : "";
+  const suffix = settings.httpProxyExplicitDirect ? t("settings.explicitlyDisablesTheProxy") : "";
   switch (settings.httpProxySource) {
     case "system-property":
-      return `启动参数 -Ddendrite.httpProxy${suffix}`;
+      return t("settings.launchArgumentDdendriteHttpproxy", { suffix: suffix });
     case "config":
-      return `本页配置${suffix}`;
+      return t("settings.thisPageSSetting", { suffix: suffix });
     case "none":
-      return "未配置";
+      return t("settings.notConfigured");
     default:
       return settings.httpProxySource.startsWith("env:")
-        ? `环境变量 ${settings.httpProxySource.slice(4)}${suffix}`
+        ? t("settings.environmentVariable", { value: settings.httpProxySource.slice(4), suffix: suffix })
         : settings.httpProxySource + suffix;
   }
 }
@@ -1080,7 +1465,7 @@ function NetworkSettings() {
       });
       setSettings(next);
       setDraft(next.httpProxy);
-      notify(value.trim() === "" ? "已清除代理配置" : "代理设置已保存");
+      notify(value.trim() === "" ? t("settings.proxySettingsCleared") : t("settings.proxySettingsSaved"));
     } catch (reason) {
       setError(String(reason));
     } finally {
@@ -1091,10 +1476,10 @@ function NetworkSettings() {
   return (
     <div className="settings-grid">
       <Card className="span-2">
-        <CardTitle icon="globe">出站代理</CardTitle>
+        <CardTitle icon="globe">{t("settings.outboundProxy")}</CardTitle>
         <SettingRow
-          label="代理地址"
-          description="host:port · http://host:port · socks5://host:port；留空 = 直连，none = 显式关闭"
+          label={t("settings.proxyAddress")}
+          description={t("settings.hostPortHttpHostPort")}
         >
           <div className="settings-actions">
             <TextField
@@ -1109,7 +1494,7 @@ function NetworkSettings() {
               loading={saving}
               onClick={() => void save(draft.trim())}
             >
-              保存
+              {t("settings.save")}
             </Button>
             <Button
               variant="text"
@@ -1117,24 +1502,24 @@ function NetworkSettings() {
               disabled={saving}
               onClick={() => void save("")}
             >
-              清除
+              {t("settings.clear")}
             </Button>
           </div>
         </SettingRow>
 
-        <SettingRow label="实际生效" description="Core 里此刻真正在用的策略">
+        <SettingRow label={t("settings.inEffect")} description={t("settings.whatCoreIsActuallyUsing")}>
           <span className="settings-help settings-help-inline proxy-effective">
             {settings === null
               ? error
-                ? "读取失败"
-                : "读取中…"
+                ? t("settings.readFailed")
+                : t("settings.loading")
               : settings.httpProxyEffective === ""
-                ? "直连"
+                ? t("settings.direct")
                 : settings.httpProxyEffective}
           </span>
         </SettingRow>
         {settings && (
-          <SettingRow label="来源" description="优先级：启动参数 > 环境变量 > 本页配置">
+          <SettingRow label={t("settings.source")} description={t("settings.priorityLaunchArgumentEnvironmentVariable")}>
             <span className="settings-help settings-help-inline">{describeProxySource(settings)}</span>
           </SettingRow>
         )}
@@ -1147,9 +1532,7 @@ function NetworkSettings() {
         )}
 
         <p className="settings-help">
-          保存后<strong>新建</strong>的连接立即使用新代理；已经建好的连接沿用旧策略，重启启动器后全部生效。
-          回环地址（<code className="mono">127.0.0.1</code>）永远直连，本地服务不会被代理带出圈；
-          不支持带用户名密码的代理。
+          {t("settings.newConnectionsUseItImmediately")}
         </p>
       </Card>
     </div>
@@ -1161,6 +1544,106 @@ function Kv({ label, value, mono }: { label: string; value: string; mono?: boole
     <div className="kv-row">
       <span className="kv-label">{label}</span>
       <span className={`kv-value${mono ? " mono selectable tabular" : ""}`} title={value}>{value}</span>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+//  诊断（崩溃诊断入口；诊断页本身仍可深链直达）
+// ---------------------------------------------------------------------------
+
+function DiagnosticsSettings() {
+  return (
+    <div className="settings-grid">
+      <Card className="span-2">
+        <CardTitle icon="bug">{t("settings.diagnosis")}</CardTitle>
+        <SettingRow
+          label={t("settings.crashDiagnosis")}
+          description={t("settings.diagnoseCrashCausesFromA")}
+        >
+          <Button variant="outlined" icon="bug" onClick={() => navigate("crash")}>
+            {t("settings.openCrashDiagnosis")}
+          </Button>
+        </SettingRow>
+      </Card>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+//  账户概览（账户管理页的入口；登录细节与微软应用 ID 在下面两张卡）
+// ---------------------------------------------------------------------------
+
+function AccountOverview() {
+  const { accounts, activeAccount } = useStore();
+
+  return (
+    <div className="settings-grid">
+      <Card className="span-2">
+        <CardTitle icon="user">{t("settings.account")}</CardTitle>
+        <SettingRow
+          label={t("settings.currentAccount")}
+          description={
+            accounts.length > 0
+              ? t("settings.accountsTotalTokensAreKept", { length: accounts.length })
+              : t("settings.noAccountsYetAddOffline")
+          }
+        >
+          <div className="settings-actions">
+            <span className="settings-help settings-help-inline">
+              {activeAccount ? activeAccount.username : t("settings.notSignedIn")}
+            </span>
+            <Button variant="outlined" icon="user" onClick={() => navigate("accounts")}>
+              {t("settings.manageAccounts")}
+            </Button>
+          </div>
+        </SettingRow>
+      </Card>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+//  关于（说明性内容的入口；完整版权、数据边界与免责声明在关于页）
+// ---------------------------------------------------------------------------
+
+function AboutSettings() {
+  const { core } = useStore();
+
+  return (
+    <div className="settings-grid">
+      <Card className="span-2">
+        <CardTitle icon="info">{t("settings.versionLicense")}</CardTitle>
+        <div className="kv-table">
+          <Kv label={t("settings.launcherVersion")} value={`v${APP_VERSION}`} mono />
+          <Kv
+            label="Core"
+            value={
+              core
+                ? t("settings.protocolPid", { coreVersion: core.coreVersion, protocol: core.protocol, pid: core.pid })
+                : t("settings.disconnectedRetryFromTheTitle")
+            }
+            mono={Boolean(core)}
+          />
+          <Kv label={t("settings.applicationLicense")} value={t("settings.agpl30OnlyUnofficial")} />
+          <Kv
+            label={t("settings.thirdPartyAssets")}
+            value={t("settings.loaderIconsAndTheDefault")}
+          />
+        </div>
+        <div className="settings-actions">
+          <Button variant="outlined" icon="external" onClick={() => navigate("about")}>
+            {t("settings.fullAboutLicense")}
+          </Button>
+          <Button variant="text" icon="shield" onClick={() => navigate("terms")}>
+            {t("settings.termsOfService")}
+          </Button>
+          {/* M6b：重新查看首次引导（不改已同意的条款记录） */}
+          <Button variant="text" icon="refresh" onClick={() => openOnboarding()}>
+            {t("settings.reviewOnboarding")}
+          </Button>
+        </div>
+      </Card>
     </div>
   );
 }
@@ -1214,8 +1697,8 @@ function AccountSettings() {
       setDraft(next.microsoftClientId);
       notify(
         next.microsoftClientConfigured
-          ? "Azure 应用 ID 已保存，现在可以在账户页登录微软账号"
-          : "已清除 Azure 应用 ID",
+          ? t("settings.azureApplicationIdSaved")
+          : t("settings.azureApplicationIdCleared"),
       );
     } catch (reason) {
       setError(String(reason));
@@ -1229,10 +1712,10 @@ function AccountSettings() {
   return (
     <div className="settings-grid">
       <Card className="span-2">
-        <CardTitle icon="key">微软正版登录（Azure 应用 ID）</CardTitle>
+        <CardTitle icon="key">{t("settings.microsoftSignInAzureApplication")}</CardTitle>
         <SettingRow
-          label="应用程序(客户端) ID"
-          description="在 Azure 门户注册的公共客户端应用；形如 xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+          label={t("settings.applicationClientId")}
+          description={t("settings.publicClientAppRegisteredIn")}
         >
           <div className="settings-actions">
             <TextField
@@ -1243,19 +1726,15 @@ function AccountSettings() {
               icon="key"
             />
             <Button variant="outlined" icon="check" loading={saving} onClick={() => void save()}>
-              保存
+              {t("settings.save")}
             </Button>
           </div>
         </SettingRow>
 
         <div className="kv-table">
           <Kv
-            label="状态"
-            value={
-              configured
-                ? `已配置（来源 ${settings?.microsoftClientSource ?? "—"}）`
-                : "未配置：微软登录在账户页会显示配置指引"
-            }
+            label={t("settings.status2")}
+            value={configured ? t("settings.configuredSource", { value: settings?.microsoftClientSource ?? "—" }) : t("settings.notConfigured")}
           />
         </div>
 
@@ -1272,7 +1751,7 @@ function AccountSettings() {
           aria-expanded={showGuide}
           onClick={() => setShowGuide((value) => !value)}
         >
-          {showGuide ? "收起注册步骤" : "怎么注册一个？（免费，但有两个前提）"}
+          {showGuide ? t("settings.hideRegistrationSteps") : t("settings.howToRegister")}
         </button>
 
         {showGuide && (
@@ -1280,36 +1759,31 @@ function AccountSettings() {
             <div className="banner banner-warning">
               <Icon name="warning" size={16} />
               <span>
-                <strong>第二条前提不是随便能过的</strong>：Minecraft 服务只承认在
-                <strong> Xbox 开发者计划（ID@Xbox）</strong>里获批的应用。自己注册的 Azure 应用即使配置全对，
-                登录到最后一步也会被拒（<code>403 Invalid app registration</code>）。
-                这一条我们无法代劳，也绕不过去。
+                <strong>{t("settings.theSecondRequirementIsHard")}</strong>{t("settings.minecraftServicesOnlyAcceptApps")}
+                <strong> {t("settings.xboxDeveloperProgramIdXbox")}</strong>{t("settings.aSelfRegisteredAppIs")}<code>403 Invalid app registration</code>{t("common.punctCloseParenPeriod")}
               </span>
             </div>
             <ol className="msa-steps">
               <li>
-                打开 <code className="selectable">portal.azure.com</code>，进
-                「Microsoft Entra ID」→「应用注册」→「新注册」。
+                {t("settings.open")} <code className="selectable">portal.azure.com</code>{t("settings.thenGoToMicrosoftEntra")}
               </li>
               <li>
-                支持的账户类型选最后一个：<strong>「仅个人 Microsoft 账户」</strong>
-                （选成"组织目录"会拿不到 Xbox 身份）。
+                {t("settings.forSupportedAccountTypesChoose")}<strong>{t("settings.personalMicrosoftAccountsOnly")}</strong>
+                {t("settings.choosingAnOrganizationalDirectoryYields")}
               </li>
               <li>
-                重定向 URI 平台选 <strong>「移动和桌面应用程序」</strong>，值填
-                <code className="selectable"> http://localhost </code>。
+                {t("settings.forTheRedirectUriPlatform")} <strong>{t("settings.mobileAndDesktopApplications")}</strong>{t("settings.andSetTheValueTo")}
+                <code className="selectable"> http://localhost </code>{t("common.punctPeriod")}
               </li>
               <li>
-                「身份验证」页勾上 <strong>「允许公共客户端流」</strong>，否则会回
-                AADSTS7000218。
+                {t("settings.onTheAuthenticationPageEnable")} <strong>{t("settings.allowPublicClientFlows")}</strong>{t("settings.otherwiseYouLlGetAadsts7000218")}
               </li>
               <li>
-                复制「应用程序(客户端) ID」填到上面的输入框。
+                {t("settings.copyTheApplicationClientId")}
               </li>
               <li>
-                <strong>申请 Xbox 开发者计划并通过</strong>（这一步才是真正的门槛）：到
-                「Xbox 开发者计划」注册，签署 NDA、准备一个可用于提交的游戏条目，获批后
-                <code>XboxLive.signin</code> 才会对你的应用生效。
+                <strong>{t("settings.applyForAndPassThe")}</strong>{t("settings.thisIsTheRealGate")}
+                <code>XboxLive.signin</code> {t("settings.willItApplyToYour")}
               </li>
             </ol>
             <div className="settings-actions">
@@ -1318,33 +1792,29 @@ function AccountSettings() {
                 icon="external"
                 onClick={() => void openExternalUrl("https://developer.microsoft.com/games/publish")}
               >
-                Xbox 开发者计划
+                {t("settings.xboxDeveloperProgram")}
               </Button>
               <Button
                 variant="text"
                 icon="external"
                 onClick={() => void openExternalUrl("https://aka.ms/AppRegInfo")}
               >
-                应用注册说明（AppRegInfo）
+                {t("settings.appRegistrationHelpAppreginfo")}
               </Button>
               <Button
                 variant="text"
                 icon="external"
                 onClick={() => void openExternalUrl("https://portal.azure.com")}
               >
-                Azure 门户
+                {t("settings.azurePortal")}
               </Button>
             </div>
           </>
         )}
 
         <p className="settings-help">
-          旧的「借官方启动器 client id + 手动粘贴授权码」方案已被微软拦停（授权后会停在
-          「你已进入一个通常不会显示的页面」警告页），所以现在只支持自建应用的标准 OAuth。
-          也支持环境变量 <code className="mono">DENDRITE_MS_CLIENT_ID</code>，优先级低于这里的配置。
-          <br />
-          <strong>在 Xbox 开发者计划获批之前</strong>，请用账户页的「离线账户」或「外置认证服务器」
-          （LittleSkin 等）—— 存档与联机都不受影响，只是没有正版皮肤。
+          {t("settings.theOldApproachWasBlocked", { value: " " })}
+          <code className="mono">DENDRITE_MS_CLIENT_ID</code>{t("common.punctPeriod")}
         </p>
       </Card>
     </div>

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { resolveFileUrl } from "./theme";
+import { t } from "./i18n";
 import grass from "./assets/instance-icons/grass.png";
 import forge from "./assets/instance-icons/forge.png";
 import fabric from "./assets/instance-icons/fabric.png";
@@ -22,11 +23,12 @@ export const DEFAULT_INSTANCE_ICONS: Record<string, string> = {
   command, craft_table: craftTable,
 };
 const LOADER_LABEL: Record<string, string> = {
-  vanilla: "原版", fabric: "F", forge: "FG", neoforge: "NF", quilt: "Q",
+  fabric: "F", forge: "FG", neoforge: "NF", quilt: "Q",
   legacyfabric: "LF", liteloader: "LL", optifine: "OF", cleanroom: "CR",
   forbric: "FB", morrow: "MR",
 };
 export function loaderBadge(loader: string): string {
+  if (loader === "vanilla") return t("api.loaderVanilla");
   return LOADER_LABEL[loader] ?? (loader ? loader.slice(0, 2).toUpperCase() : "?");
 }
 interface InstanceIconProps {
@@ -51,7 +53,10 @@ export function InstanceIcon({ loader, gameVersion, iconDataUrl, defaultIconKey,
   return <span className={`instance-icon has-image${className ? ` ${className}` : ""}`}
     style={{ width: size, height: size, ["--icon-size" as string]: `${size}px` }}
     title={`${gameVersion}${loader !== "vanilla" ? ` · ${loader}` : ""}`}>
-    <img key={src} src={src} alt={`${loader === "vanilla" ? "原版草方块" : loader} 实例图标`}
+    <img key={src} src={src}
+      alt={loader === "vanilla"
+        ? t("common.vanillaGrassIcon")
+        : t("common.instanceIconAlt", { loader })}
       draggable={false} onError={() => setFailedUrls(urls => urls.includes(src) ? urls : [...urls, src])} />
   </span>;
 }

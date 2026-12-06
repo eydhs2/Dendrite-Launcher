@@ -21,8 +21,8 @@ body,
 
 html {
   background: var(--ds-canvas);
-  /* 原生滚动条、表单控件跟随主题 */
-  accent-color: var(--ds-accent);
+  /* 原生滚动条、表单控件跟随主题（填充面用 accent-fill，文字/信号用 accent） */
+  accent-color: var(--ds-accent-fill);
   caret-color: var(--ds-accent);
 }
 
@@ -104,7 +104,8 @@ samp {
 }
 
 ::selection {
-  background: var(--ds-accent);
+  /* 选中文本用「填充面」而不是信号色：白字对 brand[70] 6.66:1，浅色同理 */
+  background: var(--ds-accent-fill);
   color: var(--ds-on-accent);
 }
 

@@ -26,25 +26,34 @@ import {
   SectionHeader,
 } from "../design";
 import { LoaderPicker } from "../LoaderPicker";
+import { formatDate, t, type MessageKey } from "../i18n";
+import { CopyDiagnosticsButton, describeCoreError } from "../i18n/errors";
 
 /** 下载页点「安装」时把版本号放这里，安装页读它做预选。 */
 export const INSTALL_VERSION_KEY = "dendrite.installVersion";
 
 type Scope = "release" | "all" | "archaeology";
 
-const STAGE_LABELS: Record<string, string> = {
-  resolving: "解析元数据",
-  resolvingDependencies: "解析依赖",
-  downloading: "下载文件",
-  verifying: "校验文件",
-  extractingNatives: "解压本地库",
-  runningInstaller: "运行安装器",
-  patching: "写入版本配置",
-  finalizing: "收尾",
-  completed: "完成",
-  failed: "失败",
-  cancelled: "已取消",
+/** 安装阶段 → 文案 key（模块级常量存 key，渲染期用 stageLabel 取当前语言）。 */
+const STAGE_LABELS: Record<string, MessageKey> = {
+  resolving: "install.stageResolving",
+  resolvingDependencies: "install.stageResolvingDependencies",
+  downloading: "install.stageDownloading",
+  verifying: "install.stageVerifyingFiles",
+  extractingNatives: "install.stageExtracting",
+  runningInstaller: "install.stageInstaller",
+  patching: "install.stagePatching",
+  finalizing: "install.stageFinalizing",
+  completed: "install.stageCompleted",
+  failed: "install.stageFailed",
+  cancelled: "install.stageCancelled",
 };
+
+/** 阶段名 → 当前语言文案；未知阶段原样显示（不隐藏信息）。 */
+function stageLabel(stage: string): string {
+  const key = STAGE_LABELS[stage];
+  return key ? t(key) : stage !== "" ? stage : t("install.stagePreparing");
+}
 
 /**
  * 安装游戏（独立页面）。
@@ -79,6 +88,7 @@ export default function InstallGame() {
   const [transfer, setTransfer] = useState<FileTransfer | null>(null);
   const [message, setMessage] = useState("");
   const [failure, setFailure] = useState("");
+  const [failureCode, setFailureCode] = useState<string | null>(null);
   const [summary, setSummary] = useState<InstallSummary | null>(null);
 
   const includeSnapshots = scope !== "release";
@@ -125,16 +135,17 @@ export default function InstallGame() {
 
   const install = async () => {
     if (selected === "") {
-      notify("先选一个游戏版本", "error");
+      notify(t("install.selectAGameVersionFirst"), "error");
       return;
     }
     setFailure("");
+    setFailureCode(null);
     setSummary(null);
     setTransfer(null);
     setRunning(true);
     setStage("resolving");
     setProgress(0);
-    setMessage("正在准备…");
+    setMessage(t("install.preparing2"));
 
     try {
       let instanceId = targetId;
@@ -144,14 +155,15 @@ export default function InstallGame() {
         await reloadInstances();
         selectInstance(instanceId);
       } else if (instanceId === "") {
-        notify("先选一个目标实例", "error");
+        notify(t("install.selectATargetInstanceFirst"), "error");
         setRunning(false);
         return;
       }
 
       const onEvent = (event: InstallEvent) => {
         if (event.kind === "error") {
-          setFailure(event.errorMessage ?? "安装失败");
+          setFailureCode(event.errorCode);
+          setFailure(event.errorMessage ?? t("install.installFailed2"));
           setRunning(false);
           return;
         }
@@ -162,10 +174,10 @@ export default function InstallGame() {
             setStage("completed");
             setTransfer(null);
             setSummary(event.summary);
-            notify("安装完成");
+            notify(t("install.installed"));
             void reloadInstances();
           } else {
-            setFailure("安装未完成");
+            setFailure(t("install.installIncomplete"));
           }
           return;
         }
@@ -183,7 +195,7 @@ export default function InstallGame() {
               installGameFirst: true,
             });
       if (!taskId) {
-        setFailure("没能启动安装任务");
+        setFailure(t("install.couldnTStartTheInstall"));
         setRunning(false);
       }
     } catch (error) {
@@ -193,29 +205,31 @@ export default function InstallGame() {
   };
 
   const percent = Math.round(progress * 100);
-  const stageLabel = STAGE_LABELS[stage] ?? (stage !== "" ? stage : "准备中");
-  const currentFile = transfer?.currentFile ?? (message !== "" ? message : "准备中…");
+  const currentStageLabel = stageLabel(stage);
+  const currentFile = transfer?.currentFile ?? (message !== "" ? message : t("install.preparing"));
   const targetName =
     mode === "new"
-      ? `新实例「${name.trim() || selected || "未选版本"}」`
-      : instances.find((instance) => instance.instanceId === targetId)?.name ?? "未选目标实例";
+      ? t("install.newInstanceName", {
+          name: name.trim() || selected || t("install.unspecifiedVersion"),
+        })
+      : instances.find((instance) => instance.instanceId === targetId)?.name ?? t("install.noTargetInstanceSelected");
 
   return (
     <PageShell
       className="install-page"
-      title="安装游戏"
-      subtitle="选版本 → 选加载器（可指定加载器版本）→ 选目标 → 开始。原版会随任何加载器一起装好。"
+      title={t("install.installGame")}
+      subtitle={t("install.pickAVersionAndLoader")}
       actions={
         <Button variant="text" icon="chevronLeft" onClick={() => navigate("download")}>
-          返回资源下载
+          {t("install.backToDownloads")}
         </Button>
       }
     >
       <div className="install-layout">
         {/* 左：版本列表 */}
-        <section className="install-versions" aria-label="游戏版本">
+        <section className="install-versions" aria-label={t("install.gameVersion")}>
           <SectionHeader
-            title="游戏版本"
+            title={t("install.gameVersion")}
             count={versions === null ? "…" : filtered.length}
             actions={
               selected !== "" ? (
@@ -229,18 +243,18 @@ export default function InstallGame() {
               value={scope}
               onChange={(value) => setScope(value)}
               options={[
-                { value: "release", label: "正式版" },
-                { value: "all", label: "含快照" },
-                { value: "archaeology", label: "考古版本" },
+                { value: "release", label: t("install.releases") },
+                { value: "all", label: t("install.withSnapshots") },
+                { value: "archaeology", label: t("install.archaeology") },
               ]}
             />
             <label className="content-search">
               <Icon name="search" size={16} />
               <input
-                placeholder="搜索版本号…"
+                placeholder={t("install.searchVersions")}
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                aria-label="搜索游戏版本"
+                aria-label={t("install.searchGameVersions")}
               />
             </label>
           </div>
@@ -248,21 +262,21 @@ export default function InstallGame() {
           <div className="install-version-list">
             {loadError !== "" ? (
               <ErrorState
-                title="版本清单读取失败"
-                message="没能拿到游戏版本清单。先重试；仍失败时检查网络与代理设置。"
+                title={t("install.couldnTLoadTheVersion")}
+                message={t("install.couldnTGetTheVersion")}
                 detail={loadError}
                 onRetry={() => setAttempt((value) => value + 1)}
-                retryLabel="重新读取"
+                retryLabel={t("install.reload")}
               />
             ) : versions === null ? (
-              <LoadingState label="正在读取版本清单…" rows={4} />
+              <LoadingState label={t("install.loadingVersionList")} rows={4} />
             ) : filtered.length === 0 ? (
               <EmptyState
-                title="没有匹配的版本"
+                title={t("install.noMatchingVersions")}
                 description={
                   query !== ""
-                    ? `没有版本号包含「${query}」的条目；换个关键词，或放宽到其它视图。`
-                    : "当前视图下没有可展示的版本。"
+                    ? t("install.noVersionsContainTryAnother", { query: query })
+                    : t("install.noVersionsToShowIn")
                 }
                 action={
                   <Button
@@ -272,7 +286,7 @@ export default function InstallGame() {
                       setScope(scope === "archaeology" ? "all" : "release");
                     }}
                   >
-                    换一个视图
+                    {t("install.switchView")}
                   </Button>
                 }
               />
@@ -285,6 +299,7 @@ export default function InstallGame() {
                   onClick={() => {
                     setSelected(version.id);
                     setFailure("");
+                    setFailureCode(null);
                     setSummary(null);
                   }}
                   disabled={version.lost}
@@ -302,7 +317,7 @@ export default function InstallGame() {
                   </span>
                   <span className="install-version-date">
                     {version.releasedAtMs > 0
-                      ? new Date(version.releasedAtMs).toLocaleDateString("zh-CN")
+                  ? formatDate(version.releasedAtMs)
                       : "—"}
                   </span>
                 </button>
@@ -313,51 +328,55 @@ export default function InstallGame() {
           <div className="install-versions-foot">
             {versions === null || loadError !== "" || filtered.length === 0
               ? " "
-              : `共 ${filtered.length} 个版本${filtered.length > 300 ? " · 显示前 300 个" : ""}`}
+              : t("install.versionCount", { count: filtered.length }) +
+                (filtered.length > 300 ? t("install.versionCountTruncated") : "")}
           </div>
         </section>
 
         {/* 右：配置 + 动作 dock */}
-        <aside className="install-config" aria-label="安装配置">
+        <aside className="install-config" aria-label={t("install.installSettings")}>
           <div className="install-config-scroll">
-            <Card title="安装目标">
+            <Card title={t("install.installTarget")}>
               <div className="install-fields">
                 <Segmented
                   value={mode}
                   onChange={(value) => setMode(value)}
                   options={[
-                    { value: "new", label: "新建实例" },
-                    { value: "existing", label: "装入现有实例", disabled: instances.length === 0 },
+                    { value: "new", label: t("install.newInstance") },
+                    { value: "existing", label: t("install.existingInstance"), disabled: instances.length === 0 },
                   ]}
                 />
                 {mode === "new" ? (
                   <>
                     <TextField
-                      label="实例名称"
+                      label={t("install.instanceName")}
                       value={name}
-                      placeholder={selected || "例如：1.20.1 生存"}
+                      placeholder={selected || t("install.eG1201")}
                       onChange={(event) => setName(event.target.value)}
                     />
                     <TextField
-                      label="最大内存（MB）"
+                      label={t("install.maxMemoryMb")}
                       value={String(memory)}
                       inputMode="numeric"
                       onChange={(event) =>
                         setMemory(Number(event.target.value.replace(/\D/g, "")) || 2048)
                       }
-                      hint="装完可以在实例设置里再改"
+                      hint={t("install.youCanChangeThisLater")}
                     />
                   </>
                 ) : (
                   <Select
-                    label="目标实例"
+                    label={t("install.targetInstance")}
                     value={targetId}
                     onChange={(event) => setTargetId(event.target.value)}
                   >
                     {instances.map((instance) => (
                       <option key={instance.instanceId} value={instance.instanceId}>
-                        {instance.name}（{instance.gameVersion}
-                        {instance.loader !== "vanilla" ? ` · ${loaderLabel(instance.loader)}` : ""}）
+                        {instance.name}
+                        {t("common.punctOpenParen")}
+                        {instance.gameVersion}
+                        {instance.loader !== "vanilla" ? ` · ${loaderLabel(instance.loader)}` : ""}
+                        {t("common.punctCloseParen")}
                       </option>
                     ))}
                   </Select>
@@ -365,7 +384,7 @@ export default function InstallGame() {
               </div>
             </Card>
 
-            <Card title="加载器与版本">
+            <Card title={t("install.loaderVersion")}>
               {selected !== "" ? (
                 <LoaderPicker
                   minecraftVersion={selected}
@@ -379,7 +398,7 @@ export default function InstallGame() {
               ) : (
                 <p className="install-hint">
                   <Icon name="layers" size={16} />
-                  <span>先在左侧选一个游戏版本，这里会列出该版本支持的加载器与加载器版本。</span>
+                  <span>{t("install.selectAGameVersionOn")}</span>
                 </p>
               )}
             </Card>
@@ -390,21 +409,21 @@ export default function InstallGame() {
             {running ? (
               <div className="install-progress" aria-live="polite">
                 <div className="install-progress-head">
-                  <span className="install-progress-stage">{stageLabel}</span>
+                <span className="install-progress-stage">{currentStageLabel}</span>
                   <span className="install-progress-pct">{`${percent}%`}</span>
                 </div>
                 <ProgressBar value={percent} />
                 <div className="install-progress-meta">
-                  <span>{`剩余 ${transfer ? formatEta(transfer.etaSeconds) : "—"}`}</span>
+                  <span>{t("install.left", { value: transfer ? formatEta(transfer.etaSeconds) : "—" })}</span>
                   <span>
                     {transfer
                       ? `${formatBytes(transfer.bytesReceived)} / ${formatBytes(transfer.bytesTotal)}`
-                      : "等待进度数据"}
+                      : t("install.waitingForProgress")}
                   </span>
                   <span>{transfer ? `${formatSpeed(transfer.bytesPerSecond)}` : ""}</span>
                   <span>
                     {transfer
-                      ? `${transfer.filesCompleted}/${transfer.filesTotal} 个文件`
+                      ? t("install.files", { filesCompleted: transfer.filesCompleted, filesTotal: transfer.filesTotal })
                       : ""}
                   </span>
                 </div>
@@ -416,17 +435,20 @@ export default function InstallGame() {
               <div className="banner banner-error">
                 <Icon name="error" size={16} />
                 <span>
-                  {`安装失败：${failure}。已下载的文件会保留，检查网络或镜像后重试。`}
+                  {t("install.installFailedDownloadedFilesAre", {
+                    failure: describeCoreError(failureCode) ?? failure,
+                  })}
+                  <CopyDiagnosticsButton code={failureCode} message={failure} />
                 </span>
               </div>
             ) : summary !== null ? (
               <div className="banner banner-success">
                 <Icon name="check" size={16} />
                 <span>
-                  {`安装完成 · ${formatBytes(summary.totalDownloadedBytes)} · ${(
+                  {t("install.installedS2", { value: formatBytes(summary.totalDownloadedBytes), value2: (
                     summary.elapsedMs / 1000
-                  ).toFixed(1)} 秒`}
-                  {summary.warnings.length > 0 ? ` · ${summary.warnings.length} 条警告` : ""}
+                  ).toFixed(1) })}
+                  {summary.warnings.length > 0 ? t("install.warnings", { length: summary.warnings.length }) : ""}
                 </span>
               </div>
             ) : (
@@ -435,7 +457,7 @@ export default function InstallGame() {
                   <span className="install-dock-title">
                     {selected !== "" ? (
                       <>
-                        {"将安装 "}
+                        {t("install.willInstall")}
                         <span className="mono">{selected}</span>
                         {loader !== "vanilla" && (
                           <>
@@ -448,13 +470,16 @@ export default function InstallGame() {
                         )}
                       </>
                     ) : (
-                      "先在左侧选择一个游戏版本"
+                      t("install.selectAGameVersionOn2")
                     )}
                   </span>
                   <span className="install-dock-sub">
                     {selected !== ""
-                      ? `${targetName} · ${loader === "vanilla" ? "原版" : "原版会一起装好"} · 最大内存 ${memory} MB`
-                      : "选好后这里会显示安装摘要，动作按钮只保留一个。"}
+                      ? t(
+                          loader === "vanilla" ? "install.summaryVanilla" : "install.summaryWithLoader",
+                          { target: targetName, memory },
+                        )
+                      : t("install.theInstallSummaryAppearsHere")}
                   </span>
                 </div>
               </div>
@@ -463,16 +488,16 @@ export default function InstallGame() {
             <div className="install-dock-row">
               <span className="install-dock-sub">
                 {running
-                  ? "安装过程中可以切到别的页面，回来还能看到进度。"
-                  : "文件全部来自官方源与镜像，逐个校验。"}
+                  ? t("install.youCanSwitchPagesDuring")
+                  : t("install.allFilesComeFromOfficial")}
               </span>
               {running ? (
                 <Button variant="filled" icon="download" loading disabled>
-                  安装中…
+                  {t("install.installing")}
                 </Button>
               ) : failure !== "" ? (
                 <Button variant="filled" icon="refresh" onClick={() => void install()}>
-                  重试安装
+                  {t("install.retryInstall")}
                 </Button>
               ) : summary !== null ? (
                 <Button
@@ -480,7 +505,7 @@ export default function InstallGame() {
                   icon="grid"
                   onClick={() => navigate("instances")}
                 >
-                  查看实例
+                  {t("install.viewInstance")}
                 </Button>
               ) : (
                 <Button
@@ -489,7 +514,7 @@ export default function InstallGame() {
                   disabled={selected === ""}
                   onClick={() => void install()}
                 >
-                  开始安装
+                  {t("install.startInstall")}
                 </Button>
               )}
             </div>
@@ -510,9 +535,9 @@ function versionKindClass(version: GameVersion): string {
 }
 
 function versionKindLabel(version: GameVersion): string {
-  if (version.lost) return "已失传";
+  if (version.lost) return t("install.lost");
   if (version.eraLabel !== "") return version.eraLabel;
-  if (version.kind === "release") return "正式版";
-  if (version.kind === "snapshot") return "快照";
-  return "旧版";
+  if (version.kind === "release") return t("install.releases");
+  if (version.kind === "snapshot") return t("install.snapshot");
+  return t("install.old");
 }

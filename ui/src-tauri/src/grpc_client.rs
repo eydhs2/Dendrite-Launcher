@@ -175,14 +175,14 @@ impl CoreClient {
             .map_err(status_to_string)
     }
 
-    /// 覆盖「新实例默认值」（全量提交；越界值由 Core 收敛后返回）。
+    /// 覆盖「新实例默认值」与全局默认 Java（全量提交；越界值由 Core 收敛后返回）。
     pub async fn update_instance_defaults(
         &self,
-        defaults: proto::InstanceDefaults,
+        request: proto::UpdateInstanceDefaultsRequest,
     ) -> Result<proto::InstanceDefaults, String> {
         let mut client = CoreServiceClient::new(self.channel.clone());
         client
-            .update_instance_defaults(self.with_token(defaults))
+            .update_instance_defaults(self.with_token(request))
             .await
             .map(|response| response.into_inner())
             .map_err(status_to_string)
@@ -427,13 +427,18 @@ impl CoreClient {
     }
 
     /// 更新实例（提交完整 InstanceInfo；调用方先 get 再改再 update）。
+    ///
+    /// `clear_java_path = true` 表示清空实例自己的 Java、恢复「跟随全局默认 / 自动选择」；
+    /// 为 false 时 `instance.java_path` 的空串仍表示「不修改」（旧语义）。
     pub async fn update_instance(
         &self,
         instance: proto::InstanceInfo,
+        clear_java_path: bool,
     ) -> Result<proto::InstanceInfo, String> {
         let mut client = self.instance_client();
         let request = proto::UpdateInstanceRequest {
             instance: Some(instance),
+            clear_java_path,
         };
         client
             .update_instance(self.with_token(request))

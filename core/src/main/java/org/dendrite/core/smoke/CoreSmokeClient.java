@@ -370,7 +370,7 @@ public final class CoreSmokeClient {
             failures++;
         }
         var clamped = holder.core.withDeadlineAfter(10, TimeUnit.SECONDS)
-                .updateInstanceDefaults(org.dendrite.proto.v1.InstanceDefaults.newBuilder()
+                .updateInstanceDefaults(org.dendrite.proto.v1.UpdateInstanceDefaultsRequest.newBuilder()
                         .setMaxMemoryMb(10)              // 低于下限
                         .setIsolation("shared")
                         .setWindowWidth(10)              // 低于下限
@@ -399,7 +399,8 @@ public final class CoreSmokeClient {
             failures++;
         }
         // 恢复原值，别把临时目录以外的行为搞脏（这里虽然是临时目录，仍保持可复用）
-        holder.core.withDeadlineAfter(10, TimeUnit.SECONDS).updateInstanceDefaults(beforeDefaults);
+        holder.core.withDeadlineAfter(10, TimeUnit.SECONDS)
+                .updateInstanceDefaults(toUpdateDefaultsRequest(beforeDefaults));
 
         // 5) 多游戏目录：清单 → 添加 → 拒绝移除生效目录 → 切换（需重启）
         var dirs = holder.core.withDeadlineAfter(10, TimeUnit.SECONDS)
@@ -753,6 +754,26 @@ public final class CoreSmokeClient {
 
     /** 步骤 11 建立的实例 ID，步骤 12（CurseForge）复用同一个实例。 */
     private static volatile String lastInstanceId;
+
+    /**
+     * 把「读到的默认值」转成「写入请求」，用于测试结束后恢复现场。
+     *
+     * <p>注意不能直接把 {@code InstanceDefaults} 当请求用：写入请求是另一个消息
+     * （多一个 {@code clear_java_path}），这样「空串 = 保持现状」与「显式恢复自动选择」
+     * 才能区分开。
+     */
+    private static org.dendrite.proto.v1.UpdateInstanceDefaultsRequest toUpdateDefaultsRequest(
+            org.dendrite.proto.v1.InstanceDefaults defaults) {
+        return org.dendrite.proto.v1.UpdateInstanceDefaultsRequest.newBuilder()
+                .setMaxMemoryMb(defaults.getMaxMemoryMb())
+                .setIsolation(defaults.getIsolation())
+                .setWindowWidth(defaults.getWindowWidth())
+                .setWindowHeight(defaults.getWindowHeight())
+                .addAllExtraJvmArgs(defaults.getExtraJvmArgsList())
+                .addAllExtraGameArgs(defaults.getExtraGameArgsList())
+                .setJavaPath(defaults.getJavaPath())
+                .build();
+    }
 
     /**
      * 验证 ContentService：Modrinth 搜索 → 版本列表 → 建立实例 → 真实下载并安装一个模组。

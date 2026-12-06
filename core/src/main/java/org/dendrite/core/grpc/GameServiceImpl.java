@@ -10,6 +10,7 @@ import org.dendrite.core.CoreMain;
 import org.dendrite.core.crash.CrashAnalyzer;
 import org.dendrite.core.fs.GameDirectory;
 import org.dendrite.core.java.JavaDiscovery;
+import org.dendrite.core.java.JavaPathResolver;
 import org.dendrite.core.java.JavaRuntimeInfo;
 import org.dendrite.core.java.JavaSuitability;
 import org.dendrite.core.launch.GameProcess;
@@ -84,14 +85,34 @@ public final class GameServiceImpl extends GameServiceGrpc.GameServiceImplBase {
     /** 实例来源；为 null 时退化为「instance_id 即版本 ID」的兼容模式。 */
     private final org.dendrite.core.instance.InstanceStore instanceStore;
 
+    /**
+     * 全局默认 Java 的来源；null 表示没有配置（等价于空串）。
+     *
+     * <p>用 Supplier 而不是直接持有 {@code LauncherConfig}：GameService 只关心
+     * 「此刻的默认 Java 是什么」，不需要知道配置是怎么存、怎么改的；也便于单测注入。
+     */
+    private final java.util.function.Supplier<String> defaultJavaPath;
+
     public GameServiceImpl(GameDirectory game, JavaDiscovery javaDiscovery,
                            CrashAnalyzer crashAnalyzer, AuthServiceImpl authService,
                            org.dendrite.core.instance.InstanceStore instanceStore) {
+        this(game, javaDiscovery, crashAnalyzer, authService, instanceStore, null);
+    }
+
+    /**
+     * @param defaultJavaPath 全局默认 Java 的来源（通常传 {@code launcherConfig::defaultJavaPath}）；
+     *                        null = 没有全局默认（旧调用方与测试路径）
+     */
+    public GameServiceImpl(GameDirectory game, JavaDiscovery javaDiscovery,
+                           CrashAnalyzer crashAnalyzer, AuthServiceImpl authService,
+                           org.dendrite.core.instance.InstanceStore instanceStore,
+                           java.util.function.Supplier<String> defaultJavaPath) {
         this.game = game;
         this.javaDiscovery = javaDiscovery;
         this.crashAnalyzer = crashAnalyzer;
         this.authService = authService;
         this.instanceStore = instanceStore;
+        this.defaultJavaPath = defaultJavaPath;
     }
 
     /** 某个实例是否正在运行（供 InstanceService 判断能否删除）。 */
@@ -190,12 +211,11 @@ public final class GameServiceImpl extends GameServiceGrpc.GameServiceImplBase {
                                                    org.dendrite.core.instance.Instance instance,
                                                    LaunchRequest request,
                                                    LaunchMark mark, Sink sink) {
-        // Java 路径优先级：请求 > 实例配置 > 自动挑选
-        String javaPath = request.getJavaPath();
-        if ((javaPath == null || javaPath.isBlank()) && instance != null) {
-            javaPath = instance.javaPath();
-        }
-        if (javaPath == null || javaPath.isBlank()) {
+        // Java 路径优先级：请求 > 实例配置 > 全局默认 > 自动挑选
+        // （顺序收敛在 JavaPathResolver，这里只负责把来源如实写进日志）
+        JavaPathResolver.Resolution java = resolveJavaPath(request, instance, defaultJavaPath);
+        String javaPath = java.javaPath();
+        if (java.automatic()) {
             // 自动挑选最合适的 Java
             List<JavaRuntimeInfo> runtimes = javaDiscovery.scan(JavaDiscovery.ScanOptions.defaults());
             int required;
@@ -268,6 +288,10 @@ public final class GameServiceImpl extends GameServiceGrpc.GameServiceImplBase {
                 sink.log("[启动器] 自动选择 Java：" + javaPath
                         + "（Java " + best.majorVersion() + "，评分 " + bestScore + "）");
             }
+        } else {
+            // 明确记下来源：以后排查「为什么用了 Java 8 / 为什么不是实例里那个」时，
+            // 只看游戏日志就能判断是实例 pin、全局默认还是请求覆盖起了作用。
+            sink.log("[启动器] 使用" + java.source().label() + "的 Java：" + javaPath);
         }
 
         // ---- 账号 ----
@@ -350,6 +374,22 @@ public final class GameServiceImpl extends GameServiceGrpc.GameServiceImplBase {
                     "无法构造启动命令：" + e.getMessage());
             return null;
         }
+    }
+
+    /**
+     * 启动时的 Java 解析（包内可见：单测直接验证优先级，不必真的拉起游戏进程）。
+     *
+     * @param request 本次启动请求；null 视为「没有临时覆盖」
+     * @param instance 实例；null 视为「没有实例配置」
+     * @param defaultJavaPath 全局默认 Java 来源；null 视为未配置
+     */
+    static JavaPathResolver.Resolution resolveJavaPath(LaunchRequest request,
+                                                       org.dendrite.core.instance.Instance instance,
+                                                       java.util.function.Supplier<String> defaultJavaPath) {
+        String requested = request == null ? "" : request.getJavaPath();
+        String instancePath = instance == null ? "" : instance.javaPath();
+        String globalDefault = defaultJavaPath == null ? "" : defaultJavaPath.get();
+        return JavaPathResolver.resolve(requested, instancePath, globalDefault);
     }
 
     // ------------------------------------------------------------------

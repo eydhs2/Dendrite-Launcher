@@ -11,7 +11,7 @@
 | 前端 | React 19 + TypeScript + Vite | **Material Design 3** 界面：OKLCH 色彩引擎、SVG 图标、可自定义主题 |
 | 通信 | gRPC over HTTP/2（`tonic` ↔ `grpc-java`） | 7 个服务、37 个 RPC；**全部可用** |
 | 核心 | Java 21（无 JavaFX/AWT/Swing） | 下载、加载器安装、游戏启动、崩溃诊断、账号、Modrinth + CurseForge 内容 |
-| 协议 | AGPL-3.0 | |
+| 许可 | 代码 AGPL-3.0；品牌资产 All Rights Reserved（见 [BRAND.md](BRAND.md)） | |
 
 > **当前版本：`1.0.0-beta.3`（构建测试版，未正式发布）**
 > 安装包与便携版在 `dist/`，发行说明见 `dist/RELEASE-NOTES-1.0.0-beta.3.md`；上一版产物归档在 `dist/previous/`。
@@ -249,3 +249,5 @@ DENDRITE_CORE_READY {"port":52341,"pid":8123,"protocol":"v1","token":"ca4c8e22�
 ## 许可
 
 以 **GNU Affero General Public License v3.0** 发布，全文见 [LICENSE](LICENSE)。
+
+**代码 AGPL-3.0；品牌资产 All Rights Reserved（见 [BRAND.md](BRAND.md)）。** 名称 "Dendrite Launcher"、Logo/图标族、视觉母题「信号沿分支传递」、彩蛋文案与 `docs/design/` 中的品牌定义不在 AGPL-3.0 的授权范围内：fork 者发布衍生版时必须替换品牌资产与名称，代码本身仍可继续按 AGPL-3.0 使用与分发（两者不冲突：AGPL 管代码，ARR 管品牌）。名称与标识的使用政策见 [TRADEMARKS.md](TRADEMARKS.md)。

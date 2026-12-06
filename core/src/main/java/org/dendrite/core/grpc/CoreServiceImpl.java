@@ -46,6 +46,7 @@ import org.dendrite.proto.v1.OsFamily;
 import org.dendrite.proto.v1.RemoveGameDirectoryRequest;
 import org.dendrite.proto.v1.SetActiveGameDirectoryRequest;
 import org.dendrite.proto.v1.SystemInfoResponse;
+import org.dendrite.proto.v1.UpdateInstanceDefaultsRequest;
 import org.dendrite.proto.v1.UpdateLauncherSettingsRequest;
 
 import java.io.File;
@@ -318,21 +319,26 @@ public final class CoreServiceImpl extends CoreServiceGrpc.CoreServiceImplBase {
         }
     }
 
-    /** 读「新实例默认值」。 */
+    /** 读「新实例默认值」+ 全局默认 Java。 */
     @Override
     public void getInstanceDefaults(Empty request, StreamObserver<InstanceDefaults> observer) {
-        observer.onNext(toDefaultsProto(launcherConfig.instanceDefaults()));
+        observer.onNext(toDefaultsProto(
+                launcherConfig.instanceDefaults(), launcherConfig.defaultJavaPath()));
         observer.onCompleted();
     }
 
     /**
-     * 覆盖「新实例默认值」。
+     * 覆盖「新实例默认值」与全局默认 Java。
      *
      * <p>全量提交语义：提交什么就是什么。越界的数值由 {@link LauncherConfig} 收敛后再落盘，
      * 并把**生效后的值**回给界面，免得界面显示 99999 MB、实际存的是 65536。
+     *
+     * <p>默认 Java 的三种意图见 {@link UpdateInstanceDefaultsRequest}：
+     * 非空 {@code java_path} = 设为它；{@code clear_java_path} = 恢复「自动选择」；
+     * 两者都为空/假 = **保持现状**（这样旧客户端做全量提交时不会误清用户已选的默认 Java）。
      */
     @Override
-    public void updateInstanceDefaults(InstanceDefaults request,
+    public void updateInstanceDefaults(UpdateInstanceDefaultsRequest request,
                                        StreamObserver<InstanceDefaults> observer) {
         try {
             String isolation = request.getIsolation().trim().toLowerCase(java.util.Locale.ROOT);
@@ -349,13 +355,16 @@ public final class CoreServiceImpl extends CoreServiceGrpc.CoreServiceImplBase {
                     request.getWindowHeight(),
                     request.getExtraJvmArgsList(),
                     request.getExtraGameArgsList()));
+            applyDefaultJava(request);
             launcherConfig.save(configDir.root());
             LauncherConfig.InstanceDefaults effective = launcherConfig.instanceDefaults();
-            LOG.info("新实例默认值已更新：内存 {} MB，隔离 {}，窗口 {}×{}",
+            LOG.info("新实例默认值已更新：内存 {} MB，隔离 {}，窗口 {}×{}；默认 Java：{}",
                     effective.maxMemoryMb(),
                     effective.isolated() ? "isolated" : "shared",
-                    effective.windowWidth(), effective.windowHeight());
-            observer.onNext(toDefaultsProto(effective));
+                    effective.windowWidth(), effective.windowHeight(),
+                    launcherConfig.defaultJavaPath().isBlank()
+                            ? "自动选择" : launcherConfig.defaultJavaPath());
+            observer.onNext(toDefaultsProto(effective, launcherConfig.defaultJavaPath()));
             observer.onCompleted();
         } catch (IllegalArgumentException e) {
             observer.onError(Status.INVALID_ARGUMENT.withDescription(e.getMessage())
@@ -364,6 +373,24 @@ public final class CoreServiceImpl extends CoreServiceGrpc.CoreServiceImplBase {
             LOG.warn("保存新实例默认值失败", e);
             observer.onError(Status.INTERNAL
                     .withDescription("保存设置失败：" + e.getMessage()).asRuntimeException());
+        }
+    }
+
+    /**
+     * 落实「全局默认 Java」的提交语义。
+     *
+     * <p>为什么空串不直接等于清除：{@code UpdateInstanceDefaults} 是全量提交，
+     * 旧客户端根本不认识 {@code java_path}，传空串时本意是「没改这一项」。
+     * 想恢复自动选择必须显式传 {@code clear_java_path=true}。
+     */
+    private void applyDefaultJava(UpdateInstanceDefaultsRequest request) {
+        if (request.getClearJavaPath()) {
+            launcherConfig.clearDefaultJavaPath();
+            return;
+        }
+        String javaPath = request.getJavaPath() == null ? "" : request.getJavaPath().trim();
+        if (!javaPath.isEmpty()) {
+            launcherConfig.setDefaultJavaPath(javaPath);
         }
     }
 
@@ -605,13 +632,17 @@ public final class CoreServiceImpl extends CoreServiceGrpc.CoreServiceImplBase {
         }
     }
 
-    private static InstanceDefaults toDefaultsProto(LauncherConfig.InstanceDefaults defaults) {        return InstanceDefaults.newBuilder()
+    private static InstanceDefaults toDefaultsProto(LauncherConfig.InstanceDefaults defaults,
+                                                    String defaultJavaPath) {
+        return InstanceDefaults.newBuilder()
                 .setMaxMemoryMb(defaults.maxMemoryMb())
                 .setIsolation(defaults.isolated() ? "isolated" : "shared")
                 .setWindowWidth(defaults.windowWidth())
                 .setWindowHeight(defaults.windowHeight())
                 .addAllExtraJvmArgs(defaults.extraJvmArgs())
                 .addAllExtraGameArgs(defaults.extraGameArgs())
+                // 全局默认 Java：空串 = 未设置（启动时自动挑选）
+                .setJavaPath(defaultJavaPath == null ? "" : defaultJavaPath)
                 .build();
     }
 

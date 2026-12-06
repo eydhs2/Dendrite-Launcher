@@ -32,6 +32,7 @@ import {
   useSnackbar,
 } from "../ui";
 import { PlayerHead } from "../PlayerHead";
+import { t, type MessageKey } from "../i18n";
 
 /**
  * 账户（对应 HMCL 账户页）：微软正版 + 离线账户 + 外置认证（authlib-injector）。
@@ -60,13 +61,13 @@ export default function Accounts() {
   const openAddOffline = () => {
     const state = { name: "" };
     dialog.showDialog({
-      title: "添加离线账户",
-      subtitle: "UUID 由用户名派生（与官方启动器/HMCL 规则一致），存档互通。",
+      title: t("accounts.addOfflineAccount"),
+      subtitle: t("accounts.theUuidIsDerivedFrom"),
       width: 480,
       children: (
         <div className="dialog-form">
           <TextField
-            label="用户名"
+            label={t("accounts.username")}
             autoFocus
             defaultValue={state.name}
             onChange={(event) => (state.name = event.target.value)}
@@ -75,23 +76,23 @@ export default function Accounts() {
         </div>
       ),
       actions: [
-        { label: "取消", variant: "text" },
+        { label: t("accounts.cancel"), variant: "text" },
         {
-          label: "添加",
+          label: t("accounts.add"),
           icon: "plus",
           autoFocus: true,
           onClick: () => {
             const name = state.name.trim();
             if (!name) {
-              notify("用户名不能为空", "error");
+              notify(t("accounts.usernameCanTBeEmpty"), "error");
               return;
             }
             void addOfflineAccount(name)
               .then(() => {
-                notify(`已添加 ${name}`);
+                notify(t("accounts.added", { name: name }));
                 void reloadAccounts();
               })
-              .catch((error) => notify(`添加失败：${String(error)}`, "error"));
+              .catch((error) => notify(t("accounts.couldnTAdd", { value: String(error) }), "error"));
           },
         },
       ],
@@ -101,8 +102,8 @@ export default function Accounts() {
   const openAddServer = () => {
     const state = { root: "", name: "" };
     dialog.showDialog({
-      title: "添加外置认证服务器",
-      subtitle: "填入 Yggdrasil API Root（authlib-injector 服务器的 yggdrasil 接口地址）。",
+      title: t("accounts.addExternalAuthServer"),
+      subtitle: t("accounts.yggdrasilApiRootTheAuthlib"),
       width: 480,
       children: (
         <div className="dialog-form">
@@ -115,32 +116,32 @@ export default function Accounts() {
             icon="globe"
           />
           <TextField
-            label="显示名（可选）"
-            placeholder="留空自动读取服务器名称"
+            label={t("accounts.displayNameOptional")}
+            placeholder={t("accounts.leaveBlankToReadThe")}
             defaultValue={state.name}
             onChange={(event) => (state.name = event.target.value)}
           />
-          <p className="dialog-help">登记时会联网探测服务器元数据；之后即可用该服务器的账号登录。</p>
+          <p className="dialog-help">{t("accounts.registeringProbesTheServerMetadata")}</p>
         </div>
       ),
       actions: [
-        { label: "取消", variant: "text" },
+        { label: t("accounts.cancel"), variant: "text" },
         {
-          label: "登记服务器",
+          label: t("accounts.registerServer"),
           icon: "server",
           autoFocus: true,
           onClick: () => {
             const root = state.root.trim();
             if (!/^https?:\/\//.test(root)) {
-              notify("请输入以 http(s):// 开头的 API Root", "error");
+              notify(t("accounts.enterAnApiRootStarting"), "error");
               return;
             }
             void addExternalServer(root, state.name.trim() || undefined)
               .then((server) => {
-                notify(`已登记 ${server.name}`);
+                notify(t("accounts.registered", { name: server.name }));
                 loadServers();
               })
-              .catch((error) => notify(`登记失败：${String(error)}`, "error"));
+              .catch((error) => notify(t("accounts.registrationFailed", { value: String(error) }), "error"));
           },
         },
       ],
@@ -158,70 +159,69 @@ export default function Accounts() {
    */
   const openMicrosoftLogin = () => {
     const close = dialog.showDialog({
-      title: "微软正版登录",
-      subtitle: "标准 OAuth 两种流程：浏览器登录完成后自动回到启动器，不用复制任何东西。",
+      title: t("accounts.microsoftSignIn"),
+      subtitle: t("accounts.twoStandardOauthFlowsThe"),
       width: 560,
       children: (
         <MicrosoftLoginWizard
           onSuccess={(account) => {
-            notify(`欢迎，${account.username}`);
+            notify(t("accounts.welcome", { username: account.username }));
             void reloadAccounts();
             close();
           }}
         />
       ),
-      actions: [{ label: "关闭", variant: "text" }],
+      actions: [{ label: t("accounts.close"), variant: "text" }],
     });
   };
 
   const openLogin = (server: ExternalServer) => {
     const state = { username: "", password: "" };
     dialog.showDialog({
-      title: `登录 ${server.name}`,
+      title: t("accounts.signInTo", { name: server.name }),
       subtitle: server.apiRoot,
       width: 480,
       children: (
         <div className="dialog-form">
           <TextField
-            label="用户名 / 邮箱"
+            label={t("accounts.usernameEmail")}
             autoFocus
             defaultValue={state.username}
             onChange={(event) => (state.username = event.target.value)}
             icon="user"
           />
           <TextField
-            label="密码"
+            label={t("accounts.password")}
             type="password"
             defaultValue={state.password}
             onChange={(event) => (state.password = event.target.value)}
             icon="key"
           />
           <p className="dialog-help">
-            密码只发送给该服务器（Yggdrasil authenticate）；令牌由 Core 保管，界面不会显示。
-            没有账号？
+            {t("accounts.thePasswordIsSentOnly")}
             <a className="selectable" href={server.registerUrl} target="_blank" rel="noreferrer">
-              前往注册
+              {t("accounts.signUp")}
             </a>
           </p>
         </div>
       ),
       actions: [
-        { label: "取消", variant: "text" },
+        { label: t("accounts.cancel"), variant: "text" },
         {
-          label: "登录",
+          label: t("accounts.signIn"),
           icon: "key",
           autoFocus: true,
           onClick: () => {
             if (!state.username.trim() || !state.password) {
-              notify("请填写用户名与密码", "error");
+              notify(t("accounts.enterAUsernameAndPassword"), "error");
               return;
             }
             void addExternalAccount(server.apiRoot, state.username.trim(), state.password)
               .then((account) => {
-                notify(`欢迎，${account.username}`);
+                notify(t("accounts.welcome", { username: account.username }));
                 void reloadAccounts();
               })
-              .catch((error) => notify(`登录失败：${String(error)}`, "error"));
+              .catch((error) => notify(t("accounts.signInFailed", { value: String(error) }), "error"));
           },
         },
       ],
@@ -230,18 +230,18 @@ export default function Accounts() {
 
   return (
     <PageShell
-      title="账户"
-      subtitle="微软正版、离线账户与 authlib-injector 外置认证；令牌只在 Core 内，界面永远看不到。"
+      title={t("accounts.accounts")}
+      subtitle={t("accounts.microsoftOfflineAndExternalAuth")}
       actions={
         <>
           <Button variant="text" icon="server" onClick={openAddServer}>
-            添加认证服务器
+            {t("accounts.addAuthServer")}
           </Button>
           <Button variant="outlined" icon="user" onClick={openAddOffline}>
-            添加离线账户
+            {t("accounts.addOfflineAccount")}
           </Button>
           <Button variant="filled" icon="shield" onClick={openMicrosoftLogin}>
-            微软正版登录
+            {t("accounts.microsoftSignIn")}
           </Button>
         </>
       }
@@ -249,23 +249,23 @@ export default function Accounts() {
       <div className="accounts-layout">
         <section className="accounts-section">
           <SectionHeader
-            title="账户列表"
+            title={t("accounts.accountList")}
             count={accounts.length > 0 ? String(accounts.length) : undefined}
-            subtitle="当前使用的账户决定启动游戏时的身份与皮肤。"
+            subtitle={t("accounts.theActiveAccountDeterminesYour")}
           />
           <Card>
             {accounts.length === 0 ? (
               <DesignEmptyState
-                title="还没有账户"
-                description="用微软账号登录可用正版皮肤与联机；不想登录就加一个离线账户，存档与联机都不受影响。"
+                title={t("accounts.noAccountsYet")}
+                description={t("accounts.aMicrosoftAccountGivesOfficial")}
                 action={
                   <Button variant="filled" icon="shield" onClick={openMicrosoftLogin}>
-                    微软正版登录
+                    {t("accounts.microsoftSignIn")}
                   </Button>
                 }
                 secondaryAction={
                   <Button variant="text" icon="user" onClick={openAddOffline}>
-                    添加离线账户
+                    {t("accounts.addOfflineAccount")}
                   </Button>
                 }
               />
@@ -279,10 +279,10 @@ export default function Accounts() {
                     onRefresh={async () => {
                       try {
                         await refreshAccount(account.accountId);
-                        notify(`已刷新 ${account.username} 的令牌`);
+                        notify(t("accounts.refreshedTheTokenFor", { username: account.username }));
                         void reloadAccounts();
                       } catch (error) {
-                        notify(`刷新失败：${String(error)}`, "error");
+                        notify(t("accounts.refreshFailed", { value: String(error) }), "error");
                       }
                     }}
                   />
@@ -294,19 +294,19 @@ export default function Accounts() {
 
         <section className="accounts-section">
           <SectionHeader
-            title="外置认证服务器"
+            title={t("accounts.externalAuthServers")}
             count={servers && servers.length > 0 ? String(servers.length) : undefined}
-            subtitle="authlib-injector 站点（如 LittleSkin）：登记后可用该站账号登录。"
+            subtitle={t("accounts.authlibInjectorSitesEG")}
           />
           <Card>
-            {servers === null && <LoadingState label="正在读取已登记的认证服务器…" rows={2} />}
+            {servers === null && <LoadingState label={t("accounts.loadingRegisteredAuthServers")} rows={2} />}
             {servers !== null && servers.length === 0 && (
               <DesignEmptyState
-                title="尚未登记服务器"
-                description="把 LittleSkin 等外置认证站的 API Root 登记到这里，就能用该站账号登录。"
+                title={t("accounts.noServersRegistered")}
+                description={t("accounts.registerTheApiRootOf")}
                 action={
                   <Button variant="outlined" icon="server" onClick={openAddServer}>
-                    添加认证服务器
+                    {t("accounts.addAuthServer")}
                   </Button>
                 }
               />
@@ -321,9 +321,9 @@ export default function Accounts() {
                       <span className="server-title">
                         {server.name}
                         {server.reachable ? (
-                          <Badge tone="success">可达</Badge>
+                          <Badge tone="success">{t("accounts.reachable")}</Badge>
                         ) : (
-                          <Badge tone="danger">不可达</Badge>
+                          <Badge tone="danger">{t("accounts.unreachable")}</Badge>
                         )}
                       </span>
                     }
@@ -331,17 +331,17 @@ export default function Accounts() {
                     trailing={
                       <span className="row-actions">
                         <Button variant="text" icon="key" onClick={() => openLogin(server)}>
-                          登录
+                          {t("accounts.signIn")}
                         </Button>
                         <IconButton
                           icon="trash"
-                          label="移除服务器"
+                          label={t("accounts.removeServer")}
                           onClick={() =>
                             void dialog
                               .confirm({
-                                title: `移除 ${server.name}`,
-                                message: "只移除登记信息，不影响已登录的账户。",
-                                confirmLabel: "移除",
+                                title: t("accounts.remove", { name: server.name }),
+                                message: t("accounts.removesTheRegistrationOnlySigned"),
+                                confirmLabel: t("accounts.remove2"),
                                 danger: true,
                               })
                               .then((yes) => {
@@ -376,7 +376,7 @@ function MicrosoftLoginWizard({ onSuccess }: { onSuccess: (account: Account) => 
   const [checking, setChecking] = useState(true);
   const [flow, setFlow] = useState<MicrosoftLoginFlow>("loopback");
   const [phase, setPhase] = useState<"idle" | "running" | "failed">("idle");
-  const [status, setStatus] = useState("准备就绪，点「开始登录」会打开浏览器。");
+  const [status, setStatus] = useState(t("accounts.readyClickingStartSignIn"));
   const [browserUrl, setBrowserUrl] = useState("");
   const [userCode, setUserCode] = useState("");
   const [verifyUri, setVerifyUri] = useState("");
@@ -406,34 +406,34 @@ function MicrosoftLoginWizard({ onSuccess }: { onSuccess: (account: Account) => 
     switch (event.kind) {
       case "browser":
         setBrowserUrl(event.url ?? "");
-        setStatus("已在浏览器打开微软登录页：登录完成后会自动回到启动器，不用复制任何东西。");
+        setStatus(t("accounts.openedTheMicrosoftSignIn"));
         if (event.url) {
           void openExternalUrl(event.url).catch(() =>
-            notify("没能自动打开浏览器，请手动点「重新打开」", "error"),
+            notify(t("accounts.couldnTOpenTheBrowser"), "error"),
           );
         }
         break;
       case "deviceCode":
         setUserCode(event.userCode ?? "");
         setVerifyUri(event.verificationUri ?? "");
-        setStatus(`在浏览器里打开下面的地址，输入代码 ${event.userCode ?? ""}。`);
+        setStatus(t("accounts.openTheAddressBelowIn", { value: event.userCode ?? "" }));
         if (event.verificationUri) {
           void openExternalUrl(event.verificationUri).catch(() => {});
         }
         break;
       case "progress":
-        setStatus(event.message ?? "正在登录…");
+        setStatus(event.message ?? t("accounts.signingIn"));
         break;
       case "account":
         if (event.account) {
           setPhase("idle");
-          setStatus("登录成功。");
+          setStatus(t("accounts.signedIn"));
           onSuccess(event.account);
         }
         break;
       case "error":
         setPhase("failed");
-        setError(event.errorMessage ?? event.message ?? "登录失败");
+        setError(event.errorMessage ?? event.message ?? t("accounts.signInFailed2"));
         break;
       default:
         break;
@@ -447,7 +447,7 @@ function MicrosoftLoginWizard({ onSuccess }: { onSuccess: (account: Account) => 
     setError("");
     setUserCode("");
     setBrowserUrl("");
-    setStatus(flow === "deviceCode" ? "正在获取设备码…" : "正在启动本机回调端口…");
+    setStatus(flow === "deviceCode" ? t("accounts.gettingADeviceCode") : t("accounts.startingTheLocalCallbackPort"));
     void startMicrosoftLogin({ flow, timeoutSeconds: 300 }, handleEvent).catch((e) => {
       startedRef.current = false;
       setPhase("failed");
@@ -458,7 +458,7 @@ function MicrosoftLoginWizard({ onSuccess }: { onSuccess: (account: Account) => 
   if (checking) {
     return (
       <div className="msa-wizard">
-        <LoadingState label="正在读取登录配置…" rows={2} />
+        <LoadingState label={t("accounts.loadingSignInSettings")} rows={2} />
       </div>
     );
   }
@@ -469,34 +469,33 @@ function MicrosoftLoginWizard({ onSuccess }: { onSuccess: (account: Account) => 
         <div className="banner banner-warning">
           <Icon name="key" size={16} />
           <span>
-            还没有配置 Azure 应用 ID。微软已经拦停「借别家启动器 client id + 手动粘贴授权码」的旧做法，
-            所以现在必须用你自己的应用；而自建应用又要 Xbox 开发者计划获批才能登录 Minecraft。
+            {t("accounts.noAzureApplicationIdConfigured")}
           </span>
         </div>
-        <div className="msa-section-title">注册一个 Azure 应用（6 步）</div>
+        <div className="msa-section-title">{t("accounts.registerAnAzureApp6")}</div>
         <ol className="msa-steps">
           <li>
-            打开 <code className="selectable">portal.azure.com</code> → 「Microsoft Entra ID」→
-            「应用注册」→「新注册」。
+            {t("accounts.open")} <code className="selectable">portal.azure.com</code> {t("accounts.thenGoToMicrosoftEntra")}
           </li>
           <li>
-            支持的账户类型选最后一个：<strong>仅个人 Microsoft 账户</strong>
-            （选错会拿不到 Xbox 身份）。
+            {t("accounts.forSupportedAccountTypesChoose")}<strong>{t("accounts.personalMicrosoftAccountsOnly")}</strong>
+            {t("accounts.theWrongChoiceGivesNo")}
           </li>
           <li>
-            重定向 URI 平台选 <strong>「移动和桌面应用程序」</strong>，填
-            <code className="selectable"> http://localhost </code>。
+            {t("accounts.forTheRedirectUriPlatform")} <strong>{t("accounts.mobileAndDesktopApplications")}</strong>{t("accounts.andFillIn")}
+            <code className="selectable"> http://localhost </code>
+            {t("common.punctPeriod")}
           </li>
           <li>
-            「身份验证」页把 <strong>「允许公共客户端流」</strong> 勾上（不勾会回
-            AADSTS7000218）。
+            {t("accounts.onTheAuthenticationPageEnable")} <strong>{t("accounts.allowPublicClientFlows")}</strong> {t("accounts.otherwiseYouLlGetAadsts7000218")}
           </li>
           <li>
-            <strong>申请 Xbox 开发者计划（ID@Xbox）并通过</strong> —— 这一步才决定
-            <code>XboxLive.signin</code> 能不能用；没获批时登录会止步于
-            <code> 403 Invalid app registration</code>。
+            <strong>{t("accounts.applyForAndPassThe")}</strong> {t("accounts.thisStepDecides")}
+            <code>XboxLive.signin</code> {t("accounts.whetherItWorksWithoutApproval")}
+            <code> 403 Invalid app registration</code>
+            {t("common.punctPeriod")}
           </li>
-          <li>把「应用程序(客户端) ID」这串 GUID 填到 设置 → 账户。</li>
+          <li>{t("accounts.pasteTheApplicationClientId")}</li>
         </ol>
         <div className="msa-links">
           <Button
@@ -506,29 +505,29 @@ function MicrosoftLoginWizard({ onSuccess }: { onSuccess: (account: Account) => 
               void openExternalUrl("https://developer.microsoft.com/games/publish").catch(() => {})
             }
           >
-            Xbox 开发者计划
+            {t("accounts.xboxDeveloperProgram")}
           </Button>
           <Button
             variant="text"
             icon="external"
             onClick={() => void openExternalUrl("https://aka.ms/AppRegInfo").catch(() => {})}
           >
-            应用注册说明
+            {t("accounts.appRegistrationHelp")}
           </Button>
           <Button
             variant="text"
             icon="external"
             onClick={() => void openExternalUrl("https://portal.azure.com").catch(() => {})}
           >
-            Azure 门户
+            {t("accounts.azurePortal")}
           </Button>
         </div>
         <div className="msa-foot">
           <span className="msa-note">
-            在获批之前，离线账户与外置认证（LittleSkin 等）照常可用 —— 只是没有正版皮肤。
+            {t("accounts.untilApprovedOfflineAccountsAnd")}
           </span>
           <Button icon="settings" onClick={() => navigate({ page: "settings", tab: "accounts" })}>
-            去设置里填写
+            {t("accounts.fillItInSettings")}
           </Button>
         </div>
       </div>
@@ -546,9 +545,9 @@ function MicrosoftLoginWizard({ onSuccess }: { onSuccess: (account: Account) => 
           disabled={phase === "running"}
         >
           <span className="msa-flow-title">
-            <Icon name="globe" size={16} /> 本机自动回调（推荐）
+            <Icon name="globe" size={16} /> {t("accounts.localCallbackRecommended")}
           </span>
-          <span className="msa-flow-hint">浏览器登录完自动回来，不用抄任何东西</span>
+          <span className="msa-flow-hint">{t("accounts.returnsAutomaticallyAfterBrowserSign")}</span>
         </button>
         <button
           type="button"
@@ -558,9 +557,9 @@ function MicrosoftLoginWizard({ onSuccess }: { onSuccess: (account: Account) => 
           disabled={phase === "running"}
         >
           <span className="msa-flow-title">
-            <Icon name="key" size={16} /> 设备码
+            <Icon name="key" size={16} /> {t("accounts.deviceCode")}
           </span>
-          <span className="msa-flow-hint">浏览器里输一次短码；本机回调被拦时用这个</span>
+          <span className="msa-flow-hint">{t("accounts.enterAShortCodeIn")}</span>
         </button>
       </div>
 
@@ -573,7 +572,7 @@ function MicrosoftLoginWizard({ onSuccess }: { onSuccess: (account: Account) => 
 
       {userCode && (
         <div className="msa-code">
-          <span className="msa-code-label">在浏览器里输入这个代码</span>
+          <span className="msa-code-label">{t("accounts.enterThisCodeInThe")}</span>
           <code className="msa-code-value selectable tabular">{userCode}</code>
           <div className="msa-links">
             <Button
@@ -582,11 +581,11 @@ function MicrosoftLoginWizard({ onSuccess }: { onSuccess: (account: Account) => 
               onClick={() => {
                 void navigator.clipboard
                   ?.writeText(userCode)
-                  .then(() => notify("设备码已复制"))
-                  .catch(() => notify("复制失败，请手动选择文本", "error"));
+                  .then(() => notify(t("accounts.deviceCodeCopied")))
+                  .catch(() => notify(t("accounts.copyFailedSelectTheText"), "error"));
               }}
             >
-              复制代码
+              {t("accounts.copyCode")}
             </Button>
             {verifyUri && (
               <Button
@@ -594,7 +593,7 @@ function MicrosoftLoginWizard({ onSuccess }: { onSuccess: (account: Account) => 
                 icon="external"
                 onClick={() => void openExternalUrl(verifyUri).catch(() => {})}
               >
-                打开 {verifyUri.replace(/^https?:\/\//, "")}
+                {t("accounts.open2", { value: verifyUri.replace(/^https?:\/\//, "") })}
               </Button>
             )}
           </div>
@@ -603,7 +602,7 @@ function MicrosoftLoginWizard({ onSuccess }: { onSuccess: (account: Account) => 
 
       {browserUrl && (
         <div className="msa-url">
-          <span className="msa-code-label">登录页地址（没自动打开就点右边）</span>
+          <span className="msa-code-label">{t("accounts.signInUrlUseThe")}</span>
           <code className="selectable">{browserUrl}</code>
           <div className="msa-links">
             <Button
@@ -611,7 +610,7 @@ function MicrosoftLoginWizard({ onSuccess }: { onSuccess: (account: Account) => 
               icon="external"
               onClick={() => void openExternalUrl(browserUrl).catch(() => {})}
             >
-              重新打开
+              {t("accounts.reopen")}
             </Button>
           </div>
         </div>
@@ -633,14 +632,14 @@ function MicrosoftLoginWizard({ onSuccess }: { onSuccess: (account: Account) => 
               void openExternalUrl("https://developer.microsoft.com/games/publish").catch(() => {})
             }
           >
-            去看 Xbox 开发者计划
+            {t("accounts.viewTheXboxDeveloperProgram")}
           </Button>
           <Button
             variant="text"
             icon="external"
             onClick={() => void openExternalUrl("https://aka.ms/AppRegInfo").catch(() => {})}
           >
-            应用注册说明
+            {t("accounts.appRegistrationHelp")}
           </Button>
         </div>
       )}
@@ -648,8 +647,8 @@ function MicrosoftLoginWizard({ onSuccess }: { onSuccess: (account: Account) => 
       <div className="msa-foot">
         <span className="msa-note">
           {phase === "running"
-            ? "等待浏览器完成授权…（最多等 5 分钟）"
-            : "令牌只保存在本机 Core 内，界面永远看不到；登录后长期无需重复登录，到期会自动续期。"}
+            ? t("accounts.waitingForBrowserAuthorizationUp")
+            : t("accounts.tokensAreKeptInThe")}
         </span>
         <Button
           icon={phase === "failed" ? "refresh" : "play"}
@@ -661,17 +660,17 @@ function MicrosoftLoginWizard({ onSuccess }: { onSuccess: (account: Account) => 
             begin();
           }}
         >
-          {phase === "failed" ? "重试" : "开始登录"}
+          {phase === "failed" ? t("accounts.retry") : t("accounts.startSignIn")}
         </Button>
       </div>
     </div>
   );
 }
 
-const KIND_LABELS: Record<string, string> = {
-  offline: "离线",
-  microsoft: "微软",
-  external: "外置",
+const KIND_LABELS: Record<string, MessageKey> = {
+  offline: "accounts.kindOffline",
+  microsoft: "accounts.kindMicrosoft",
+  external: "accounts.kindExternal",
 };
 
 function AccountRow({
@@ -694,11 +693,11 @@ function AccountRow({
       <span className="account-row-main">
         <span className="account-row-name">
           {account.username}
-          {account.isActive && <Badge tone="primary">当前使用</Badge>}
-          {!account.tokenValid && <Badge tone="danger">令牌失效</Badge>}
+          {account.isActive && <Badge tone="primary">{t("accounts.inUse")}</Badge>}
+          {!account.tokenValid && <Badge tone="danger">{t("accounts.tokenExpired")}</Badge>}
         </span>
         <span className="account-row-meta">
-          {KIND_LABELS[account.kind] ?? account.kind}
+                  {KIND_LABELS[account.kind] ? t(KIND_LABELS[account.kind]) : account.kind}
           {account.serverName && ` · ${account.serverName}`} · UUID{" "}
           <span className="mono selectable">{account.uuid}</span>
         </span>
@@ -711,32 +710,32 @@ function AccountRow({
             onClick={() =>
               void setActiveAccount(account.accountId)
                 .then(onChanged)
-                .then(() => notify(`已切换到 ${account.username}`))
-                .catch((error) => notify(`切换失败：${String(error)}`, "error"))
+                .then(() => notify(t("accounts.switchedTo", { username: account.username })))
+                .catch((error) => notify(t("accounts.switchFailed", { value: String(error) }), "error"))
             }
           >
-            设为主用
+            {t("accounts.setAsActive")}
           </Button>
         )}
         {account.kind !== "offline" && (
-          <IconButton icon="refresh" label="刷新令牌" onClick={() => void onRefresh()} />
+          <IconButton icon="refresh" label={t("accounts.refreshToken")} onClick={() => void onRefresh()} />
         )}
         <IconButton
           icon="trash"
-          label="移除"
+          label={t("accounts.remove2")}
           onClick={() =>
             void dialog
               .confirm({
-                title: `移除账户 ${account.username}`,
-                message: "只移除启动器里的登录信息，不影响服务器上的账号。",
-                confirmLabel: "移除",
+                title: t("accounts.removeAccount", { username: account.username }),
+                message: t("accounts.removesOnlyTheLauncherS"),
+                confirmLabel: t("accounts.remove2"),
                 danger: true,
               })
               .then((yes) => {
                 if (yes) {
                   void removeAccount(account.accountId)
                     .then(onChanged)
-                    .catch((error) => notify(`移除失败：${String(error)}`, "error"));
+                    .catch((error) => notify(t("accounts.removeFailed", { value: String(error) }), "error"));
                 }
               })
           }

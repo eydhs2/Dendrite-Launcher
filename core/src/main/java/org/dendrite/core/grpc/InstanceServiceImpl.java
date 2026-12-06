@@ -179,11 +179,17 @@ public final class InstanceServiceImpl extends InstanceServiceGrpc.InstanceServi
                     == InstanceIsolationMode.INSTANCE_ISOLATION_MODE_SHARED
                     ? GameDirectory.Isolation.SHARED : base.isolation();
 
+            // Java：clear_java_path 是「显式清空」（恢复跟随全局默认 / 自动选择）；
+            // 不传时保持历史语义——空串 = 不修改，避免旧客户端整包提交误清清实例 pin。
+            String javaPath = request.getClearJavaPath()
+                    ? ""
+                    : patch.getJavaPath().isBlank() ? base.javaPath() : patch.getJavaPath();
+
             Instance updated = new Instance(
                     base.id(),
                     patch.getName().isBlank() ? base.name() : patch.getName(),
                     base.versionId(),
-                    patch.getJavaPath().isBlank() ? base.javaPath() : patch.getJavaPath(),
+                    javaPath,
                     patch.getMaxMemoryMb() > 0 ? patch.getMaxMemoryMb() : base.maxMemoryMb(),
                     patch.getMinMemoryMb() >= 0 ? patch.getMinMemoryMb() : base.minMemoryMb(),
                     patch.getGameWindowWidth() > 0 ? patch.getGameWindowWidth() : base.windowWidth(),
@@ -202,7 +208,8 @@ public final class InstanceServiceImpl extends InstanceServiceGrpc.InstanceServi
 
             store.put(updated);
             ensureInstanceDirs(updated);
-            LOG.info("已更新实例：{}", updated.id());
+            LOG.info("已更新实例：{}（Java：{}）", updated.id(),
+                    updated.javaPath().isBlank() ? "自动选择" : updated.javaPath());
             observer.onNext(toProto(updated));
             observer.onCompleted();
         } catch (RuntimeException e) {

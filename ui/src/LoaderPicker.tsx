@@ -3,6 +3,7 @@ import { listLoaderVersions, listLoaders, type LoaderDescriptor, type LoaderVers
 import { peek } from "./cache";
 import { Icon } from "./icons";
 import { Select, Skeleton } from "./ui";
+import { t } from "./i18n";
 
 /** 一个加载器在当前 MC 版本下的可用性。 */
 interface Availability {
@@ -89,11 +90,11 @@ export function useLoaderAvailability(minecraftVersion: string) {
         reason: isVanilla
           ? ""
           : !loader.installImplemented
-            ? "已收录，暂不支持自动安装"
+            ? t("loader.listedButAutomaticInstallIsn")
             : state?.error
-              ? `探测失败：${state.error}`
+              ? t("loader.checkFailed", { error: state.error })
               : state?.checked && state.versions.length === 0
-                ? `该版本没有 ${loader.displayName}`
+                ? t("loader.hasNoBuildsForThis", { displayName: loader.displayName })
                 : "",
       };
     });
@@ -137,17 +138,17 @@ export function LoaderPicker({
   return (
     <div className="loader-picker">
       <div className="loader-picker-head">
-        <span className="setting-label">游戏加载器</span>
+        <span className="setting-label">{t("loader.gameLoader")}</span>
         <div className="chip-wrap">
           <button
             type="button"
             className="chip chip-action"
             onClick={() => setExpanded((value) => !value)}
           >
-            {expanded ? "收起已收录清单" : `已收录 ${options.length} 个加载器`}
+            {expanded ? t("loader.collapseSupportedLoaders") : t("loader.loadersSupported", { length: options.length })}
           </button>
-          <button type="button" className="chip chip-action" onClick={retry} title="重新探测可用版本（绕过缓存）">
-            重新检测
+          <button type="button" className="chip chip-action" onClick={retry} title={t("loader.reCheckAvailableVersionsBypasses")}>
+            {t("loader.reCheck")}
           </button>
         </div>
       </div>
@@ -163,7 +164,7 @@ export function LoaderPicker({
                 type="button"
                 className={`loader-option${selected ? " selected" : ""}${disabled ? " disabled" : ""}`}
                 disabled={disabled}
-                title={option.descriptor.caveats.join("；") || option.descriptor.installNotes}
+                title={option.descriptor.caveats.join(t("common.punctSemicolon")) || option.descriptor.installNotes}
                 onClick={() => {
                   const first = option.versions[0]?.version ?? "";
                   onChange(option.descriptor.id, first);
@@ -174,8 +175,8 @@ export function LoaderPicker({
                   {option.reason
                     ? option.reason
                     : option.checked
-                      ? `${option.versions.length} 个版本`
-                      : "检测中…"}
+                      ? t("loader.versions", { length: option.versions.length })
+                      : t("loader.checking")}
                 </span>
                 {selected && <Icon name="check" size={14} />}
               </button>
@@ -199,14 +200,14 @@ export function LoaderPicker({
 
       {value !== "vanilla" && current.versions.length > 0 && (
         <Select
-          label={`${current.descriptor.displayName} 版本`}
+          label={t("loader.version", { displayName: current.descriptor.displayName })}
           value={version || current.versions[0].version}
           onChange={(event) => onChange(value, event.target.value)}
         >
           {current.versions.map((item) => (
             <option key={item.version} value={item.version}>
               {item.version}
-              {item.isRecommended ? "（推荐）" : ""}
+              {item.isRecommended ? t("loader.recommended") : ""}
               {item.note ? ` · ${item.note}` : ""}
             </option>
           ))}

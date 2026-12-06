@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Logo } from "../Logo";
+import { DendriteBranch } from "../assets/brand/DendriteMotif";
 
 /**
  * EmptyState —— 空态。
@@ -32,7 +32,8 @@ export function EmptyState({
   return (
     <div className={`ds-empty${className ? ` ${className}` : ""}`} role="status">
       <div className="ds-empty-mark" aria-hidden="true">
-        {mark ?? <Logo size={48} />}
+        {/* M7 品牌母题：空态插画 = 低对比树突线稿（「信号还没来」），不再用 Logo。 */}
+        {mark ?? <DendriteBranch mode="empty" width={96} height={32} />}
       </div>
       <div className="ds-empty-title">{title}</div>
       {description !== undefined && <div className="ds-empty-desc">{description}</div>}

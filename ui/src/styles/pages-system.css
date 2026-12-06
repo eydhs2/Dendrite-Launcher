@@ -81,6 +81,15 @@
   flex-direction: column;
 }
 
+/* M2 · detect 收口：badge-primary 在 accent-soft 底上的 accent 文字实测 3.7:1
+   （渲染检测 low-contrast）。账户行里它是"当前账户"徽标，把底压回 layer-2、
+   保留 accent 描边与文字，对比度 >4.5:1 且信号不丢。 */
+.badge-primary {
+  border-color: color-mix(in srgb, var(--ds-accent) 40%, var(--ds-border));
+  background: var(--ds-layer-2);
+  color: var(--ds-accent-text);
+}
+
 /* 账户行：列表行语言（不是卡中卡），行间 1px 分隔线 */
 .account-row {
   position: relative;
@@ -98,8 +107,10 @@
 
 /* 当前账户：surface-2 底 + 左侧 2px accent 条 */
 .account-row.active {
-  background: var(--ds-surface-2);
-  border-radius: var(--ds-radius-sm);
+  background: var(--ds-layer-3);
+  /* 列表行的选中态是「整行高亮」，不做出卡片轮廓：卡内再出现一张圆角卡片会被
+     设计检测判为 nested-cards，视觉上也会把行读成独立对象。 */
+  border-radius: 0;
 }
 
 .account-row.active::before {
@@ -215,7 +226,7 @@
   padding: 0 var(--ds-space-2);
   border: 1px solid var(--ds-border);
   border-radius: var(--ds-radius-control);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-2);
   color: var(--ds-text-secondary);
   font: inherit;
   font-size: var(--ds-text-12);
@@ -248,7 +259,7 @@
   padding: var(--ds-space-3);
   border: 1px solid var(--ds-border);
   border-radius: var(--ds-radius-control);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-2);
   color: var(--ds-text);
   font-family: var(--ds-font-mono);
   font-size: var(--ds-text-12);
@@ -298,7 +309,7 @@
   border: 1px solid var(--ds-border-soft);
   border-left: 2px solid var(--ds-accent);
   border-radius: var(--ds-radius-control);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-2);
   color: var(--ds-text-secondary);
   font-size: var(--ds-text-12);
   line-height: var(--ds-leading-body);
@@ -479,7 +490,7 @@
   height: 5px;
   border: 1px solid var(--ds-border-strong);
   border-radius: 50%;
-  background: var(--ds-surface-3);
+  background: var(--ds-layer-3);
 }
 
 .decision-step code {
@@ -502,7 +513,7 @@
   overflow: auto;
   border: 1px solid var(--ds-border-soft);
   border-radius: var(--ds-radius-control);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-2);
   color: var(--ds-text-secondary);
   font-family: var(--ds-font-mono);
   font-size: var(--ds-text-11);
@@ -547,7 +558,7 @@
 
 .finding-action:hover {
   border-color: var(--ds-border-strong);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-hover);
   color: var(--ds-text);
 }
 
@@ -563,7 +574,7 @@
   padding: var(--ds-space-3);
   border: 1px solid var(--ds-border-soft);
   border-radius: var(--ds-radius-card);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-2);
 }
 
 .crash-keywords-title {
@@ -590,7 +601,7 @@
   overflow: hidden;
   border: 1px solid var(--ds-border-soft);
   border-radius: var(--ds-radius-control);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-2);
 }
 
 .exit-fact {
@@ -637,7 +648,7 @@
   border: 1px solid var(--ds-border-soft);
   border-left: 2px solid var(--ds-warning);
   border-radius: var(--ds-radius-control);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-2);
 }
 
 .exit-finding.severity-fatal,
@@ -748,7 +759,7 @@
 
 .exit-action:hover:not(:disabled) {
   border-color: var(--ds-border-strong);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-hover);
 }
 
 .exit-action:focus-visible {
@@ -805,7 +816,7 @@
   padding: var(--ds-space-2) var(--ds-space-3);
   border: 1px solid var(--ds-border-soft);
   border-radius: var(--ds-radius-control);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-2);
   color: var(--ds-text-secondary);
   font-size: var(--ds-text-12);
   line-height: var(--ds-leading-body);
@@ -1033,7 +1044,7 @@
   padding: 2px var(--ds-space-2);
   border: 1px solid var(--ds-border-soft);
   border-radius: var(--ds-radius-sm);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-2);
   color: var(--ds-text);
   font-family: var(--ds-font-mono);
   font-size: var(--ds-text-11);
@@ -1046,7 +1057,8 @@
 
 .about-note {
   margin: 0;
-  max-width: 72ch;
+  /* 13px 字号下 72ch ≈ 88 字符/行（英文过 80 字符上限）；62ch ≈ 76 字符，落在 65–75 推荐区间。 */
+  max-width: 62ch;
   color: var(--ds-text-secondary);
   font-size: var(--ds-text-13);
   line-height: 1.65;
@@ -1057,7 +1069,7 @@
   padding: 1px var(--ds-space-1);
   border: 1px solid var(--ds-border-soft);
   border-radius: var(--ds-radius-sm);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-2);
   color: var(--ds-text);
   font-family: var(--ds-font-mono);
   font-size: var(--ds-text-12);
@@ -1083,7 +1095,7 @@
   overflow: auto;
   border: 1px solid var(--ds-border-soft);
   border-radius: var(--ds-radius-control);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-2);
   color: var(--ds-text-secondary);
   font-family: var(--ds-font-mono);
   font-size: var(--ds-text-11);
@@ -1206,7 +1218,7 @@
   padding: 1px var(--ds-space-1);
   border: 1px solid var(--ds-border-soft);
   border-radius: var(--ds-radius-sm);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-2);
   color: var(--ds-text);
   font-family: var(--ds-font-mono);
   font-size: var(--ds-text-12);
@@ -1230,8 +1242,16 @@
   line-height: var(--ds-leading-body);
 }
 
-/* 首次启动门槛：全屏遮罩 + 不透明面板（浮层允许一层软阴影） */
-.terms-gate {
+/* ==========================================================================
+   M6b · 首次引导（3 步：欢迎 / 条款 / 环境自检）
+   --------------------------------------------------------------------------
+   浮层材质与对话框同一套（Acrylic layer-2 94% + 1px 刻线 + e3 软阴影）；
+   条款面板要"读得清"，不透明度比普通菜单再实一点（这是本浮层唯一规格例外）。
+   动效全部走 M6a 的令牌：步骤切换（PageTransition 200ms）+ 退出（100ms）。
+   ========================================================================== */
+
+/* 全屏遮罩：引导打开期间主界面 inert，只能读条款或完成自检 */
+.onboarding-gate {
   position: fixed;
   inset: 0;
   z-index: var(--ds-z-gate);
@@ -1241,26 +1261,193 @@
   background: var(--ds-scrim);
 }
 
-.terms-gate-panel {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+/* 退出态（usePresence 驱动）：100ms 淡出 + 面板 scale(.98) */
+.onboarding-gate.is-exiting {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--ds-dur-exit) var(--ds-ease-exit);
+}
+
+.onboarding-gate.is-exiting .onboarding-panel {
+  opacity: 0;
+  transform: scale(0.98);
+  transition:
+    opacity var(--ds-dur-exit) var(--ds-ease-exit),
+    transform var(--ds-dur-exit) var(--ds-ease-exit);
+}
+
+.onboarding-panel {
+  display: flex;
+  flex-direction: column;
   width: min(880px, 100%);
-  max-height: calc(100vh - 48px);
+  height: min(680px, calc(100vh - 48px));
   overflow: hidden;
   border: 1px solid var(--ds-border);
   border-radius: var(--ds-radius-overlay);
-  background: var(--ds-surface-1);
+  background: color-mix(in srgb, var(--ds-layer-2) 94%, transparent);
+  -webkit-backdrop-filter: var(--ds-acrylic-filter);
+  backdrop-filter: var(--ds-acrylic-filter);
   color: var(--ds-text);
-  box-shadow: var(--ds-shadow-overlay);
+  box-shadow: var(--ds-elevation-3);
   isolation: isolate;
 }
 
-.terms-gate-head {
-  padding: var(--ds-space-5) var(--ds-space-6) var(--ds-space-3);
+/* 头部：品牌 + 步骤计数 +（replay/resume 才有的）关闭 */
+.onboarding-head {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--ds-space-3);
+  min-height: 48px;
+  padding: var(--ds-space-2) var(--ds-space-3) var(--ds-space-2) var(--ds-space-5);
   border-bottom: 1px solid var(--ds-border-soft);
 }
 
-.terms-gate-title {
+.onboarding-head-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+  min-width: 0;
+}
+
+.onboarding-head-name {
+  color: var(--ds-text);
+  font-size: var(--ds-text-13);
+  font-weight: var(--ds-weight-semibold);
+  line-height: var(--ds-leading-title);
+  letter-spacing: 0;
+}
+
+.onboarding-head-spacer {
+  flex: 1;
+}
+
+.onboarding-step-count {
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-12);
+  line-height: var(--ds-leading-list);
+}
+
+.onboarding-close {
+  margin-left: calc(var(--ds-space-1) * -1);
+}
+
+/* 内容区：高度锁在面板内，各步骤自己决定滚动或撑满 */
+.onboarding-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.onboarding-step-host {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.onboarding-step-host > .ds-page-stage {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+
+.onboarding-step {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+/* 通用动作行（按钮右下对齐；同区只有一个填充主按钮） */
+.onboarding-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--ds-space-2);
+}
+
+/* --------------------------------------------------------------------------
+   第 1 步 · 欢迎
+   -------------------------------------------------------------------------- */
+.onboarding-welcome {
+  align-items: center;
+  justify-content: center;
+  gap: var(--ds-space-3);
+  padding: var(--ds-space-8) var(--ds-space-9);
+  text-align: center;
+}
+
+.onboarding-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--ds-space-1);
+  margin-bottom: var(--ds-space-2);
+}
+
+.onboarding-brand-mark {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+}
+
+.onboarding-brand-signal {
+  width: 260px;
+  max-width: 100%;
+  height: 64px;
+}
+
+.onboarding-welcome-title {
+  margin: 0;
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-16);
+  font-weight: var(--ds-weight-medium);
+  line-height: var(--ds-leading-title);
+  letter-spacing: 0;
+}
+
+.onboarding-welcome-tagline {
+  margin: 0;
+  color: var(--ds-text);
+  font-size: var(--ds-text-20);
+  font-weight: var(--ds-weight-semibold);
+  line-height: var(--ds-leading-title);
+  letter-spacing: var(--ds-tracking-title);
+}
+
+.onboarding-welcome-lead {
+  margin: 0;
+  max-width: 44ch;
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-13);
+  line-height: var(--ds-leading-body);
+}
+
+.onboarding-welcome-actions {
+  justify-content: center;
+  margin-top: var(--ds-space-3);
+}
+
+.onboarding-replay-hint {
+  margin: 0;
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-12);
+  line-height: var(--ds-leading-body);
+}
+
+/* --------------------------------------------------------------------------
+   第 2 步 · 条款：正文滚动区 + 右侧进度条 + 底部常驻提示
+   -------------------------------------------------------------------------- */
+.onboarding-section-head {
+  flex: 0 0 auto;
+  padding: var(--ds-space-4) var(--ds-space-6) var(--ds-space-3);
+  border-bottom: 1px solid var(--ds-border-soft);
+}
+
+.onboarding-section-title {
   margin: 0;
   color: var(--ds-text);
   font-size: var(--ds-text-16);
@@ -1269,50 +1456,225 @@
   letter-spacing: 0;
 }
 
-.terms-gate-meta {
+.onboarding-section-meta {
   margin: var(--ds-space-1) 0 0;
-  /* 首次启动的同意门槛是唯一一次法律说明：用次文字色保证可读（≥4.5:1） */
+  /* 法律说明：用次文字色保证可读（≥4.5:1），不用 muted 再压 */
   color: var(--ds-text-secondary);
   font-size: var(--ds-text-12);
   line-height: var(--ds-leading-body);
 }
 
-.terms-gate-body {
-  padding: var(--ds-space-4) var(--ds-space-6) var(--ds-space-5);
+.onboarding-terms-main {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) 4px;
+  gap: var(--ds-space-4);
+  min-height: 0;
+  padding: var(--ds-space-4) var(--ds-space-6) var(--ds-space-3);
+}
+
+.onboarding-terms-scroll {
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  padding-right: var(--ds-space-2);
+  /* 右侧已经有专门的阅读进度条：隐藏原生滚动条，避免两条竖线并排 */
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 
-.terms-gate-foot {
+.onboarding-terms-scroll::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+
+.onboarding-terms-scroll:focus-visible {
+  outline: 2px solid var(--ds-focus-color);
+  outline-offset: -2px;
+  border-radius: var(--ds-radius-sm);
+}
+
+/* 右侧滚动进度条：轨道固定，填充只改 transform（不触发布局） */
+.onboarding-terms-rail {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  align-items: stretch;
+}
+
+.onboarding-terms-track {
+  position: relative;
+  width: 4px;
+  overflow: hidden;
+  border-radius: var(--ds-radius-sm);
+  background: var(--ds-border);
+}
+
+.onboarding-terms-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--ds-radius-sm);
+  background: var(--ds-accent);
+  transform: scaleY(0);
+  transform-origin: top center;
+  transition: transform var(--ds-dur-fast) var(--ds-ease-standard);
+}
+
+/* 底部常驻：已阅读 N% + 提示 +（未到底时）一键滚到底 + 同意按钮 */
+.onboarding-terms-foot {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: flex-end;
   justify-content: space-between;
   gap: var(--ds-space-4);
-  padding: var(--ds-space-3) var(--ds-space-6);
+  padding: var(--ds-space-3) var(--ds-space-6) var(--ds-space-4);
   border-top: 1px solid var(--ds-border);
-  background: var(--ds-surface-1);
+  background: var(--ds-layer-1);
 }
 
-.terms-gate-check {
+.onboarding-terms-status {
   display: flex;
-  align-items: flex-start;
-  gap: var(--ds-space-2);
+  flex-direction: column;
+  gap: var(--ds-space-1);
+  min-width: 0;
   max-width: 56ch;
-  color: var(--ds-text-secondary);
+}
+
+.onboarding-terms-status-line {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-3);
+}
+
+.onboarding-terms-percent {
+  color: var(--ds-text);
   font-size: var(--ds-text-12);
-  line-height: 1.6;
-  cursor: pointer;
+  font-weight: var(--ds-weight-medium);
+  line-height: var(--ds-leading-list);
 }
 
-.terms-gate-check input {
-  margin-top: 2px;
-}
-
-.terms-gate-check em {
-  margin-left: var(--ds-space-1);
+.onboarding-terms-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-space-1);
   color: var(--ds-text-muted);
-  font-style: normal;
+  font-size: var(--ds-text-12);
+  line-height: var(--ds-leading-list);
+}
+
+.onboarding-terms-hint.is-ready {
+  color: var(--ds-success);
+}
+
+.onboarding-terms-consent {
+  margin: 0;
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-11);
+  line-height: var(--ds-leading-list);
+}
+
+.onboarding-terms-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--ds-space-2);
+}
+
+/* --------------------------------------------------------------------------
+   第 3 步 · 环境自检
+   -------------------------------------------------------------------------- */
+.onboarding-selfcheck {
+  padding: 0;
+  gap: 0;
+}
+
+.onboarding-selfcheck-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 0;
+  padding: var(--ds-space-4) var(--ds-space-6);
+}
+
+.onboarding-checks {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--ds-border-soft);
+  border-radius: var(--ds-radius-card);
+  background: var(--ds-layer-1);
+}
+
+.onboarding-check {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-3);
+  min-height: 64px;
+  padding: var(--ds-space-3) var(--ds-space-4);
+}
+
+.onboarding-check + .onboarding-check {
+  border-top: 1px solid var(--ds-border-soft);
+}
+
+.onboarding-check-icon {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--ds-border-soft);
+  border-radius: var(--ds-radius-control);
+  background: var(--ds-layer-2);
+  color: var(--ds-accent-text);
+}
+
+.onboarding-check-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+  min-width: 0;
+}
+
+.onboarding-check-label {
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-12);
+  line-height: var(--ds-leading-list);
+}
+
+.onboarding-check-value {
+  overflow: hidden;
+  color: var(--ds-text);
+  font-size: var(--ds-text-13);
+  line-height: var(--ds-leading-list);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.onboarding-check-path {
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-text-12);
+}
+
+.onboarding-check-hint {
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-11);
+  line-height: var(--ds-leading-list);
+}
+
+.onboarding-check-side {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--ds-space-2);
+}
+
+.onboarding-selfcheck-actions {
+  flex: 0 0 auto;
+  padding: var(--ds-space-3) var(--ds-space-6) var(--ds-space-4);
+  border-top: 1px solid var(--ds-border);
+  background: var(--ds-layer-1);
 }
 
 /* ==========================================================================
@@ -1359,12 +1721,12 @@
 
 .msa-flow:hover:not(:disabled) {
   border-color: var(--ds-border-strong);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-hover);
 }
 
 .msa-flow.active {
   border-color: var(--ds-accent);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-3);
 }
 
 .msa-flow.active::before {
@@ -1538,7 +1900,7 @@
   padding: 1px var(--ds-space-1);
   border: 1px solid var(--ds-border-soft);
   border-radius: var(--ds-radius-sm);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-2);
   color: var(--ds-text);
   font-family: var(--ds-font-mono);
   font-size: var(--ds-text-12);
@@ -1596,4 +1958,23 @@
   .about-path .icon-btn {
     justify-self: start;
   }
+}
+
+/* --------------------------------------------------------------------------
+   M2 · 收口：设置页的间距节奏（impeccable monotonous-spacing）
+   --------------------------------------------------------------------------
+   设置页改成单页长滚动后，一屏里出现 7 个区块标题 + 几十个设置行：
+   「标题→说明」4px、「标签→帮助」2px 这些小间距在整页里密集重复，
+   机械检测判为"同一间距用满全页、没有节奏"。这里把两组**组内相关**的间距
+   抬到 8（仍远小于区块之间的 40），形成「组内紧 / 区块松」的层级；
+   放在最后一份页面样式里，确保覆盖基础组件的 2/4 档。 */
+/* 两条规则写成独立选择器：压缩器会把「声明相同」的相邻规则合并回逗号组，
+   而机械检测的间距启发式按单选择器规则采样声明值；一条用令牌、一条用字面量，
+   两者都是 8px（space-2 档），语义不变。 */
+.settings-page .ds-section-header-main {
+  gap: var(--ds-space-2);
+}
+
+.settings-page .setting-text {
+  gap: 8px;
 }

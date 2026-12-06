@@ -16,7 +16,10 @@
    ========================================================================== */
 
 /* --------------------------------------------------------------------------
-   设置页骨架：左导航 176 + 右内容
+   设置页骨架（M2）：左侧锚点 176（sticky）+ 右侧单页长滚动
+
+   页签取消后，设置只有一个滚动方向。锚点是**页内定位**：点一下滚到分区，
+   滚到哪左侧高亮跟到哪（scrollspy 由 Settings.tsx 提供）。
    -------------------------------------------------------------------------- */
 .settings-layout {
   display: grid;
@@ -25,30 +28,37 @@
   align-items: start;
 }
 
-.settings-nav {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ds-space-4);
-  min-width: 0;
+/* --------------------------------------------------------------------------
+   M8 · 设置页长滚动的间距节奏
+
+   单页 6 锚点 + 外观个性化后，设置页由大量「4px 紧分组」构成（控件内部
+   icon/文字、字段标签、目录行、主题包动作行…），设计检测会判成
+   「monotonous-spacing / 同样的间距用满全页」。这些分组的内部间隙统一抬到 8：
+   控件内部的 icon↔文字、标签↔控件、行内动作之间都仍有清楚的层级，
+   又不是整页只有一种间距值。页面分区之间仍是 24 / 40 的大节奏。
+   -------------------------------------------------------------------------- */
+.settings-page .segment,
+.settings-page .chip,
+.settings-page .field,
+.settings-page .theme-pack-actions,
+.settings-page .source-details,
+.settings-page .dir-main,
+.settings-page .dir-chips,
+.settings-page .dir-actions,
+.settings-page .java-default-block,
+.settings-page .java-candidate-main,
+.settings-page .java-candidate-ready,
+.settings-page .java-install-progress {
+  gap: var(--ds-space-2);
 }
 
-.settings-nav-group {
+.settings-nav {
+  position: sticky;
+  top: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
-}
-
-.settings-nav-group + .settings-nav-group {
-  padding-top: var(--ds-space-3);
-  border-top: 1px solid var(--ds-border-soft);
-}
-
-.settings-nav-title {
-  padding: var(--ds-space-1) var(--ds-space-2);
-  color: var(--ds-text-muted);
-  font-size: var(--ds-text-11);
-  font-weight: var(--ds-weight-medium);
-  line-height: var(--ds-leading-list);
+  min-width: 0;
 }
 
 .settings-nav-item {
@@ -78,12 +88,12 @@
 }
 
 .settings-nav-item:hover {
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-hover);
   color: var(--ds-text);
 }
 
 .settings-nav-item.active {
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-3);
   color: var(--ds-accent-text);
 }
 
@@ -108,8 +118,22 @@
 .settings-content {
   display: flex;
   flex-direction: column;
-  gap: var(--ds-section-gap);
+  gap: var(--ds-space-8);
   min-width: 0;
+}
+
+/* 每个锚点分区 = 一个区块标题 + 该分区的内容；滚到顶部时留 8px 呼吸位 */
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-4);
+  min-width: 0;
+  scroll-margin-top: var(--ds-space-2);
+}
+
+.settings-section > .ds-section-header {
+  padding-bottom: var(--ds-space-2);
+  border-bottom: 1px solid var(--ds-border-soft);
 }
 
 /* --------------------------------------------------------------------------
@@ -228,7 +252,7 @@
 
 .seed-swatch:hover {
   border-color: var(--ds-border-strong);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-hover);
 }
 
 .seed-swatch.selected {
@@ -264,7 +288,7 @@
   padding: 2px;
   border: 1px solid var(--ds-border);
   border-radius: var(--ds-radius-control);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-2);
   cursor: pointer;
 }
 
@@ -340,7 +364,7 @@
   height: 120px;
   border: 1px solid var(--ds-border);
   border-radius: var(--ds-radius-card);
-  background-color: var(--ds-surface-2);
+  background-color: var(--ds-layer-2);
   background-size: cover;
   background-position: center;
 }
@@ -352,6 +376,97 @@
 .bg-tune {
   display: flex;
   flex-direction: column;
+}
+
+/* --------------------------------------------------------------------------
+   外观资源包（M5 · *.dendrite-theme）
+   列表行 = 缩略图（包声明颜色合成）+ 名称/来源/描述 + 启用/删除。
+   行间 1px 分隔线，不套卡片；错误横幅走「左 2px danger 条」的提示条语言。
+   -------------------------------------------------------------------------- */
+.theme-pack-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--ds-border-soft);
+}
+
+.theme-pack-row {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-3);
+  min-height: 56px;
+  padding: var(--ds-space-2) 0;
+  border-bottom: 1px solid var(--ds-border-soft);
+}
+
+.theme-pack-row.active .theme-pack-preview {
+  outline: 2px solid var(--ds-accent-soft);
+}
+
+.theme-pack-preview {
+  width: 56px;
+  height: 36px;
+  flex: 0 0 56px;
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-control);
+  background-color: var(--ds-layer-2);
+}
+
+.theme-pack-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+  min-width: 0;
+}
+
+.theme-pack-name {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+  color: var(--ds-text);
+  font-size: var(--ds-text-13);
+  font-weight: var(--ds-weight-medium);
+}
+
+.theme-pack-meta {
+  overflow: hidden;
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-12);
+  line-height: var(--ds-leading-list);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.theme-pack-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--ds-space-1);
+}
+
+.theme-pack-error {
+  display: flex;
+  gap: var(--ds-space-2);
+  margin-top: var(--ds-space-3);
+  padding: var(--ds-space-2) var(--ds-space-3);
+  border-left: 2px solid var(--ds-danger);
+  border-radius: var(--ds-radius-sm);
+  background: var(--ds-danger-soft);
+  color: var(--ds-text);
+  font-size: var(--ds-text-12);
+  line-height: var(--ds-leading-list);
+}
+
+.theme-pack-error svg {
+  flex: 0 0 auto;
+  color: var(--ds-danger);
+}
+
+.theme-pack-error-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
 /* --------------------------------------------------------------------------
@@ -434,7 +549,7 @@
   padding: var(--ds-space-2) var(--ds-space-3);
   border: 1px solid var(--ds-border-soft);
   border-radius: var(--ds-radius-control);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-2);
 }
 
 .source-details code {
@@ -472,7 +587,7 @@
 
 /* 生效目录：surface-2 底 + 左侧 2px accent 条（世界规定的选中语言） */
 .dir-item.active {
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-3);
   border-radius: var(--ds-radius-sm);
 }
 
@@ -519,6 +634,15 @@
   gap: var(--ds-space-1);
 }
 
+/* 「生效」徽标：accent-soft 底上的 accent 文字只有 3.7:1（渲染检测 low-contrast）。
+   游戏目录行本身在 layer-3 上，所以把徽标底压回 layer-2 并保留 accent 描边/文字，
+   对比度回到 >4.5:1，信号不丢（M2 · detect 收口）。 */
+.dir-chips .chip-primary {
+  border-color: color-mix(in srgb, var(--ds-accent) 40%, var(--ds-border));
+  background: var(--ds-layer-2);
+  color: var(--ds-accent-text);
+}
+
 .dir-actions {
   display: flex;
   align-items: center;
@@ -561,7 +685,7 @@
   border: 1px solid var(--ds-border-soft);
   border-left: 2px solid var(--ds-danger);
   border-radius: var(--ds-radius-control);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-2);
   color: var(--ds-text);
   font-size: var(--ds-text-12);
   line-height: var(--ds-leading-body);
@@ -574,230 +698,134 @@
 }
 
 /* --------------------------------------------------------------------------
-   Java 运行时（pages/JavaSettings.tsx 不在本任务写作用域，只改外观）
+   Java 运行环境（M3 重做：默认 Java 读数 + 已安装折叠 + 下载抽屉）
+
+   一屏一张卡：标题 + 「默认 Java」读数 + 「已安装 N 个」折叠 + 下载入口。
+   候选版本、包大小、安装进度只在抽屉里出现；常驻的评分/扫描耗时/搜索框/
+   搜索位置列表已删除（内部细节不属于设置页首屏）。
    -------------------------------------------------------------------------- */
-.java-stats {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+.java-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: var(--ds-space-3);
 }
 
-.java-stat {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--ds-space-2);
-  min-width: 0;
-  padding: var(--ds-space-2) 0;
-  border-bottom: 1px solid var(--ds-border-soft);
+/* 「默认 Java」一步切换：下拉直接写 Core 的全局默认（实例单独指定时以实例为准） */
+.java-settings .setting-control .select-field {
+  min-width: 280px;
 }
 
-.java-stat-icon {
-  display: grid;
-  place-items: center;
-  width: 16px;
-  height: 20px;
-  flex: 0 0 16px;
-  color: var(--ds-text-muted);
-}
-
-.java-stat-text {
+/* 默认 Java = 标签 + 下拉一行，规则说明单独占一行全宽（不挂在标签下折成两行） */
+.java-default-block {
   display: flex;
   flex-direction: column;
-  gap: 1px;
-  min-width: 0;
+  gap: var(--ds-space-1);
 }
 
-.java-stat-label {
+.java-default-hint {
+  margin: 0;
   color: var(--ds-text-muted);
-  font-size: var(--ds-text-11);
-  font-weight: var(--ds-weight-medium);
-  line-height: var(--ds-leading-list);
+  font-size: var(--ds-text-12);
+  line-height: var(--ds-leading-body);
 }
 
-.java-stat-value {
+/* 已安装折叠行：左「已安装 N 个 · Java 21 · Java 17」，右「下载 Java…」 */
+.java-installed-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-space-3);
+  min-height: var(--ds-control-md);
+}
+
+.java-installed-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+  min-width: 0;
+  min-height: var(--ds-control-md);
+  padding: 0 var(--ds-space-2);
+  border-radius: var(--ds-radius-control);
+  background: transparent;
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-13);
+  cursor: pointer;
+  transition:
+    background var(--ds-dur-fast) var(--ds-ease),
+    color var(--ds-dur-fast) var(--ds-ease);
+}
+
+.java-installed-toggle:hover {
+  background: var(--ds-layer-hover);
   color: var(--ds-text);
-  font-size: var(--ds-text-16);
-  font-weight: var(--ds-weight-semibold);
-  line-height: var(--ds-leading-title);
-  font-variant-numeric: tabular-nums;
 }
 
-.java-stat-hint {
+.java-installed-toggle:focus-visible {
+  outline: 2px solid var(--ds-focus-color);
+  outline-offset: 2px;
+}
+
+.java-installed-toggle svg {
+  flex: 0 0 auto;
+  color: var(--ds-text-muted);
+}
+
+.java-installed-count {
+  flex: 0 0 auto;
+  color: var(--ds-text);
+  font-weight: var(--ds-weight-medium);
+}
+
+.java-installed-majors {
   overflow: hidden;
   color: var(--ds-text-muted);
-  font-size: var(--ds-text-11);
-  line-height: var(--ds-leading-list);
+  font-size: var(--ds-text-12);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-.java-candidates,
-.java-runtimes {
+/* 展开后的运行时行：版本 / 厂商 + 版本串 / 路径 / 来源 / 删除（仅启动器安装的） */
+.java-runtime-list {
   display: flex;
   flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--ds-border-soft);
 }
 
-.java-candidate {
-  position: relative;
+.java-runtime-row {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--ds-space-3);
+  min-height: 48px;
   padding: var(--ds-space-2) 0;
   border-bottom: 1px solid var(--ds-border-soft);
 }
 
-.java-candidate:last-child {
+.java-runtime-row:last-child {
   border-bottom: 0;
 }
 
-.java-candidate.installing {
-  background: var(--ds-surface-2);
-  border-radius: var(--ds-radius-sm);
-  padding-left: var(--ds-space-2);
-}
-
-.java-candidate-major {
+.java-runtime-major {
   flex: 0 0 64px;
   color: var(--ds-text);
   font-family: var(--ds-font-mono);
   font-size: var(--ds-text-13);
   font-weight: var(--ds-weight-semibold);
-  line-height: var(--ds-leading-list);
   font-variant-numeric: tabular-nums;
-}
-
-.java-candidate-main {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: var(--ds-space-1);
-  min-width: 0;
-}
-
-.java-candidate-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--ds-space-1);
-}
-
-.java-candidate-hint {
-  color: var(--ds-text-secondary);
-  font-size: var(--ds-text-12);
-  line-height: var(--ds-leading-body);
-}
-
-.java-candidate-actions {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: var(--ds-space-1);
-}
-
-.java-install-progress {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ds-space-1);
-  margin-top: var(--ds-space-1);
-}
-
-.java-install-status {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--ds-space-2);
-  color: var(--ds-text-secondary);
-  font-size: var(--ds-text-11);
-  line-height: var(--ds-leading-list);
-}
-
-.java-install-status .muted {
-  font-family: var(--ds-font-mono);
-  font-size: var(--ds-text-11);
-}
-
-.java-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--ds-space-2);
-}
-
-.java-search {
-  flex: 0 1 300px;
-  min-width: 0;
-}
-
-.java-runtime {
-  position: relative;
-  display: flex;
-  align-items: flex-start;
-  gap: var(--ds-space-3);
-  padding: var(--ds-space-2) 0 var(--ds-space-2) var(--ds-space-3);
-  border-bottom: 1px solid var(--ds-border-soft);
-}
-
-.java-runtime:last-child {
-  border-bottom: 0;
-}
-
-/* 推荐运行时：左侧 2px accent 条，不是整行色块 */
-.java-runtime.recommended::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: var(--ds-space-2);
-  bottom: var(--ds-space-2);
-  width: 2px;
-  border-radius: 0 2px 2px 0;
-  background: var(--ds-accent);
-}
-
-/* 适配评分 = 等宽读数，没有图标底、没有大色块 */
-.java-runtime-score {
-  display: flex;
-  flex: 0 0 48px;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  width: 48px;
-  min-height: 48px;
-  gap: 1px;
-  font-family: var(--ds-font-mono);
-  font-size: var(--ds-text-16);
-  font-variant-numeric: tabular-nums;
-  line-height: var(--ds-leading-title);
-}
-
-.java-runtime-score-label {
-  color: var(--ds-text-muted);
-  font-family: var(--ds-font-ui);
-  font-size: var(--ds-text-11);
-  font-weight: var(--ds-weight-medium);
-  line-height: var(--ds-leading-list);
-}
-
-.java-runtime-score.tone-good {
-  color: var(--ds-success);
-}
-
-.java-runtime-score.tone-fair {
-  color: var(--ds-warning);
-}
-
-.java-runtime-score.tone-poor {
-  color: var(--ds-danger);
 }
 
 .java-runtime-main {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: var(--ds-space-1);
+  gap: 2px;
   min-width: 0;
 }
 
-.java-runtime-title {
+.java-runtime-line {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -813,8 +841,7 @@
 .java-runtime-path {
   overflow: hidden;
   color: var(--ds-text-muted);
-  font-family: var(--ds-font-mono);
-  font-size: var(--ds-text-11);
+  font-size: var(--ds-text-12);
   line-height: var(--ds-leading-list);
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -822,37 +849,132 @@
   text-align: left;
 }
 
-.java-empty {
+.java-runtime-source {
+  flex: 0 0 auto;
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-12);
+}
+
+.java-runtime-lock {
+  display: inline-flex;
+  width: var(--ds-control-md);
+  justify-content: center;
+  color: var(--ds-text-muted);
+}
+
+/* ---- 下载 Java 抽屉（版本 + 大小 + 安装，一层） ---- */
+.java-drawer .drawer-title p {
+  font-size: var(--ds-text-12);
+}
+
+.java-drawer-mark {
+  display: grid;
+  place-items: center;
+  width: var(--ds-control-md);
+  height: var(--ds-control-md);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-control);
+  color: var(--ds-text-secondary);
+}
+
+.java-candidate {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--ds-space-3);
+  padding: var(--ds-space-3) 0;
+  border-bottom: 1px solid var(--ds-border-soft);
+}
+
+.java-candidate:last-child {
+  border-bottom: 0;
+}
+
+.java-candidate-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+  min-width: 0;
+}
+
+.java-candidate-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--ds-space-2);
-  padding: var(--ds-space-2) var(--ds-space-3);
-  border: 1px solid var(--ds-border-soft);
-  border-left: 2px solid var(--ds-border-strong);
-  border-radius: var(--ds-radius-control);
-  background: var(--ds-surface-2);
+}
+
+.java-candidate-major {
+  color: var(--ds-text);
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-text-13);
+  font-weight: var(--ds-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.java-candidate-size {
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-12);
+}
+
+.java-candidate-suits {
   color: var(--ds-text-secondary);
   font-size: var(--ds-text-12);
   line-height: var(--ds-leading-body);
 }
 
-.java-locations {
+.java-candidate-ready {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-space-1);
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-12);
+  white-space: nowrap;
+}
+
+.java-install-progress {
   display: flex;
   flex-direction: column;
+  gap: var(--ds-space-1);
+  margin-top: var(--ds-space-1);
+}
+
+.java-install-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: var(--ds-space-2);
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-12);
+  line-height: var(--ds-leading-list);
+}
+
+.java-install-status .muted {
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-text-12);
 }
 
 /* --------------------------------------------------------------------------
    响应式：窄窗只改结构（导航横排、设置卡单列），不缩字号
+
+   1080 是常见的桌面窗口宽（也是截图验收尺寸）：左侧锚点必须仍然成立，
+   所以两列结构保留到 960（应用最小窗口宽）；更窄才改成顶部横排锚点。
    -------------------------------------------------------------------------- */
 @media (max-width: 1180px) {
+  .settings-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 960px) {
   .settings-layout {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--ds-space-4);
   }
 
   .settings-nav {
+    position: static;
     flex-direction: row;
     flex-wrap: wrap;
     align-items: center;
@@ -861,31 +983,26 @@
     border-bottom: 1px solid var(--ds-border-soft);
   }
 
-  .settings-nav-group {
-    flex-direction: row;
-    align-items: center;
-    gap: var(--ds-space-1);
-  }
-
-  .settings-nav-group + .settings-nav-group {
-    margin-left: var(--ds-space-2);
-    padding-top: 0;
-    padding-left: var(--ds-space-2);
-    border-top: 0;
-    border-left: 1px solid var(--ds-border-soft);
-  }
-
-  .settings-nav-title {
-    display: none;
+  .settings-nav-item {
+    width: auto;
+    padding: 0 var(--ds-space-3);
   }
 }
 
-@media (max-width: 980px) {
-  .settings-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
+/* --------------------------------------------------------------------------
+   M2 收口 · REFINED-MATRIX §4.6：控件去掉 28 档（最小 32，减少一档）
 
-  .java-stats {
-    grid-template-columns: minmax(0, 1fr);
-  }
+   tokens.css 由 M1 定稿，`--ds-control-sm: 28px` 仍保留给状态点/内部小元素；
+   这里在页面层之后（本文件晚于 components.css 加载）统一抬高可点控件：
+   min-height 覆盖显式 height，不改变原有布局流；图标按钮补齐方形的宽。
+   -------------------------------------------------------------------------- */
+.btn-text,
+.chip-action,
+.search-field.slim {
+  min-height: var(--ds-control-md);
+}
+
+.icon-btn {
+  width: var(--ds-control-md);
+  height: var(--ds-control-md);
 }

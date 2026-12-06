@@ -16,6 +16,7 @@
 import grassIcon from "./assets/instance-icons/grass.png?inline";
 import fabricIcon from "./assets/instance-icons/fabric.png?inline";
 import forgeIcon from "./assets/instance-icons/forge.png?inline";
+import { localizeMock, localizeMockArgs } from "./i18n/mock";
 
 interface TauriInternals {
   metadata: {
@@ -239,6 +240,8 @@ let fakeInstanceDefaults: {
   windowHeight: number;
   extraJvmArgs: string[];
   extraGameArgs: string[];
+  /** 全局默认 Java（空 = 自动选择）；预览垫片要能让「默认 Java 下拉」真的有反馈。 */
+  javaPath: string;
 } = {
   maxMemoryMb: 6144,
   isolation: "isolated",
@@ -246,6 +249,7 @@ let fakeInstanceDefaults: {
   windowHeight: 720,
   extraJvmArgs: ["-XX:+UseG1GC"],
   extraGameArgs: [],
+  javaPath: "",
 };
 
 function fakeGameVersions(includeSnapshots: boolean) {
@@ -385,8 +389,9 @@ const PHASE_MESSAGES: Record<string, string> = {
 // ---------------------------------------------------------------------------
 
 if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
-  // 预置外观（仅浏览器预览）：?dark=1&bg=aurora&dim=0.45&blur=8&opacity=0.82
-  // 让 headless 截图能覆盖「深色 + 壁纸 + 遮暗模糊 + 半透明面板」的组合。
+  // 预置外观（仅浏览器预览）：?dark=1&bg=noise&dim=0.35&blur=16&seed=%234F52B2
+  // 让 headless 截图能覆盖「深色 + 生成背景 + 遮暗/模糊 + 自定义强调色」的组合。
+  // M5 起外观存储是 v4（背景类型 / 动效档位 / 密度档位改过形状）。
   {
     const params = new URLSearchParams(window.location.search);
     const preset: Record<string, unknown> = {};
@@ -396,12 +401,14 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
       preset.builtinBackground = params.get("bg");
     }
     if (params.get("dim")) preset.backgroundDim = Number(params.get("dim"));
-    if (params.get("blur")) preset.backgroundBlur = Number(params.get("blur"));
-    if (params.get("opacity")) preset.panelOpacity = Number(params.get("opacity"));
+    if (params.get("blur")) preset.micaBlur = Number(params.get("blur"));
+    if (params.get("perf") === "1") preset.performanceMode = true;
+    if (params.get("effect") === "none") preset.brandEffect = "none";
+    if (params.get("motion")) preset.motion = params.get("motion");
     if (params.get("seed")) preset.seed = params.get("seed");
     if (params.get("nav") === "compact") preset.navStyle = "compact";
     if (Object.keys(preset).length > 0) {
-      localStorage.setItem("dendrite.appearance.v2", JSON.stringify(preset));
+      localStorage.setItem("dendrite.appearance.v4", JSON.stringify(preset));
     }
   }
 
@@ -680,7 +687,9 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
           if (!instance) throw new Error("实例不存在（浏览器演示数据）");
           if (args.name) instance.name = String(args.name);
           if (typeof args.isolated === "boolean") instance.isolated = args.isolated;
-          if (typeof args.javaPath === "string") instance.javaPath = args.javaPath;
+          // clearJavaPath 优先于 javaPath（与 Core 的显式清空语义一致）
+          if (args.clearJavaPath === true) instance.javaPath = "";
+          else if (typeof args.javaPath === "string") instance.javaPath = args.javaPath;
           if (typeof args.maxMemoryMb === "number") instance.maxMemoryMb = args.maxMemoryMb;
           if (typeof args.minMemoryMb === "number") instance.minMemoryMb = args.minMemoryMb;
           if (typeof args.windowWidth === "number") instance.windowWidth = args.windowWidth;
@@ -1162,6 +1171,12 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
           };
         case "get_instance_defaults":
           return fakeInstanceDefaults;
+        case "set_default_java": {
+          // 单独入口：null/空串 = 恢复自动选择（设置页 Java 分区的一步切换）
+          const requested = typeof args.javaPath === "string" ? args.javaPath.trim() : "";
+          fakeInstanceDefaults = { ...fakeInstanceDefaults, javaPath: requested };
+          return fakeInstanceDefaults;
+        }
         case "update_instance_defaults": {
           const asked = (args.defaults ?? {}) as Record<string, unknown>;
           const clampValue = (value: unknown, min: number, max: number, fallback: number) => {
@@ -1169,6 +1184,12 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
             if (!Number.isFinite(number) || number <= 0) return fallback;
             return Math.min(max, Math.max(min, Math.round(number)));
           };
+          const nextJavaPath =
+            asked.clearJavaPath === true
+              ? ""
+              : typeof asked.javaPath === "string" && asked.javaPath.trim() !== ""
+                ? asked.javaPath.trim()
+                : fakeInstanceDefaults.javaPath;
           fakeInstanceDefaults = {
             maxMemoryMb: clampValue(asked.maxMemoryMb, 256, 65536, 2048),
             isolation: asked.isolation === "shared" ? "shared" : "isolated",
@@ -1180,6 +1201,7 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
             extraGameArgs: Array.isArray(asked.extraGameArgs)
               ? (asked.extraGameArgs as string[]).filter((item) => item.trim() !== "")
               : [],
+            javaPath: nextJavaPath,
           };
           return fakeInstanceDefaults;
         }
@@ -1483,7 +1505,62 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
         }
         case "remove_java_runtime":
           return { removed: true, reason: "" };
+        // ------------------------------------------------------------------
+        //  外观资源包（M5）：浏览器预览没有文件系统，用固定演示包模拟解压结果。
+        //  导入失败场景由 ?themePack=invalid 触发（pick_file 返回一个哨兵路径，
+        //  import_theme_pack 回传带具体原因的校验失败），供 ui-check 断言与截图用。
+        // ------------------------------------------------------------------
+        case "list_theme_packs":
+          return [
+            {
+              id: "aurora-glass",
+              name: "Aurora Glass",
+              author: "demo",
+              version: "1.0.0",
+              description: "Declarative demo pack: cool accent, darker layers.",
+              scheme: "dark",
+              vars: {
+                "--ds-accent": "#7FD1C7",
+                "--ds-accent-fill": "#1C5C52",
+                "--ds-accent-hover": "#227467",
+                "--ds-accent-pressed": "#123A34",
+                "--ds-accent-text": "#7FD1C7",
+                "--ds-layer-1": "#1B2430",
+                "--ds-canvas": "#11161D",
+              },
+              assets: [],
+              capabilities: [],
+              previewPath: "",
+              dir: "C:\\Users\\demo\\AppData\\Roaming\\DendriteLauncher\\themes\\aurora-glass",
+              installedAtMs: 1765000000000,
+            },
+          ];
+        case "import_theme_pack": {
+          const path = String(args.path ?? "");
+          if (path.includes("invalid") || path.includes("broken")) {
+            return {
+              ok: false,
+              pack: null,
+              error: {
+                code: "unsupported-schema",
+                field: "schemaVersion",
+                detail: "2 (supported: 1)",
+              },
+            };
+          }
+          return { ok: false, pack: null, error: { code: "unreadable", field: null, detail: "" } };
+        }
+        case "delete_theme_pack":
+          return null;
+        case "export_theme_pack":
+          return "C:\\Users\\demo\\Desktop\\my-appearance.dendrite-theme";
         case "pick_file":
+          if (
+            (args.extensions as string[] | undefined)?.includes("dendrite-theme") &&
+            new URLSearchParams(window.location.search).get("themePack") === "invalid"
+          ) {
+            return "C:\\Users\\demo\\Downloads\\invalid.dendrite-theme";
+          }
           return null;
         case "shutdown_core":
           return null;
@@ -1492,6 +1569,13 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
       }
     },
   };
+
+  // i18n（M4）：预览数据模拟的是「Core 返回值」。真实 Tauri 环境里这些数据由 Core
+  // 提供、前端不翻译；浏览器预览为了英文截图与「EN 模式无中文残留」断言，在返回值
+  // 与事件帧上按当前语言做一次本地化（字典见 ui/src/i18n/mock.ts）。
+  const rawInvoke = internals.invoke;
+  internals.invoke = async (cmd, args) =>
+    localizeMock(await rawInvoke(cmd, localizeMockArgs(args)));
 
   Object.defineProperty(window, "__TAURI_INTERNALS__", {
     value: internals,

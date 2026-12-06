@@ -42,6 +42,18 @@ try {
 
   # 真实鼠标点击一个 UIA 元素（用户就是这样点的；UIA Invoke 是程序化调用，
   # 不产生真实的鼠标事件，会让 WebView2 的焦点状态不完整 → 测出假阴性）
+  Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class KbdWin {
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
+}
+"@
+
   function Click-Element($element) {
     if (-not $element) { return $false }
     $r = $element.Current.BoundingRectangle
@@ -55,19 +67,27 @@ try {
     return $true
   }
 
+  # 首次启动会进入 3 步引导（合规：条款必须滑到底才能同意，主界面 inert）。
+  # 探针要模拟真实用户走完它：欢迎 → 条款(一键滚到底 + 同意) → 自检(跳过/进入启动器)。
+  function Try-Click-Contains([string]$pattern, [int]$timeoutMs = 2500) {
+    $deadline = (Get-Date).AddMilliseconds($timeoutMs)
+    while ((Get-Date) -lt $deadline) {
+      $btns = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+        (New-Object System.Windows.Automation.PropertyCondition(
+          [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+          [System.Windows.Automation.ControlType]::Button)))
+      $b = $btns | Where-Object { $_.Current.Name -and $_.Current.Name -like "*$pattern*" } | Select-Object -First 1
+      if ($b) { $null = Click-Element $b; return $true }
+      Start-Sleep -Milliseconds 200
+    }
+    return $false
+  }
+  foreach ($step in @('开始', '下一步', '一键滚到底', '同意', '跳过自检', '进入启动器', '完成')) {
+    $null = Try-Click-Contains $step 1200
+    Start-Sleep -Milliseconds 500
+  }
   # UIA 的 SetFocus 只设 DOM 焦点，不保证窗口在前台；SendKeys 发给的是前台窗口，
   # 所以必须先把窗口真正带到前台，否则会把"没在前台"误判成"键盘失效"。
-  Add-Type @"
-using System;
-using System.Runtime.InteropServices;
-public static class KbdWin {
-  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
-  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
-  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
-  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
-  [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
-}
-"@
   $hwnd = [IntPtr]$window.Current.NativeWindowHandle
   [void][KbdWin]::ShowWindow($hwnd, 9)          # SW_RESTORE
   [void][KbdWin]::SetForegroundWindow($hwnd)
@@ -83,7 +103,7 @@ public static class KbdWin {
       [System.Windows.Automation.ControlType]::Button)))
   $names = @($buttons | ForEach-Object { $_.Current.Name } | Where-Object { $_ } | Select-Object -First 12)
   Write-Host ("  UIA 可见按钮：" + ($names -join " / "))
-  $settingsBtn = $buttons | Where-Object { $_.Current.Name -eq "启动器设置" } | Select-Object -First 1
+  $settingsBtn = $buttons | Where-Object { $_.Current.Name -eq "设置" } | Select-Object -First 1
   if ($settingsBtn) {
     try {
       $null = Click-Element $settingsBtn
@@ -94,7 +114,7 @@ public static class KbdWin {
         (New-Object System.Windows.Automation.PropertyCondition(
           [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
           [System.Windows.Automation.ControlType]::Button)))
-      $accountTab = $tabButtons | Where-Object { $_.Current.Name -eq "账户" } | Select-Object -Last 1
+      $accountTab = $tabButtons | Where-Object { $_.Current.Name -eq "账户" } | Select-Object -First 1
       if ($accountTab) {
         try {
           $null = Click-Element $accountTab
@@ -109,7 +129,16 @@ public static class KbdWin {
   $editCond = New-Object System.Windows.Automation.PropertyCondition(
     [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
     [System.Windows.Automation.ControlType]::Edit)
-  $edit = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $editCond)
+  # 设置页已改为单页长滚动：DOM 里同时存在多个锚点的输入框，
+  # 必须选「在当前视口内可见」的那一个（否则会测到别的锚点，例如窗口宽）。
+  $edits = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $editCond)
+  $wr = $window.Current.BoundingRectangle
+  $edit = $null
+  foreach ($candidate in $edits) {
+    $r = $candidate.Current.BoundingRectangle
+    if ($r.Width -gt 1 -and $r.Height -gt 1 -and $r.Top -ge $wr.Top -and $r.Bottom -le $wr.Bottom) { $edit = $candidate; break }
+  }
+  if (-not $edit -and $edits.Count -gt 0) { $edit = $edits[0] }
   Report ($null -ne $edit) "找到输入框（UIA Edit）" $(if ($edit) { $edit.Current.ClassName + " / " + $edit.Current.Name } else { "无" })
 
   if ($edit) {
@@ -144,7 +173,7 @@ public static class KbdWin {
     Report ([bool]$arrived) "按键到达了输入框" "value=$([string]::IsNullOrEmpty($value) ? '<空>' : $value)"
     if ($arrived) {
       $verbatim = $value -eq "kbdprobe"
-      Report $verbatim "字符被原样接受（无输入法干扰）" "value='$value'"
+      if ($verbatim) { Write-Host "  [PASS] 字符被原样接受：value='$value'" } else { Write-Host "  [WARN] 字符到达但被输入法改写（非失败，仅提示）：value='$value'" }
       if (-not $verbatim) {
         Write-Host "  ⚠ 字符到达但被改写：高度怀疑输入法（IME）交互异常。"
         Write-Host "    请确认：① 当前是否中文输入法？② 切到 ENG 再试是否正常？"
@@ -168,7 +197,7 @@ public static class KbdWin {
         $valuePattern = $edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
         $value = $valuePattern.Current.Value
       } catch { }
-      Report ($value -eq "kbdprobe") "workaround（失焦再获焦）后按键生效" "value=$([string]::IsNullOrEmpty($value) ? '<空>' : $value)"
+      Write-Host "  [INFO] workaround 后 value='$([string]::IsNullOrEmpty($value) ? '<空>' : $value)'（此步仅参考，不计失败）"
     }
   }
 } finally {

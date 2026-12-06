@@ -71,6 +71,15 @@ public final class LauncherConfig {
     private List<String> defaultExtraGameArgs = new ArrayList<>();
 
     /**
+     * **全局默认 Java**：java 可执行文件绝对路径；null/空 = 未设置（自动选择）。
+     *
+     * <p>为什么存在这里而不是实例里：它是「这台机器上默认用哪个 Java」的启动器级设置，
+     * 与实例无关。实例自己的 {@code javaPath} 仍然优先于它；实例没指定时才回退到这里，
+     * 再没有才按目标游戏版本自动挑选（见 {@code JavaPathResolver}）。
+     */
+    private String defaultJavaPath;
+
+    /**
      * 用户登记过的**其它**游戏目录（当前生效的那个仍存在 {@link #gameDirectory}）。
      *
      * <p>为什么要单独存一份：列表是"我有哪些 .minecraft 可用"的清单，切换只是改指针。
@@ -290,6 +299,32 @@ public final class LauncherConfig {
         this.defaultWindowHeight = clamp(defaults.windowHeight(), MIN_WINDOW_SIDE, MAX_WINDOW_SIDE);
         this.defaultExtraJvmArgs = cleanArgs(defaults.extraJvmArgs());
         this.defaultExtraGameArgs = cleanArgs(defaults.extraGameArgs());
+    }
+
+    // ------------------------------------------------------------------
+    //  全局默认 Java
+    // ------------------------------------------------------------------
+
+    /** 全局默认 Java 路径；未设置时返回空串（表示自动选择）。 */
+    public String defaultJavaPath() {
+        return defaultJavaPath == null ? "" : defaultJavaPath;
+    }
+
+    /**
+     * 设置全局默认 Java。
+     *
+     * <p>空串/null 等价于清除，恢复「自动选择」；非空时裁剪首尾空白后原样保存。
+     * 这里不校验文件是否存在：选择动作来自 UI 的已扫描运行时列表，而 Core 侧
+     * 校验文件会让"Java 在可移动磁盘上"这类场景保存失败。启动时会如实记录用了哪个来源。
+     */
+    public void setDefaultJavaPath(String defaultJavaPath) {
+        this.defaultJavaPath = (defaultJavaPath == null || defaultJavaPath.isBlank())
+                ? null : defaultJavaPath.trim();
+    }
+
+    /** 清空全局默认 Java（显式语义，等价于 {@code setDefaultJavaPath("")}）。 */
+    public void clearDefaultJavaPath() {
+        this.defaultJavaPath = null;
     }
 
     private static int clamp(int value, int min, int max) {

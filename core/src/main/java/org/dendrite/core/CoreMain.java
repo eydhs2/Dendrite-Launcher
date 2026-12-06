@@ -136,7 +136,9 @@ public final class CoreMain {
             InstallServiceImpl installService =
                     new InstallServiceImpl(game, mirrors, downloader, instanceStore, javaDiscovery);
             GameServiceImpl gameService =
-                    new GameServiceImpl(game, javaDiscovery, analyzer, authService, instanceStore);
+                    // 全局默认 Java 从配置实时读取：设置页保存后无需重启 Core 就能生效
+                    new GameServiceImpl(game, javaDiscovery, analyzer, authService, instanceStore,
+                            launcherConfig::defaultJavaPath);
             ContentServiceImpl contentService =
                     new ContentServiceImpl(game, instanceStore, mirrors, downloader, launcherConfig);
 

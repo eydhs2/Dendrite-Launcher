@@ -9,10 +9,10 @@ import {
 } from "../api";
 import { Icon } from "../icons";
 import { InstanceIcon } from "../InstanceIcon";
-import { navigate } from "../nav";
+import { navigate, type InstanceFocus } from "../nav";
 import {
-  PHASE_LABELS,
   PHASE_ORDER,
+  phaseLabel,
   useLaunch,
   type LaunchSession,
   type LogLine,
@@ -20,6 +20,7 @@ import {
 import { useStore } from "../state/store";
 import { Badge, Button, IconButton, useSnackbar } from "../ui";
 import { Card, EmptyState, LoadingState, PageShell, SectionHeader } from "../design";
+import { formatDateTime, t } from "../i18n";
 
 /**
  * 主页（Operate 语法：仪器读数 + 唯一主操作，不是内容平台的 hero）。
@@ -27,12 +28,19 @@ import { Card, EmptyState, LoadingState, PageShell, SectionHeader } from "../des
  * 一屏回答三件事：
  *   1. 当前实例是谁、版本 / 加载器 / Java 是什么（等宽读数）；
  *   2. 可不可以启动（唯一的主操作），失败了在哪看原因（提示条 + 控制台）；
- *   3. 最近玩过哪些实例（40 高列表行，点击切换）。
+ *   3. 最近玩过哪些实例（40 高列表行：点击切换；行内直接给启动 / 日志 / 设置）。
  *
  * 没有问候语、没有 eyebrow、没有等大快捷卡、没有渐变发光 CTA —— 那些属于
  * 消费产品首页，不属于一台启动器。规格见 /DESIGN.md 与 docs/design/WORLD-BRIEF.md。
  */
-export default function Home() {
+export default function Home({
+  focus = null,
+  onFocusConsumed,
+}: {
+  /** 跨页意图：从实例页「日志」或其它页面跳回来后要打开哪个实例的什么 */
+  focus?: InstanceFocus | null;
+  onFocusConsumed?: () => void;
+}) {
   const {
     instances,
     instancesLoading,
@@ -42,7 +50,8 @@ export default function Home() {
     coreError,
     reconnect,
   } = useStore();
-  const { sessions, start } = useLaunch();
+  const { sessions, start, stop } = useLaunch();
+  const notify = useSnackbar();
   const [consoleOpen, setConsoleOpen] = useState(false);
 
   const session = selectedInstance ? sessions.get(selectedInstance.instanceId) ?? null : null;
@@ -51,6 +60,23 @@ export default function Home() {
   useEffect(() => {
     if (session?.running) setConsoleOpen(true);
   }, [session?.running]);
+
+  /**
+   * 消费跨页意图：其它页面点「日志 / 启动」时先 navigate 到主页，再把
+   * 「哪个实例、要做什么」带过来。放在这里消费一次，避免下次进主页又触发。
+   */
+  useEffect(() => {
+    if (!focus) return;
+    selectInstance(focus.instanceId);
+    if (focus.kind === "console") {
+      setConsoleOpen(true);
+    } else if (focus.kind === "launch") {
+      setConsoleOpen(true);
+      void start(focus.instanceId).catch(() => {});
+    }
+    onFocusConsumed?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus?.instanceId, focus?.kind]);
 
   // 其它页面要「打开某实例控制台 / 启动某实例」（意外退出弹窗、崩溃诊断的修复动作）。
   useEffect(() => {
@@ -84,8 +110,8 @@ export default function Home() {
 
   return (
     <PageShell
-      title="主页"
-      subtitle="当前实例、最近游玩与游戏日志。"
+      title={t("home.home")}
+      subtitle={t("home.currentInstanceRecentActivityAnd")}
       actions={
         <>
           <Button
@@ -94,11 +120,11 @@ export default function Home() {
             disabled={!selectedInstance}
             onClick={() => setConsoleOpen((open) => !open)}
           >
-            {consoleOpen ? "收起日志" : "游戏日志"}
+            {consoleOpen ? t("home.hideLog") : t("home.gameLog")}
           </Button>
           <IconButton
             icon="refresh"
-            label="刷新实例列表"
+            label={t("home.refreshInstanceList")}
             onClick={() => void reloadInstances()}
           />
         </>
@@ -108,34 +134,34 @@ export default function Home() {
         <div className="banner banner-error home-core-banner" role="alert">
           <Icon name="warning" size={16} />
           <span className="grow">
-            Core 未连接：实例与启动数据暂不可用。
-            <span className="home-banner-hint">连接恢复后本页会自动刷新。</span>
+            {t("home.coreDisconnectedInstancesAndLaunch")}
+            <span className="home-banner-hint">{t("home.thisPageRefreshesAutomaticallyWhen")}</span>
           </span>
           <Button variant="text" icon="refresh" onClick={() => void reconnect()}>
-            重新连接
+            {t("home.reconnect")}
           </Button>
         </div>
       )}
 
       {instancesLoading ? (
-        <LoadingState label="正在读取实例…" rows={3} />
+        <LoadingState label={t("home.loadingInstances")} rows={3} />
       ) : noInstances ? (
         <EmptyState
-          title="还没有可启动的实例"
-          description="启动器需要一份游戏版本才能启动。先安装一个版本；装好后它会出现在这里。"
+          title={t("home.noInstancesToLaunchYet")}
+          description={t("home.installAGameVersionFirst")}
           action={
             <Button variant="filled" icon="download" onClick={() => navigate("download")}>
-              安装第一个版本
+              {t("home.installYourFirstVersion")}
             </Button>
           }
           secondaryAction={
             <Button variant="outlined" icon="plus" onClick={() => navigate("instances")}>
-              新建实例
+              {t("home.newInstance")}
             </Button>
           }
         />
       ) : !selectedInstance ? (
-        <LoadingState label="正在选择实例…" rows={2} />
+        <LoadingState label={t("home.selectingInstance")} rows={2} />
       ) : (
         <>
           <div className="home-launch-block">
@@ -160,6 +186,25 @@ export default function Home() {
             instances={recent}
             selectedId={selectedInstance.instanceId}
             onSelect={selectInstance}
+            onLaunch={(instance) => {
+              selectInstance(instance.instanceId);
+              setConsoleOpen(true);
+              void start(instance.instanceId).catch(() =>
+                notify(t("home.launchFailedSeeTheGame"), "error"),
+              );
+            }}
+            onOpenConsole={(instance) => {
+              selectInstance(instance.instanceId);
+              setConsoleOpen(true);
+            }}
+            onStop={(instance) => void stop(instance.instanceId)}
+            onOpenSettings={(instance) =>
+              navigate({
+                page: "instances",
+                instanceId: instance.instanceId,
+                focus: "detail",
+              })
+            }
           />
         </>
       )}
@@ -195,14 +240,14 @@ function LaunchZone({
 
   const loaderText =
     instance.loader === "vanilla"
-      ? "原版"
+      ? t("home.vanilla")
       : `${loaderLabel(instance.loader)}${instance.loaderVersion ? ` ${instance.loaderVersion}` : ""}`;
 
   const javaReadout = describeJava(instance, java);
 
   const launch = () => {
     onOpenConsole();
-    void start(instance.instanceId).catch(() => notify("启动失败，详情见游戏日志", "error"));
+    void start(instance.instanceId).catch(() => notify(t("home.launchFailedSeeTheGame"), "error"));
   };
 
   return (
@@ -226,21 +271,21 @@ function LaunchZone({
             <span className="home-sub-sep" aria-hidden="true" />
             <span>{loaderText}</span>
             <span className="home-sub-sep" aria-hidden="true" />
-            <span className="tabular">{instance.maxMemoryMb} MB 内存</span>
+            <span className="tabular">{t("home.mbRam", { maxMemoryMb: instance.maxMemoryMb })}</span>
             {instance.modCount > 0 && (
               <>
                 <span className="home-sub-sep" aria-hidden="true" />
-                <span className="tabular">{instance.modCount} 个模组</span>
+                <span className="tabular">{t("home.mods", { modCount: instance.modCount })}</span>
               </>
             )}
             <span className="home-sub-sep" aria-hidden="true" />
-            <span>{instance.isolated ? "版本隔离" : "共享目录"}</span>
+            <span>{instance.isolated ? t("home.isolated") : t("home.sharedDir")}</span>
           </div>
         </div>
 
         <span className={`home-status home-status-${status}`}>
           <span className="home-status-dot" aria-hidden="true" />
-          {status === "running" ? "运行中" : status === "missing" ? "版本缺失" : "已停止"}
+          {status === "running" ? t("home.running") : status === "missing" ? t("home.versionMissing") : t("home.stopped")}
         </span>
 
         <div className="home-launch-actions">
@@ -251,16 +296,16 @@ function LaunchZone({
               icon="stop"
               onClick={() => void stop(instance.instanceId)}
             >
-              停止游戏
+              {t("home.stopGame")}
             </Button>
           ) : (
             <Button variant="filled" className="launch-btn" icon="play" onClick={launch}>
-              启动游戏
+              {t("home.launchGame")}
             </Button>
           )}
           <IconButton
             icon="terminal"
-            label={consoleOpen ? "收起游戏日志" : "打开游戏日志"}
+            label={consoleOpen ? t("home.hideGameLog") : t("home.openGameLog")}
             active={consoleOpen}
             onClick={onOpenConsole}
           />
@@ -269,17 +314,17 @@ function LaunchZone({
 
       <dl className="home-specs">
         <div className="home-spec">
-          <dt>版本</dt>
+          <dt>{t("home.version")}</dt>
           <dd className="tabular" title={instance.gameVersion}>
             {instance.gameVersion}
           </dd>
         </div>
         <div className="home-spec">
-          <dt>加载器</dt>
+          <dt>{t("home.loader")}</dt>
           <dd title={loaderText}>{loaderText}</dd>
         </div>
         <div className="home-spec">
-          <dt>Java 运行时</dt>
+          <dt>{t("home.javaRuntime")}</dt>
           <dd
             className={`tabular${javaReadout.tone ? ` is-${javaReadout.tone}` : ""}`}
             title={javaReadout.title}
@@ -288,16 +333,16 @@ function LaunchZone({
           </dd>
         </div>
         <div className="home-spec">
-          <dt>上次游玩</dt>
+          <dt>{t("home.lastPlayed")}</dt>
           <dd
             className={`tabular${instance.lastPlayedAtMs <= 0 ? " is-muted" : ""}`}
-            title={instance.lastPlayedAtMs > 0 ? new Date(instance.lastPlayedAtMs).toLocaleString() : "从未游玩"}
+            title={instance.lastPlayedAtMs > 0 ? formatDateTime(instance.lastPlayedAtMs) : t("home.neverPlayed")}
           >
             {formatRelativeTime(instance.lastPlayedAtMs)}
           </dd>
         </div>
         <div className="home-spec">
-          <dt>总时长</dt>
+          <dt>{t("home.totalPlaytime")}</dt>
           <dd className={`tabular${instance.totalPlayTimeMs <= 0 ? " is-muted" : ""}`}>
             {formatPlayTime(instance.totalPlayTimeMs)}
           </dd>
@@ -357,12 +402,12 @@ function describeJava(instance: Instance, state: JavaState): JavaReadout {
           value: `Java ${pinned.majorVersion}`,
           title: `${pinned.vendor} · ${pinned.versionString}\n${pinned.path}`,
         }
-      : { value: "实例指定", title: instance.javaPath, tone: "muted" };
+      : { value: t("home.setPerInstance"), title: instance.javaPath, tone: "muted" };
   }
 
-  if (state.status === "loading") return { value: "扫描中…", tone: "muted" };
+  if (state.status === "loading") return { value: t("home.scanning"), tone: "muted" };
   if (state.status === "error") {
-    return { value: "未知", title: "Java 运行时扫描失败；可在「设置 → Java」重试", tone: "warning" };
+    return { value: t("home.unknown"), title: t("home.javaRuntimeScanFailedRetry"), tone: "warning" };
   }
 
   const recommended =
@@ -371,12 +416,12 @@ function describeJava(instance: Instance, state: JavaState): JavaReadout {
       : undefined;
 
   if (!recommended) {
-    return { value: "未找到", title: "没有可用于该版本的 Java；请到「设置 → Java」安装", tone: "warning" };
+    return { value: t("home.notFound"), title: t("home.noJavaAvailableForThis"), tone: "warning" };
   }
 
   return {
     value: `Java ${recommended.majorVersion}`,
-    title: `自动选择 · ${recommended.vendor} ${recommended.versionString}\n${recommended.path}`,
+    title: t("home.autoSelected", { vendor: recommended.vendor, versionString: recommended.versionString, path: recommended.path }),
   };
 }
 
@@ -392,9 +437,9 @@ function LaunchBanners({
   onOpenConsole: () => void;
 }) {
   if (!session) return null;
-  const phaseLabel = session.failurePhase
-    ? PHASE_LABELS[session.failurePhase] ?? session.failurePhase
-    : "启动阶段";
+  const failurePhaseLabel = session.failurePhase
+    ? phaseLabel(session.failurePhase)
+    : t("home.launchPhase");
 
   return (
     <div className="home-banners">
@@ -402,18 +447,18 @@ function LaunchBanners({
         <div className="banner banner-warning home-crash-banner" role="status">
           <Icon name="warning" size={16} />
           <span className="grow">
-            启动失败：卡在「{phaseLabel}」，退出码 <code className="tabular">{session.exitCode ?? "—"}</code>
+            {t("home.launchFailedAtExitCode", { phaseLabel: failurePhaseLabel })} <code className="tabular">{session.exitCode ?? "—"}</code>
           </span>
           <div className="home-banner-actions">
             <Button variant="text" icon="terminal" onClick={onOpenConsole}>
-              看日志
+              {t("home.viewLog")}
             </Button>
             <Button
               variant="text"
               icon="coffee"
               onClick={() => navigate({ page: "settings", tab: "java" })}
             >
-              检查 Java
+              {t("home.checkJava")}
             </Button>
           </div>
         </div>
@@ -423,7 +468,7 @@ function LaunchBanners({
         <div className="banner banner-error home-crash-banner" role="status">
           <Icon name="error" size={16} />
           <span className="grow">
-            游戏异常退出：已识别崩溃模式 <code>{session.crashRuleId}</code>
+            {t("home.gameExitedUnexpectedlyCrashPattern")} <code>{session.crashRuleId}</code>
           </span>
           <div className="home-banner-actions">
             <Button
@@ -437,7 +482,7 @@ function LaunchBanners({
                 navigate("crash");
               }}
             >
-              去崩溃诊断
+              {t("home.diagnoseCrash")}
             </Button>
           </div>
         </div>
@@ -452,18 +497,18 @@ function LaunchBanners({
 
 function QuickActions() {
   const actions = [
-    { icon: "grid" as const, label: "实例管理", run: () => navigate("instances") },
-    { icon: "store" as const, label: "资源下载", run: () => navigate("download") },
+    { icon: "grid" as const, label: t("home.instances"), run: () => navigate("instances") },
+    { icon: "store" as const, label: t("home.download"), run: () => navigate("download") },
     {
       icon: "coffee" as const,
-      label: "Java 运行时",
+      label: t("home.javaRuntime"),
       run: () => navigate({ page: "settings", tab: "java" }),
     },
-    { icon: "bug" as const, label: "崩溃诊断", run: () => navigate("crash") },
+    { icon: "bug" as const, label: t("home.crashDiagnosis"), run: () => navigate("crash") },
   ];
 
   return (
-    <nav className="home-actions" aria-label="快捷入口">
+    <nav className="home-actions" aria-label={t("home.quickActions")}>
       {actions.map((action) => (
         <Button key={action.label} variant="text" icon={action.icon} onClick={action.run}>
           {action.label}
@@ -481,14 +526,14 @@ function PhaseStepper({ session }: { session: LaunchSession }) {
   const current = (PHASE_ORDER as readonly string[]).indexOf(session.phase);
 
   return (
-    <div className="phase-stepper" aria-label="启动阶段">
+    <div className="phase-stepper" aria-label={t("home.launchPhase")}>
       {PHASE_ORDER.map((phase, index) => (
         <span
           key={phase}
           className={`phase-step${index < current ? " done" : ""}${index === current ? " active" : ""}`}
         >
           <span className="phase-dot" aria-hidden="true" />
-          {PHASE_LABELS[phase]}
+          {phaseLabel(phase)}
         </span>
       ))}
     </div>
@@ -496,27 +541,35 @@ function PhaseStepper({ session }: { session: LaunchSession }) {
 }
 
 // ---------------------------------------------------------------------------
-//  最近实例（40 高列表行）
+//  最近实例（40 高列表行 + 行内动作：启动 / 日志 / 设置）
 // ---------------------------------------------------------------------------
 
 function RecentInstances({
   instances,
   selectedId,
   onSelect,
+  onLaunch,
+  onStop,
+  onOpenConsole,
+  onOpenSettings,
 }: {
   instances: Instance[];
   selectedId: string;
   onSelect: (instanceId: string) => void;
+  onLaunch: (instance: Instance) => void;
+  onStop: (instance: Instance) => void;
+  onOpenConsole: (instance: Instance) => void;
+  onOpenSettings: (instance: Instance) => void;
 }) {
   return (
     <section className="home-recent">
       <SectionHeader
-        title="最近实例"
+        title={t("home.recentInstances")}
         count={instances.length}
-        subtitle="按上次游玩排序；点击切换当前实例。"
+        subtitle={t("home.clickARowToSwitch")}
         actions={
           <Button variant="text" trailingIcon="chevronRight" onClick={() => navigate("instances")}>
-            实例管理
+            {t("home.allInstances")}
           </Button>
         }
       />
@@ -524,12 +577,19 @@ function RecentInstances({
         {instances.map((instance) => {
           const current = instance.instanceId === selectedId;
           return (
-            <button
+            <div
               key={instance.instanceId}
-              type="button"
               className={`home-inst-row${current ? " is-current" : ""}`}
+              role="button"
+              tabIndex={0}
               aria-current={current ? "true" : undefined}
               onClick={() => onSelect(instance.instanceId)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  onSelect(instance.instanceId);
+                }
+              }}
             >
               <InstanceIcon
                 loader={instance.loader}
@@ -547,10 +607,55 @@ function RecentInstances({
                 {instance.loader !== "vanilla" ? ` · ${loaderLabel(instance.loader)}` : ""}
               </span>
               <span className="home-inst-time tabular">
-                {instance.isRunning ? "运行中" : formatRelativeTime(instance.lastPlayedAtMs)}
+                {instance.isRunning ? t("home.running") : formatRelativeTime(instance.lastPlayedAtMs)}
               </span>
-              {current && <span className="home-inst-mark">当前</span>}
-            </button>
+              {current && (
+                <span className="home-inst-mark" aria-hidden="true">
+                  {t("home.current")}
+                </span>
+              )}
+              <span className="home-inst-actions">
+                {instance.isRunning ? (
+                  <IconButton
+                    icon="stop"
+                    label={t("home.stop", { name: instance.name })}
+                    size={16}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onStop(instance);
+                    }}
+                  />
+                ) : (
+                  <IconButton
+                    icon="play"
+                    label={t("home.launch", { name: instance.name })}
+                    size={16}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onLaunch(instance);
+                    }}
+                  />
+                )}
+                <IconButton
+                  icon="terminal"
+                  label={t("home.openLogFor", { name: instance.name })}
+                  size={16}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onOpenConsole(instance);
+                  }}
+                />
+                <IconButton
+                  icon="pen"
+                  label={t("home.instanceSettingsFor", { name: instance.name })}
+                  size={16}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onOpenSettings(instance);
+                  }}
+                />
+              </span>
+            </div>
           );
         })}
       </div>
@@ -598,21 +703,21 @@ function GameConsole({ instanceId, onClose }: { instanceId: string; onClose: () 
   });
 
   const badge = session?.running
-    ? { tone: "success", label: "运行中" }
+    ? { tone: "success", label: t("home.running") }
     : session && session.exitCode !== null
       ? session.crashed
-        ? { tone: "error", label: `崩溃退出 · code ${session.exitCode}` }
+        ? { tone: "error", label: t("home.crashedCode", { exitCode: session.exitCode }) }
         : session.launchFailed
-          ? { tone: "warning", label: `启动失败 · code ${session.exitCode}` }
-          : { tone: "default", label: `已退出 · code ${session.exitCode}` }
+          ? { tone: "warning", label: t("home.launchFailedCode", { exitCode: session.exitCode }) }
+          : { tone: "default", label: t("home.exitedCode", { exitCode: session.exitCode }) }
       : null;
 
   return (
-    <section className="console" aria-label="游戏日志">
+    <section className="console" aria-label={t("home.gameLog")}>
       <header className="console-head">
         <span className="console-title">
           <Icon name="terminal" size={16} />
-          游戏日志
+          {t("home.gameLog")}
           {badge && <Badge tone={badge.tone}>{badge.label}</Badge>}
         </span>
         <div className="console-tools">
@@ -620,27 +725,27 @@ function GameConsole({ instanceId, onClose }: { instanceId: string; onClose: () 
             className="console-filter"
             value={filter}
             onChange={(event) => setFilter(event.target.value)}
-            aria-label="日志级别"
+            aria-label={t("home.logLevel")}
           >
-            <option value="all">全部</option>
+            <option value="all">{t("home.all")}</option>
             <option value="info">Info</option>
-            <option value="warn">警告+错误</option>
-            <option value="error">错误</option>
-            <option value="debug">调试</option>
+            <option value="warn">{t("home.warningsErrors")}</option>
+            <option value="error">{t("home.errors")}</option>
+            <option value="debug">{t("home.debug")}</option>
           </select>
           <IconButton
             icon="chevronDown"
-            label="自动滚动"
+            label={t("home.autoScroll")}
             active={autoScroll}
             onClick={() => setAutoScroll((value) => !value)}
           />
-          <IconButton icon="trash" label="清空日志" onClick={() => clearLines(instanceId)} />
-          <IconButton icon="close" label="收起日志" onClick={onClose} />
+          <IconButton icon="trash" label={t("home.clearLog")} onClick={() => clearLines(instanceId)} />
+          <IconButton icon="close" label={t("home.hideLog")} onClick={onClose} />
         </div>
       </header>
       <div className="console-body" ref={scrollRef}>
         {lines.length === 0 ? (
-          <div className="console-empty">暂无日志 —— 启动游戏后这里会实时输出。</div>
+          <div className="console-empty">{t("home.noLogYetOutputAppears")}</div>
         ) : (
           lines.map((line) => (
             <div key={line.id} className={`console-line ${LEVEL_TONE[line.level] ?? ""}`}>

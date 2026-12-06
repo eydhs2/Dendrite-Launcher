@@ -587,17 +587,23 @@ async fn update_launcher_settings(
         .await?;
     Ok(to_settings_dto(settings))
 }
-/// 「新实例默认值」：设置页编辑，创建实例时生效。
+/// 「新实例默认值」+ 全局默认 Java：设置页编辑，创建实例 / 启动游戏时生效。
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InstanceDefaultsDto {
     pub max_memory_mb: i32,
-    /// "isolated" / "shared"    
+    /// "isolated" / "shared"
     pub isolation: String,
     pub window_width: i32,
     pub window_height: i32,
     pub extra_jvm_args: Vec<String>,
     pub extra_game_args: Vec<String>,
+    /// 全局默认 Java（java 可执行文件绝对路径）；空 = 未设置（启动时自动选择）。
+    #[serde(default)]
+    pub java_path: String,
+    /// true = 清空全局默认 Java（恢复自动选择）。只在提交时使用，读取回显恒为 false。
+    #[serde(default)]
+    pub clear_java_path: bool,
 }
 fn to_defaults_dto(defaults: proto::InstanceDefaults) -> InstanceDefaultsDto {
     InstanceDefaultsDto {
@@ -607,6 +613,9 @@ fn to_defaults_dto(defaults: proto::InstanceDefaults) -> InstanceDefaultsDto {
         window_height: defaults.window_height,
         extra_jvm_args: defaults.extra_jvm_args,
         extra_game_args: defaults.extra_game_args,
+        java_path: defaults.java_path,
+        // 读取没有「清空」语义，避免前端把回显原样提交时被当成一次清空
+        clear_java_path: false,
     }
 }
 /// 读取新实例默认值。
@@ -623,13 +632,43 @@ async fn update_instance_defaults(
     defaults: InstanceDefaultsDto,
 ) -> Result<InstanceDefaultsDto, String> {
     let client = session(&state).await?;
-    let request = proto::InstanceDefaults {
+    let request = proto::UpdateInstanceDefaultsRequest {
         max_memory_mb: defaults.max_memory_mb,
         isolation: defaults.isolation,
         window_width: defaults.window_width,
         window_height: defaults.window_height,
         extra_jvm_args: defaults.extra_jvm_args,
         extra_game_args: defaults.extra_game_args,
+        java_path: defaults.java_path,
+        clear_java_path: defaults.clear_java_path,
+    };
+    let effective = client.update_instance_defaults(request).await?;
+    Ok(to_defaults_dto(effective))
+}
+/// 只改「全局默认 Java」：`java_path` 传空串/null = 恢复自动选择，返回生效后的完整默认值。
+///
+/// 为什么不复用 `update_instance_defaults`：那个命令是**全量提交**，而设置页的 Java 分区
+/// 只持有 Java 这一项；为了换个 Java 把内存/窗口等默认值一起提交，传错一个字段就会
+/// 改掉用户别的设置。这里先读当前值、只替换 Java、再整笔提交，调用方不用自己拼全量对象。
+#[tauri::command]
+async fn set_default_java(
+    state: State<'_, AppState>,
+    java_path: Option<String>,
+) -> Result<InstanceDefaultsDto, String> {
+    let client = session(&state).await?;
+    let current = client.get_instance_defaults().await?;
+    let trimmed = java_path.unwrap_or_default().trim().to_string();
+    let clear_java_path = trimmed.is_empty();
+    let request = proto::UpdateInstanceDefaultsRequest {
+        max_memory_mb: current.max_memory_mb,
+        isolation: current.isolation,
+        window_width: current.window_width,
+        window_height: current.window_height,
+        extra_jvm_args: current.extra_jvm_args,
+        extra_game_args: current.extra_game_args,
+        java_path: trimmed,
+        // 空串是「恢复自动选择」的显式意图（这个命令只改 Java，没有"保持现状"的含义）
+        clear_java_path,
     };
     let effective = client.update_instance_defaults(request).await?;
     Ok(to_defaults_dto(effective))
@@ -1862,6 +1901,7 @@ async fn update_instance(
     extra_jvm_args: Option<Vec<String>>,
     extra_game_args: Option<Vec<String>>,
     icon_path: Option<String>,
+    clear_java_path: Option<bool>,
 ) -> Result<InstanceDto, String> {
     let client = session(&state).await?;
     let mut info = client.get_instance(instance_id.clone()).await?;
@@ -1877,7 +1917,12 @@ async fn update_instance(
             proto::InstanceIsolationMode::Shared as i32
         };
     }
-    if let Some(value) = java_path {
+    let clear_java_path = clear_java_path.unwrap_or(false);
+    if clear_java_path {
+        // 显式清空优先于 java_path：UI 从「指定」切回「自动选择」时两个参数可能同时带着
+        info.java_path = String::new();
+    } else if let Some(value) = java_path {
+        // 空串仍按历史语义 = 不修改；要清空必须传 clear_java_path=true
         info.java_path = value.trim().to_string();
     }
     if let Some(value) = max_memory_mb {
@@ -1911,7 +1956,9 @@ async fn update_instance(
         // 空串是"清除自定义图标"的显式语义，不能用 `if !is_empty` 过滤掉
         info.icon_path = value.trim().to_string();
     }
-    let updated = client.update_instance(instance_for_update(info)).await?;
+    let updated = client
+        .update_instance(instance_for_update(info), clear_java_path)
+        .await?;
     Ok(to_instance_dto(updated))
 }
 /// 克隆实例。
@@ -2781,6 +2828,7 @@ pub fn run() {
             update_launcher_settings,
             get_instance_defaults,
             update_instance_defaults,
+            set_default_java,
             detect_external_launchers,
             list_game_directories,
             add_game_directory,
@@ -2827,11 +2875,1654 @@ pub fn run() {
             install_modpack,
             get_accent_color,
             pick_file,
+            list_theme_packs,
+            import_theme_pack,
+            delete_theme_pack,
+            export_theme_pack,
             shutdown_core,
         ])
         .run(tauri::generate_context!())
         .expect("Tauri 应用启动失败");
 }
+// ===========================================================================
+//  外观资源包（M5 · *.dendrite-theme）
+//
+//  安全边界（REFINED-MATRIX §6.5 / §8 第 8 条）：
+//   · 只接受声明式 `theme.json` + 白名单资源（png/jpg/webp/svg/woff2/ogg），
+//     **不执行任何 CSS/JS**，不写可执行文件；
+//   · 自实现 zip 读取（store/deflate）而不是引 zip crate：依赖面更小，且能把
+//     「拒绝加密 / 拒绝 ZIP64 / 拒绝路径穿越 / CRC 校验 / 解压炸弹上限」逐条讲清楚；
+//   · 校验失败回 `ThemeImportOutcomeDto { ok: false, error: { code, field, detail } }`，
+//     前端把 code 映射成本地化文案，detail 给出具体原因（不是"导入失败"四个字）；
+//   · 与前端 `ui/src/themes/manifest.ts` 的白名单保持一致（两份实现各自有测试，
+//     前端那份在 ui-check 的 Node 静态用例里覆盖）。
+// ===========================================================================
+
+use std::collections::{BTreeMap, HashSet};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+const THEME_MAX_PACKAGE_BYTES: u64 = 20 * 1024 * 1024;
+const THEME_MAX_ENTRIES: usize = 128;
+const THEME_MAX_SINGLE_ENTRY_BYTES: u64 = 16 * 1024 * 1024;
+const THEME_MAX_MANIFEST_BYTES: usize = 1024 * 1024;
+const THEME_MAX_IMAGE_EDGE: u32 = 8192;
+const THEME_MAX_VARS: usize = 64;
+const THEME_MAX_ASSETS: usize = 64;
+const THEME_MAX_CAPABILITIES: usize = 16;
+const THEME_SCHEMA_VERSION: i64 = 1;
+const THEME_ASSET_EXTENSIONS: [&str; 7] = ["png", "jpg", "jpeg", "webp", "svg", "woff2", "ogg"];
+const THEME_CAPABILITIES: [&str; 3] = ["background-image", "font", "sound"];
+
+#[derive(Serialize, Clone, Default, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct ThemePackDto {
+    pub id: String,
+    pub name: String,
+    pub author: String,
+    pub version: String,
+    pub description: String,
+    /// "" | "light" | "dark"
+    pub scheme: String,
+    pub vars: BTreeMap<String, String>,
+    pub assets: Vec<String>,
+    pub capabilities: Vec<String>,
+    pub preview_path: String,
+    pub dir: String,
+    pub installed_at_ms: i64,
+}
+
+#[derive(Serialize, Clone, Default, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct ThemeErrorDto {
+    pub code: String,
+    pub field: Option<String>,
+    pub detail: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThemeImportOutcomeDto {
+    pub ok: bool,
+    pub pack: Option<ThemePackDto>,
+    pub error: Option<ThemeErrorDto>,
+}
+
+fn theme_error(code: &str, field: Option<&str>, detail: Option<&str>) -> ThemeErrorDto {
+    ThemeErrorDto {
+        code: code.to_string(),
+        field: field.map(str::to_string),
+        detail: detail.map(str::to_string),
+    }
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+// ---------------------------------------------------------------------------
+//  变量白名单（与前端 themes/manifest.ts 一致）
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Copy)]
+enum ThemeVarSpec {
+    Color,
+    Length { min: f64, max: f64 },
+    Number { min: f64, max: f64 },
+}
+
+fn theme_var_spec(name: &str) -> Option<ThemeVarSpec> {
+    const COLORS: [&str; 19] = [
+        "--ds-canvas",
+        "--ds-layer-1",
+        "--ds-layer-2",
+        "--ds-layer-3",
+        "--ds-layer-hover",
+        "--ds-border",
+        "--ds-border-strong",
+        "--ds-text",
+        "--ds-text-secondary",
+        "--ds-text-muted",
+        "--ds-accent",
+        "--ds-accent-fill",
+        "--ds-accent-hover",
+        "--ds-accent-pressed",
+        "--ds-accent-text",
+        "--ds-on-accent",
+        "--ds-success",
+        "--ds-warning",
+        "--ds-danger",
+    ];
+    if COLORS.contains(&name) {
+        return Some(ThemeVarSpec::Color);
+    }
+    match name {
+        "--ds-mica-blur" | "--ds-glass-blur" | "--ds-bg-blur" => {
+            Some(ThemeVarSpec::Length { min: 0.0, max: 40.0 })
+        }
+        "--ds-radius-scale" => Some(ThemeVarSpec::Number { min: 0.0, max: 1.5 }),
+        "--ds-density" => Some(ThemeVarSpec::Number { min: 0.85, max: 1.15 }),
+        "--ds-font-scale" => Some(ThemeVarSpec::Number { min: 0.9, max: 1.2 }),
+        _ => None,
+    }
+}
+
+fn is_hex_color(value: &str) -> bool {
+    let Some(rest) = value.strip_prefix('#') else {
+        return false;
+    };
+    matches!(rest.len(), 3 | 4 | 6 | 8) && rest.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+fn parse_decimal(value: &str) -> Option<f64> {
+    if value.is_empty() || value.len() > 8 {
+        return None;
+    }
+    if !value
+        .chars()
+        .all(|c| c.is_ascii_digit() || c == '.')
+    {
+        return None;
+    }
+    value.parse::<f64>().ok().filter(|n| n.is_finite())
+}
+
+fn validate_theme_var(name: &str, value: &str) -> Result<(), ThemeErrorDto> {
+    let spec = theme_var_spec(name).ok_or_else(|| {
+        theme_error(
+            "var-not-allowed",
+            Some(name),
+            Some("not in the declarative --ds-* whitelist (no CSS/JS/URL/filter)"),
+        )
+    })?;
+    if value.is_empty() || value.len() > 80 {
+        return Err(theme_error(
+            "var-value-invalid",
+            Some(name),
+            Some("value must be 1-80 characters"),
+        ));
+    }
+    let lowered = value.to_ascii_lowercase();
+    if value.chars().any(|c| {
+        matches!(
+            c,
+            ';' | '{' | '}' | '<' | '>' | '"' | '\'' | '\\' | '/' | '\u{0}'
+        ) || c.is_control()
+    }) || lowered.contains("url(")
+        || lowered.contains("var(")
+        || lowered.contains("javascript:")
+        || lowered.contains("expression")
+    {
+        return Err(theme_error(
+            "var-value-invalid",
+            Some(name),
+            Some("contains CSS/script/URL fragments"),
+        ));
+    }
+    match spec {
+        ThemeVarSpec::Color => {
+            if is_hex_color(value) {
+                Ok(())
+            } else {
+                Err(theme_error(
+                    "var-value-invalid",
+                    Some(name),
+                    Some("color must be #RGB / #RRGGBB / #RRGGBBAA"),
+                ))
+            }
+        }
+        ThemeVarSpec::Length { min, max } => {
+            let number = value
+                .strip_suffix("px")
+                .and_then(parse_decimal)
+                .ok_or_else(|| {
+                    theme_error(
+                        "var-value-invalid",
+                        Some(name),
+                        Some("length must be an integer px value such as \"12px\""),
+                    )
+                })?;
+            if number < min || number > max {
+                return Err(theme_error(
+                    "var-value-invalid",
+                    Some(name),
+                    Some(&format!("{number}px outside {min}-{max}px")),
+                ));
+            }
+            Ok(())
+        }
+        ThemeVarSpec::Number { min, max } => {
+            let number = parse_decimal(value).ok_or_else(|| {
+                theme_error(
+                    "var-value-invalid",
+                    Some(name),
+                    Some("value must be a number such as 0.5"),
+                )
+            })?;
+            if number < min || number > max {
+                return Err(theme_error(
+                    "var-value-invalid",
+                    Some(name),
+                    Some(&format!("{number} outside {min}-{max}")),
+                ));
+            }
+            Ok(())
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+//  路径 / 清单校验
+// ---------------------------------------------------------------------------
+
+fn asset_extension(path: &str) -> &str {
+    match path.rsplit_once('.') {
+        Some((_, extension)) => extension,
+        None => "",
+    }
+}
+
+fn validate_asset_path(path: &str) -> Result<(), ThemeErrorDto> {
+    if path.is_empty() || path.len() > 160 {
+        return Err(theme_error(
+            "asset-path-invalid",
+            Some(path),
+            Some("length must be 1-160"),
+        ));
+    }
+    if path.contains('\\') {
+        return Err(theme_error(
+            "asset-path-invalid",
+            Some(path),
+            Some("backslashes are not allowed"),
+        ));
+    }
+    if path.chars().any(|c| c.is_control()) {
+        return Err(theme_error(
+            "asset-path-invalid",
+            Some(path),
+            Some("control characters are not allowed"),
+        ));
+    }
+    if path.starts_with('/') || (path.len() > 1 && path.as_bytes().get(1) == Some(&b':')) {
+        return Err(theme_error(
+            "asset-path-invalid",
+            Some(path),
+            Some("absolute paths are not allowed"),
+        ));
+    }
+    let segments: Vec<&str> = path.split('/').collect();
+    if segments.iter().any(|segment| *segment == "..") {
+        return Err(theme_error(
+            "path-traversal",
+            Some(path),
+            Some("contains a `..` path traversal segment"),
+        ));
+    }
+    if segments
+        .iter()
+        .any(|segment| segment.is_empty() || *segment == ".")
+    {
+        return Err(theme_error(
+            "asset-path-invalid",
+            Some(path),
+            Some("contains an empty or `.` segment"),
+        ));
+    }
+    if !path.starts_with("assets/") {
+        return Err(theme_error(
+            "asset-path-invalid",
+            Some(path),
+            Some("assets must live under assets/"),
+        ));
+    }
+    for segment in &segments {
+        let first = segment.chars().next().unwrap_or(' ');
+        if !first.is_ascii_lowercase() && !first.is_ascii_digit() {
+            return Err(theme_error(
+                "asset-path-invalid",
+                Some(path),
+                Some("segments must start with a lowercase letter or digit"),
+            ));
+        }
+        if !segment
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '_' | '-'))
+        {
+            return Err(theme_error(
+                "asset-path-invalid",
+                Some(path),
+                Some("only lowercase letters, digits, dot, underscore and hyphen are allowed"),
+            ));
+        }
+    }
+    let extension = asset_extension(path).to_ascii_lowercase();
+    if !THEME_ASSET_EXTENSIONS.contains(&extension.as_str()) {
+        return Err(theme_error(
+            "asset-type-not-allowed",
+            Some(path),
+            Some(&format!(
+                "extension .{extension}; allowed: {}",
+                THEME_ASSET_EXTENSIONS.join(" / ")
+            )),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_entry_name(name: &str) -> Result<(), ThemeErrorDto> {
+    if name.is_empty() || name.len() > 256 {
+        return Err(theme_error(
+            "unsupported-file",
+            Some(name),
+            Some("entry name length must be 1-256"),
+        ));
+    }
+    if name.contains('\\') || name.starts_with('/') || (name.len() > 1 && name.as_bytes()[1] == b':') {
+        return Err(theme_error(
+            "path-traversal",
+            Some(name),
+            Some("absolute or backslash paths are not allowed"),
+        ));
+    }
+    if name.chars().any(|c| c.is_control()) {
+        return Err(theme_error(
+            "unsupported-file",
+            Some(name),
+            Some("control characters are not allowed"),
+        ));
+    }
+    let segments: Vec<&str> = name.split('/').collect();
+    if segments.iter().any(|segment| *segment == ".." || *segment == ".") {
+        return Err(theme_error(
+            "path-traversal",
+            Some(name),
+            Some("contains a `.` or `..` segment"),
+        ));
+    }
+    if name.starts_with("assets/") {
+        return validate_asset_path(name);
+    }
+    if name == "theme.json" || name == "preview.png" {
+        return Ok(());
+    }
+    Err(theme_error(
+        "unsupported-file",
+        Some(name),
+        Some("only theme.json, preview.png and assets/<whitelisted files> are allowed"),
+    ))
+}
+
+fn read_manifest_string(
+    object: &serde_json::Map<String, serde_json::Value>,
+    field: &str,
+    max: usize,
+    required: bool,
+) -> Result<String, ThemeErrorDto> {
+    let value = object.get(field);
+    match value {
+        None | Some(serde_json::Value::Null) => {
+            if required {
+                Err(theme_error(
+                    "missing-field",
+                    Some(field),
+                    Some("required field is missing"),
+                ))
+            } else {
+                Ok(String::new())
+            }
+        }
+        Some(serde_json::Value::String(text)) => {
+            let trimmed = text.trim().to_string();
+            if trimmed.is_empty() && required {
+                return Err(theme_error(
+                    "missing-field",
+                    Some(field),
+                    Some("required field is empty"),
+                ));
+            }
+            if trimmed.chars().count() > max {
+                return Err(theme_error(
+                    "invalid-field",
+                    Some(field),
+                    Some(&format!("length {} exceeds {max}", trimmed.chars().count())),
+                ));
+            }
+            if trimmed.chars().any(|c| c.is_control()) {
+                return Err(theme_error(
+                    "invalid-field",
+                    Some(field),
+                    Some("contains control characters"),
+                ));
+            }
+            Ok(trimmed)
+        }
+        Some(other) => Err(theme_error(
+            "invalid-field",
+            Some(field),
+            Some(&format!("expected string, got {}", other_type_name(other))),
+        )),
+    }
+}
+
+fn other_type_name(value: &serde_json::Value) -> &'static str {
+    match value {
+        serde_json::Value::Null => "null",
+        serde_json::Value::Bool(_) => "boolean",
+        serde_json::Value::Number(_) => "number",
+        serde_json::Value::String(_) => "string",
+        serde_json::Value::Array(_) => "array",
+        serde_json::Value::Object(_) => "object",
+    }
+}
+
+struct ParsedThemeManifest {
+    name: String,
+    author: String,
+    version: String,
+    description: String,
+    scheme: String,
+    vars: BTreeMap<String, String>,
+    assets: Vec<String>,
+    capabilities: Vec<String>,
+}
+
+fn parse_theme_manifest(
+    root: &serde_json::Value,
+    available_entries: &[String],
+) -> Result<ParsedThemeManifest, ThemeErrorDto> {
+    let serde_json::Value::Object(object) = root else {
+        return Err(theme_error(
+            "invalid-root",
+            Some("theme.json"),
+            Some("top level must be a JSON object"),
+        ));
+    };
+
+    let schema_version = match object.get("schemaVersion") {
+        None => {
+            return Err(theme_error(
+                "missing-field",
+                Some("schemaVersion"),
+                Some("schemaVersion is required"),
+            ))
+        }
+        Some(serde_json::Value::Number(number)) => number.as_i64(),
+        Some(other) => {
+            return Err(theme_error(
+                "invalid-field",
+                Some("schemaVersion"),
+                Some(&format!("expected integer, got {}", other_type_name(other))),
+            ))
+        }
+    };
+    match schema_version {
+        Some(version) if version == THEME_SCHEMA_VERSION => {}
+        Some(version) => {
+            return Err(theme_error(
+                "unsupported-schema",
+                Some("schemaVersion"),
+                Some(&format!(
+                    "{version} (this launcher supports schemaVersion {THEME_SCHEMA_VERSION})"
+                )),
+            ))
+        }
+        None => {
+            return Err(theme_error(
+                "invalid-field",
+                Some("schemaVersion"),
+                Some("schemaVersion must be an integer"),
+            ))
+        }
+    }
+
+    let name = read_manifest_string(object, "name", 64, true)?;
+    let author = read_manifest_string(object, "author", 64, true)?;
+    let version = read_manifest_string(object, "version", 32, true)?;
+    if !version
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+'))
+    {
+        return Err(theme_error(
+            "invalid-field",
+            Some("version"),
+            Some("version must look like 1.0.0"),
+        ));
+    }
+    let description = read_manifest_string(object, "description", 140, false)?;
+
+    let scheme = match object.get("scheme") {
+        None | Some(serde_json::Value::Null) => String::new(),
+        Some(serde_json::Value::String(value)) if value == "light" || value == "dark" => {
+            value.clone()
+        }
+        Some(other) => {
+            return Err(theme_error(
+                "invalid-field",
+                Some("scheme"),
+                Some(&format!(
+                    "only \"light\"/\"dark\" are allowed, got {}",
+                    other_type_name(other)
+                )),
+            ))
+        }
+    };
+
+    let serde_json::Value::Object(var_object) = object.get("vars").ok_or_else(|| {
+        theme_error(
+            "missing-field",
+            Some("vars"),
+            Some("vars is required (may be an empty object)"),
+        )
+    })? else {
+        return Err(theme_error(
+            "invalid-field",
+            Some("vars"),
+            Some("vars must be an object"),
+        ));
+    };
+    if var_object.len() > THEME_MAX_VARS {
+        return Err(theme_error(
+            "too-many-vars",
+            Some("vars"),
+            Some(&format!(
+                "{} vars (max {THEME_MAX_VARS})",
+                var_object.len()
+            )),
+        ));
+    }
+    let mut vars = BTreeMap::new();
+    for (var_name, var_value) in var_object {
+        let Some(text) = var_value.as_str() else {
+            return Err(theme_error(
+                "var-value-invalid",
+                Some(var_name),
+                Some("value must be a string"),
+            ));
+        };
+        validate_theme_var(var_name, text)?;
+        vars.insert(var_name.clone(), text.to_string());
+    }
+
+    let mut assets = Vec::new();
+    if let Some(value) = object.get("assets") {
+        let serde_json::Value::Array(items) = value else {
+            return Err(theme_error(
+                "invalid-field",
+                Some("assets"),
+                Some("assets must be an array of strings"),
+            ));
+        };
+        if items.len() > THEME_MAX_ASSETS {
+            return Err(theme_error(
+                "too-many-assets",
+                Some("assets"),
+                Some(&format!("{} entries (max {THEME_MAX_ASSETS})", items.len())),
+            ));
+        }
+        for item in items {
+            let Some(path) = item.as_str() else {
+                return Err(theme_error(
+                    "invalid-field",
+                    Some("assets"),
+                    Some("assets must contain strings"),
+                ));
+            };
+            validate_asset_path(path)?;
+            if assets.iter().any(|existing| existing == path) {
+                return Err(theme_error(
+                    "asset-duplicate",
+                    Some(path),
+                    Some("the same asset is referenced twice"),
+                ));
+            }
+            if !available_entries.is_empty() && !available_entries.iter().any(|entry| entry == path)
+            {
+                return Err(theme_error(
+                    "asset-missing",
+                    Some(path),
+                    Some("theme.json references a file that is not inside the pack"),
+                ));
+            }
+            assets.push(path.to_string());
+        }
+    }
+
+    let mut capabilities = Vec::new();
+    if let Some(value) = object.get("capabilities") {
+        let serde_json::Value::Array(items) = value else {
+            return Err(theme_error(
+                "invalid-field",
+                Some("capabilities"),
+                Some("capabilities must be an array of strings"),
+            ));
+        };
+        if items.len() > THEME_MAX_CAPABILITIES {
+            return Err(theme_error(
+                "too-many-capabilities",
+                Some("capabilities"),
+                Some(&format!(
+                    "{} entries (max {THEME_MAX_CAPABILITIES})",
+                    items.len()
+                )),
+            ));
+        }
+        for item in items {
+            let Some(capability) = item.as_str() else {
+                return Err(theme_error(
+                    "invalid-capability",
+                    None,
+                    Some("capabilities must contain strings"),
+                ));
+            };
+            if !THEME_CAPABILITIES.contains(&capability) {
+                return Err(theme_error(
+                    "invalid-capability",
+                    Some(capability),
+                    Some(&format!("allowed: {}", THEME_CAPABILITIES.join(" / "))),
+                ));
+            }
+            capabilities.push(capability.to_string());
+        }
+    }
+
+    Ok(ParsedThemeManifest {
+        name,
+        author,
+        version,
+        description,
+        scheme,
+        vars,
+        assets,
+        capabilities,
+    })
+}
+
+// ---------------------------------------------------------------------------
+//  zip 读取（store / deflate；拒绝加密、ZIP64、数据描述符外的花活）
+// ---------------------------------------------------------------------------
+
+struct ZipEntry {
+    name: String,
+    method: u16,
+    flags: u16,
+    crc: u32,
+    compressed_size: u64,
+    uncompressed_size: u64,
+    local_header_offset: u64,
+    is_dir: bool,
+}
+
+fn read_u16(bytes: &[u8], offset: usize) -> Option<u16> {
+    Some(u16::from_le_bytes(bytes.get(offset..offset + 2)?.try_into().ok()?))
+}
+
+fn read_u32(bytes: &[u8], offset: usize) -> Option<u32> {
+    Some(u32::from_le_bytes(bytes.get(offset..offset + 4)?.try_into().ok()?))
+}
+
+fn read_u32_be(bytes: &[u8], offset: usize) -> Option<u32> {
+    Some(u32::from_be_bytes(bytes.get(offset..offset + 4)?.try_into().ok()?))
+}
+
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc: u32 = 0xFFFF_FFFF;
+    for &byte in bytes {
+        crc ^= byte as u32;
+        for _ in 0..8 {
+            let mask = (crc & 1).wrapping_neg();
+            crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
+        }
+    }
+    !crc
+}
+
+fn find_end_of_central_directory(bytes: &[u8]) -> Result<usize, ThemeErrorDto> {
+    if bytes.len() < 22 {
+        return Err(theme_error(
+            "zip-invalid",
+            None,
+            Some("file is shorter than a zip end-of-central-directory record"),
+        ));
+    }
+    let scan_from = bytes.len().saturating_sub(22 + 65535);
+    let mut offset = bytes.len() - 22;
+    loop {
+        if read_u32(bytes, offset) == Some(0x0605_4B50) {
+            return Ok(offset);
+        }
+        if offset == scan_from {
+            break;
+        }
+        offset -= 1;
+    }
+    Err(theme_error(
+        "zip-invalid",
+        None,
+        Some("end-of-central-directory record not found"),
+    ))
+}
+
+fn parse_zip_entries(bytes: &[u8]) -> Result<Vec<ZipEntry>, ThemeErrorDto> {
+    let eocd = find_end_of_central_directory(bytes)?;
+    let disk_number = read_u16(bytes, eocd + 4).unwrap_or(0);
+    let cd_disk = read_u16(bytes, eocd + 6).unwrap_or(0);
+    let entry_count = read_u16(bytes, eocd + 10).unwrap_or(0) as usize;
+    let cd_size = read_u32(bytes, eocd + 12).unwrap_or(0) as u64;
+    let cd_offset = read_u32(bytes, eocd + 16).unwrap_or(0) as u64;
+    if disk_number != 0 || cd_disk != 0 {
+        return Err(theme_error(
+            "zip-unsupported",
+            None,
+            Some("multi-disk archives are not supported"),
+        ));
+    }
+    if entry_count == 0xFFFF || cd_size == 0xFFFF_FFFF || cd_offset == 0xFFFF_FFFF {
+        return Err(theme_error(
+            "zip-unsupported",
+            None,
+            Some("ZIP64 archives are not supported"),
+        ));
+    }
+    if entry_count > THEME_MAX_ENTRIES {
+        return Err(theme_error(
+            "zip-too-many-entries",
+            None,
+            Some(&format!(
+                "{entry_count} entries (max {THEME_MAX_ENTRIES})"
+            )),
+        ));
+    }
+    let mut entries = Vec::with_capacity(entry_count);
+    let mut total_uncompressed: u64 = 0;
+    let mut cursor = cd_offset as usize;
+    for _ in 0..entry_count {
+        if read_u32(bytes, cursor) != Some(0x0201_4B50) {
+            return Err(theme_error(
+                "zip-invalid",
+                None,
+                Some("central directory entry signature mismatch"),
+            ));
+        }
+        let flags = read_u16(bytes, cursor + 8).unwrap_or(0);
+        let method = read_u16(bytes, cursor + 10).unwrap_or(0);
+        let crc = read_u32(bytes, cursor + 16).unwrap_or(0);
+        let compressed_size = read_u32(bytes, cursor + 20).unwrap_or(0) as u64;
+        let uncompressed_size = read_u32(bytes, cursor + 24).unwrap_or(0) as u64;
+        let name_len = read_u16(bytes, cursor + 28).unwrap_or(0) as usize;
+        let extra_len = read_u16(bytes, cursor + 30).unwrap_or(0) as usize;
+        let comment_len = read_u16(bytes, cursor + 32).unwrap_or(0) as usize;
+        let local_header_offset = read_u32(bytes, cursor + 42).unwrap_or(0) as u64;
+        let name_bytes = bytes
+            .get(cursor + 46..cursor + 46 + name_len)
+            .ok_or_else(|| theme_error("zip-invalid", None, Some("entry name out of bounds")))?;
+        let name = String::from_utf8(name_bytes.to_vec()).map_err(|_| {
+            theme_error(
+                "zip-invalid",
+                None,
+                Some("entry names must be UTF-8 (non-UTF-8 archives are not supported)"),
+            )
+        })?;
+        if flags & 0x0001 != 0 {
+            return Err(theme_error(
+                "zip-unsupported",
+                Some(&name),
+                Some("encrypted entries are not supported"),
+            ));
+        }
+        if method != 0 && method != 8 {
+            return Err(theme_error(
+                "zip-unsupported",
+                Some(&name),
+                Some(&format!(
+                    "compression method {method} (only store/deflate are supported)"
+                )),
+            ));
+        }
+        if uncompressed_size > THEME_MAX_SINGLE_ENTRY_BYTES {
+            return Err(theme_error(
+                "zip-too-large",
+                Some(&name),
+                Some(&format!(
+                    "{uncompressed_size} bytes for one entry (max {THEME_MAX_SINGLE_ENTRY_BYTES})"
+                )),
+            ));
+        }
+        total_uncompressed = total_uncompressed.saturating_add(uncompressed_size);
+        if total_uncompressed > THEME_MAX_PACKAGE_BYTES {
+            return Err(theme_error(
+                "zip-too-large",
+                None,
+                Some(&format!(
+                    "uncompressed size exceeds {THEME_MAX_PACKAGE_BYTES} bytes"
+                )),
+            ));
+        }
+        entries.push(ZipEntry {
+            is_dir: name.ends_with('/'),
+            name,
+            method,
+            flags,
+            crc,
+            compressed_size,
+            uncompressed_size,
+            local_header_offset,
+        });
+        cursor += 46 + name_len + extra_len + comment_len;
+    }
+    Ok(entries)
+}
+
+fn extract_zip_entry(bytes: &[u8], entry: &ZipEntry) -> Result<Vec<u8>, ThemeErrorDto> {
+    let offset = entry.local_header_offset as usize;
+    if read_u32(bytes, offset) != Some(0x0403_4B50) {
+        return Err(theme_error(
+            "zip-invalid",
+            Some(&entry.name),
+            Some("local file header signature mismatch"),
+        ));
+    }
+    let name_len = read_u16(bytes, offset + 26).unwrap_or(0) as usize;
+    let extra_len = read_u16(bytes, offset + 28).unwrap_or(0) as usize;
+    let data_start = offset + 30 + name_len + extra_len;
+    let compressed_size = entry.compressed_size as usize;
+    let raw = bytes
+        .get(data_start..data_start + compressed_size)
+        .ok_or_else(|| {
+            theme_error(
+                "zip-invalid",
+                Some(&entry.name),
+                Some("compressed data is out of bounds"),
+            )
+        })?;
+    let data = match entry.method {
+        0 => raw.to_vec(),
+        8 => {
+            let mut decoder = flate2::read::DeflateDecoder::new(raw);
+            let mut output = Vec::new();
+            decoder
+                .by_ref()
+                .take(entry.uncompressed_size + 1)
+                .read_to_end(&mut output)
+                .map_err(|error| {
+                    theme_error(
+                        "zip-invalid",
+                        Some(&entry.name),
+                        Some(&format!("deflate stream is corrupted: {error}")),
+                    )
+                })?;
+            output
+        }
+        method => {
+            return Err(theme_error(
+                "zip-unsupported",
+                Some(&entry.name),
+                Some(&format!("compression method {method}")),
+            ))
+        }
+    };
+    if data.len() as u64 != entry.uncompressed_size {
+        return Err(theme_error(
+            "zip-invalid",
+            Some(&entry.name),
+            Some(&format!(
+                "uncompressed size mismatch: declared {}, actual {}",
+                entry.uncompressed_size,
+                data.len()
+            )),
+        ));
+    }
+    if crc32(&data) != entry.crc {
+        return Err(theme_error(
+            "zip-invalid",
+            Some(&entry.name),
+            Some("CRC check failed"),
+        ));
+    }
+    let _ = entry.flags;
+    Ok(data)
+}
+
+// ---------------------------------------------------------------------------
+//  图片尺寸（只读文件头，不解码像素）
+// ---------------------------------------------------------------------------
+
+fn png_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() < 24 || bytes.get(0..8) != Some(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
+        return None;
+    }
+    if bytes.get(12..16) != Some(b"IHDR") {
+        return None;
+    }
+    // PNG 的 IHDR 宽高是大端（与 zip 的小端字段不同）
+    let width = read_u32_be(bytes, 16)?;
+    let height = read_u32_be(bytes, 20)?;
+    Some((width, height))
+}
+
+fn jpeg_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() < 4 || bytes[0] != 0xFF || bytes[1] != 0xD8 {
+        return None;
+    }
+    let mut cursor = 2usize;
+    while cursor + 9 < bytes.len() {
+        if bytes[cursor] != 0xFF {
+            cursor += 1;
+            continue;
+        }
+        let marker = bytes[cursor + 1];
+        if marker == 0xFF {
+            cursor += 1;
+            continue;
+        }
+        if marker == 0xD8 || marker == 0xD9 {
+            cursor += 2;
+            continue;
+        }
+        let length = ((bytes[cursor + 2] as usize) << 8) | bytes[cursor + 3] as usize;
+        if length < 2 || cursor + 2 + length > bytes.len() {
+            return None;
+        }
+        let is_sof = matches!(
+            marker,
+            0xC0 | 0xC1
+                | 0xC2
+                | 0xC3
+                | 0xC5
+                | 0xC6
+                | 0xC7
+                | 0xC9
+                | 0xCA
+                | 0xCB
+                | 0xCD
+                | 0xCE
+                | 0xCF
+        );
+        if is_sof {
+            let height = ((bytes[cursor + 5] as u32) << 8) | bytes[cursor + 6] as u32;
+            let width = ((bytes[cursor + 7] as u32) << 8) | bytes[cursor + 8] as u32;
+            return Some((width, height));
+        }
+        cursor += 2 + length;
+    }
+    None
+}
+
+fn webp_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() < 30
+        || bytes.get(0..4) != Some(b"RIFF")
+        || bytes.get(8..12) != Some(b"WEBP")
+    {
+        return None;
+    }
+    let chunk = bytes.get(12..16)?;
+    if chunk == b"VP8X" {
+        let width = 1 + (*bytes.get(24)? as u32 | (*bytes.get(25)? as u32) << 8 | (*bytes.get(26)? as u32) << 16);
+        let height = 1 + (*bytes.get(27)? as u32 | (*bytes.get(28)? as u32) << 8 | (*bytes.get(29)? as u32) << 16);
+        return Some((width, height));
+    }
+    if chunk == b"VP8L" {
+        let bits = u32::from_le_bytes(bytes.get(21..25)?.try_into().ok()?);
+        let width = 1 + (bits & 0x3FFF);
+        let height = 1 + ((bits >> 14) & 0x3FFF);
+        return Some((width, height));
+    }
+    if chunk == b"VP8 " {
+        if bytes.get(23..26)? != &[0x9D, 0x01, 0x2A] {
+            return None;
+        }
+        let width = u16::from_le_bytes(bytes.get(26..28)?.try_into().ok()?) as u32 & 0x3FFF;
+        let height = u16::from_le_bytes(bytes.get(28..30)?.try_into().ok()?) as u32 & 0x3FFF;
+        return Some((width, height));
+    }
+    None
+}
+
+fn svg_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    let text = String::from_utf8_lossy(bytes);
+    let parse_attr = |name: &str| -> Option<u32> {
+        let needle = format!("{name}=\"");
+        let start = text.find(&needle)? + needle.len();
+        let end = text[start..].find('"')? + start;
+        let raw = text.get(start..end)?.trim().trim_end_matches("px");
+        raw.parse::<f64>().ok().filter(|n| *n > 0.0).map(|n| n.round() as u32)
+    };
+    if let (Some(width), Some(height)) = (parse_attr("width"), parse_attr("height")) {
+        return Some((width, height));
+    }
+    let viewbox_start = text.find("viewBox=\"")? + "viewBox=\"".len();
+    let viewbox_end = text[viewbox_start..].find('"')? + viewbox_start;
+    let parts: Vec<&str> = text[viewbox_start..viewbox_end]
+        .split(|c: char| c == ',' || c == ' ')
+        .filter(|part| !part.is_empty())
+        .collect();
+    if parts.len() == 4 {
+        let width = parts[2].parse::<f64>().ok()?;
+        let height = parts[3].parse::<f64>().ok()?;
+        if width > 0.0 && height > 0.0 {
+            return Some((width.round() as u32, height.round() as u32));
+        }
+    }
+    None
+}
+
+/// 校验资源图片：尺寸可读时必须 ≤8192²；SVG 允许没有像素尺寸（矢量）。
+fn validate_image_asset(path: &str, bytes: &[u8]) -> Result<(), ThemeErrorDto> {
+    let extension = asset_extension(path).to_ascii_lowercase();
+    let dimensions = match extension.as_str() {
+        "png" => png_dimensions(bytes),
+        "jpg" | "jpeg" => jpeg_dimensions(bytes),
+        "webp" => webp_dimensions(bytes),
+        "svg" => svg_dimensions(bytes),
+        _ => None,
+    };
+    if extension == "svg" {
+        // 矢量图没有固有尺寸是合法的（viewBox 缺失时按容器缩放）
+        return match dimensions {
+            Some((width, height)) if width > THEME_MAX_IMAGE_EDGE || height > THEME_MAX_IMAGE_EDGE => {
+                Err(theme_error(
+                    "image-too-large",
+                    Some(path),
+                    Some(&format!("{width}x{height} (max {THEME_MAX_IMAGE_EDGE})")),
+                ))
+            }
+            _ => Ok(()),
+        };
+    }
+    let (width, height) = dimensions.ok_or_else(|| {
+        theme_error(
+            "unsupported-file",
+            Some(path),
+            Some("could not read image dimensions (file may be corrupted)"),
+        )
+    })?;
+    if width > THEME_MAX_IMAGE_EDGE || height > THEME_MAX_IMAGE_EDGE {
+        return Err(theme_error(
+            "image-too-large",
+            Some(path),
+            Some(&format!("{width}x{height} (max {THEME_MAX_IMAGE_EDGE})")),
+        ));
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+//  zip 写入（导出用；store 模式，足够小且无需压缩）
+// ---------------------------------------------------------------------------
+
+fn write_u16(buffer: &mut Vec<u8>, value: u16) {
+    buffer.extend_from_slice(&value.to_le_bytes());
+}
+
+fn write_u32(buffer: &mut Vec<u8>, value: u32) {
+    buffer.extend_from_slice(&value.to_le_bytes());
+}
+
+fn build_zip(files: &[(String, Vec<u8>)]) -> Vec<u8> {
+    let mut output: Vec<u8> = Vec::new();
+    let mut central: Vec<u8> = Vec::new();
+    for (name, data) in files {
+        let offset = output.len() as u32;
+        let crc = crc32(data);
+        let name_bytes = name.as_bytes();
+        // local file header
+        write_u32(&mut output, 0x0403_4B50);
+        write_u16(&mut output, 20);
+        write_u16(&mut output, 0x0800); // UTF-8
+        write_u16(&mut output, 0); // store
+        write_u16(&mut output, 0); // time
+        write_u16(&mut output, 0x0021); // 1980-01-01
+        write_u32(&mut output, crc);
+        write_u32(&mut output, data.len() as u32);
+        write_u32(&mut output, data.len() as u32);
+        write_u16(&mut output, name_bytes.len() as u16);
+        write_u16(&mut output, 0);
+        output.extend_from_slice(name_bytes);
+        output.extend_from_slice(data);
+        // central directory header
+        write_u32(&mut central, 0x0201_4B50);
+        write_u16(&mut central, 20);
+        write_u16(&mut central, 20);
+        write_u16(&mut central, 0x0800);
+        write_u16(&mut central, 0);
+        write_u16(&mut central, 0);
+        write_u16(&mut central, 0x0021);
+        write_u32(&mut central, crc);
+        write_u32(&mut central, data.len() as u32);
+        write_u32(&mut central, data.len() as u32);
+        write_u16(&mut central, name_bytes.len() as u16);
+        write_u16(&mut central, 0); // extra
+        write_u16(&mut central, 0); // comment
+        write_u16(&mut central, 0); // disk
+        write_u16(&mut central, 0); // internal attrs
+        write_u32(&mut central, 0); // external attrs
+        write_u32(&mut central, offset);
+        central.extend_from_slice(name_bytes);
+    }
+    let central_offset = output.len() as u32;
+    let central_size = central.len() as u32;
+    output.extend_from_slice(&central);
+    write_u32(&mut output, 0x0605_4B50);
+    write_u16(&mut output, 0);
+    write_u16(&mut output, 0);
+    write_u16(&mut output, files.len() as u16);
+    write_u16(&mut output, files.len() as u16);
+    write_u32(&mut output, central_size);
+    write_u32(&mut output, central_offset);
+    write_u16(&mut output, 0);
+    output
+}
+
+// ---------------------------------------------------------------------------
+//  主题目录 / 包 id
+// ---------------------------------------------------------------------------
+
+fn slugify(text: &str, max: usize) -> String {
+    let mut output = String::new();
+    let mut last_dash = false;
+    for character in text.chars().flat_map(char::to_lowercase) {
+        if output.len() >= max {
+            break;
+        }
+        if character.is_ascii_alphanumeric() {
+            output.push(character);
+            last_dash = false;
+        } else if !last_dash && !output.is_empty() {
+            output.push('-');
+            last_dash = true;
+        }
+    }
+    output.trim_matches('-').to_string()
+}
+
+fn fnv1a(text: &str) -> u32 {
+    let mut hash: u32 = 0x811C_9DC5;
+    for byte in text.as_bytes() {
+        hash ^= *byte as u32;
+        hash = hash.wrapping_mul(0x0100_0193);
+    }
+    hash
+}
+
+/// 包 id = 名称 slug + 名称/作者/版本的稳定哈希；同一包重复导入会覆盖而不是堆积。
+fn theme_pack_id(name: &str, author: &str, version: &str) -> String {
+    let slug = slugify(name, 32);
+    let slug = if slug.is_empty() { "theme".to_string() } else { slug };
+    format!("{slug}-{:08x}", fnv1a(&format!("{name}|{author}|{version}")))
+}
+
+fn validate_theme_pack_id(id: &str) -> Result<(), String> {
+    if id.len() < 2 || id.len() > 64 {
+        return Err("外观包 id 长度不合法".to_string());
+    }
+    if !id
+        .chars()
+        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+    {
+        return Err("外观包 id 含非法字符".to_string());
+    }
+    Ok(())
+}
+
+fn themes_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let base = app
+        .path()
+        .app_config_dir()
+        .map_err(|error| format!("无法定位配置目录: {error}"))?;
+    Ok(base.join("themes"))
+}
+
+fn write_theme_file(dir: &Path, relative: &str, data: &[u8]) -> Result<(), ThemeErrorDto> {
+    let mut target = dir.to_path_buf();
+    for segment in relative.split('/') {
+        if segment.is_empty() {
+            continue;
+        }
+        target.push(segment);
+    }
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| {
+            theme_error(
+                "unreadable",
+                Some(relative),
+                Some(&format!("could not create asset directory: {error}")),
+            )
+        })?;
+    }
+    std::fs::write(&target, data).map_err(|error| {
+        theme_error(
+            "unreadable",
+            Some(relative),
+            Some(&format!("could not write asset: {error}")),
+        )
+    })
+}
+
+/// 解压 + 校验 + 写盘（staging 目录由调用方创建，成功后由调用方 rename 到最终目录）。
+fn extract_theme_pack(package: &[u8], staging_dir: &Path) -> Result<ThemePackDto, ThemeErrorDto> {
+    if package.len() as u64 > THEME_MAX_PACKAGE_BYTES {
+        return Err(theme_error(
+            "zip-too-large",
+            None,
+            Some(&format!(
+                "package is {} bytes (max {THEME_MAX_PACKAGE_BYTES})",
+                package.len()
+            )),
+        ));
+    }
+    let entries = parse_zip_entries(package)?;
+
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut available: Vec<String> = Vec::new();
+    for entry in &entries {
+        if entry.is_dir {
+            continue;
+        }
+        validate_entry_name(&entry.name)?;
+        let lowered = entry.name.to_ascii_lowercase();
+        if !seen.insert(lowered) {
+            return Err(theme_error(
+                "duplicate-entry",
+                Some(&entry.name),
+                Some("the same entry appears twice"),
+            ));
+        }
+        available.push(entry.name.clone());
+    }
+
+    let manifest_entry = entries
+        .iter()
+        .find(|entry| !entry.is_dir && entry.name == "theme.json")
+        .ok_or_else(|| {
+            theme_error(
+                "missing-manifest",
+                Some("theme.json"),
+                Some("theme.json must exist at the archive root"),
+            )
+        })?;
+    let manifest_bytes = extract_zip_entry(package, manifest_entry)?;
+    if manifest_bytes.len() > THEME_MAX_MANIFEST_BYTES {
+        return Err(theme_error(
+            "invalid-field",
+            Some("theme.json"),
+            Some("theme.json is larger than 1 MB"),
+        ));
+    }
+    let manifest_text = String::from_utf8(manifest_bytes).map_err(|_| {
+        theme_error(
+            "invalid-json",
+            Some("theme.json"),
+            Some("theme.json must be UTF-8"),
+        )
+    })?;
+    let manifest_value: serde_json::Value =
+        serde_json::from_str(&manifest_text).map_err(|error| {
+            theme_error(
+                "invalid-json",
+                Some("theme.json"),
+                Some(&format!("JSON parse error: {error}")),
+            )
+        })?;
+    let manifest = parse_theme_manifest(&manifest_value, &available)?;
+
+    let preview_entry = entries
+        .iter()
+        .find(|entry| !entry.is_dir && entry.name == "preview.png");
+    let mut preview_bytes: Option<Vec<u8>> = None;
+    if let Some(entry) = preview_entry {
+        let data = extract_zip_entry(package, entry)?;
+        // 预览图必须是 PNG（列表直接用 <img>/背景图显示）
+        let (width, height) = png_dimensions(&data).ok_or_else(|| {
+            theme_error(
+                "unsupported-file",
+                Some("preview.png"),
+                Some("preview.png must be a valid PNG image"),
+            )
+        })?;
+        if width > THEME_MAX_IMAGE_EDGE || height > THEME_MAX_IMAGE_EDGE {
+            return Err(theme_error(
+                "image-too-large",
+                Some("preview.png"),
+                Some(&format!("{width}x{height} (max {THEME_MAX_IMAGE_EDGE})")),
+            ));
+        }
+        preview_bytes = Some(data);
+    }
+
+    let mut asset_files: Vec<(String, Vec<u8>)> = Vec::new();
+    for path in &manifest.assets {
+        let entry = entries
+            .iter()
+            .find(|entry| !entry.is_dir && &entry.name == path)
+            .ok_or_else(|| {
+                theme_error(
+                    "asset-missing",
+                    Some(path),
+                    Some("theme.json references a file that is not inside the pack"),
+                )
+            })?;
+        let data = extract_zip_entry(package, entry)?;
+        validate_image_asset(path, &data)?;
+        asset_files.push((path.clone(), data));
+    }
+
+    std::fs::create_dir_all(staging_dir).map_err(|error| {
+        theme_error(
+            "unreadable",
+            None,
+            Some(&format!("could not create theme directory: {error}")),
+        )
+    })?;
+    std::fs::write(staging_dir.join("theme.json"), manifest_text.as_bytes()).map_err(|error| {
+        theme_error(
+            "unreadable",
+            Some("theme.json"),
+            Some(&format!("could not write theme.json: {error}")),
+        )
+    })?;
+    if let Some(preview) = &preview_bytes {
+        std::fs::write(staging_dir.join("preview.png"), preview).map_err(|error| {
+            theme_error(
+                "unreadable",
+                Some("preview.png"),
+                Some(&format!("could not write preview.png: {error}")),
+            )
+        })?;
+    }
+    for (path, data) in &asset_files {
+        write_theme_file(staging_dir, path, data)?;
+    }
+    let installed_at_ms = now_ms();
+    let meta = serde_json::json!({ "installedAtMs": installed_at_ms });
+    let _ = std::fs::write(staging_dir.join("meta.json"), meta.to_string());
+
+    Ok(ThemePackDto {
+        id: theme_pack_id(&manifest.name, &manifest.author, &manifest.version),
+        name: manifest.name,
+        author: manifest.author,
+        version: manifest.version,
+        description: manifest.description,
+        scheme: manifest.scheme,
+        vars: manifest.vars,
+        assets: manifest.assets,
+        capabilities: manifest.capabilities,
+        preview_path: if preview_bytes.is_some() {
+            staging_dir.join("preview.png").display().to_string()
+        } else {
+            String::new()
+        },
+        dir: staging_dir.display().to_string(),
+        installed_at_ms,
+    })
+}
+
+fn collect_theme_files(dir: &Path, prefix: &str, output: &mut Vec<String>, depth: usize) {
+    if depth > 4 {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        let relative = if prefix.is_empty() {
+            name.clone()
+        } else {
+            format!("{prefix}/{name}")
+        };
+        if entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false) {
+            collect_theme_files(&entry.path(), &relative, output, depth + 1);
+        } else if relative.starts_with("assets/") {
+            output.push(relative);
+        }
+    }
+}
+
+fn read_theme_pack_from_dir(dir: &Path) -> Option<ThemePackDto> {
+    let manifest_text = std::fs::read_to_string(dir.join("theme.json")).ok()?;
+    let value: serde_json::Value = serde_json::from_str(&manifest_text).ok()?;
+    let mut available = Vec::new();
+    collect_theme_files(dir, "", &mut available, 0);
+    let manifest = parse_theme_manifest(&value, &available).ok()?;
+    let installed_at_ms = std::fs::read_to_string(dir.join("meta.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .and_then(|value| value.get("installedAtMs")?.as_i64())
+        .unwrap_or_else(|| {
+            std::fs::metadata(dir)
+                .ok()
+                .and_then(|meta| meta.modified().ok())
+                .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+                .map(|duration| duration.as_millis() as i64)
+                .unwrap_or(0)
+        });
+    let preview_path = dir.join("preview.png");
+    Some(ThemePackDto {
+        id: dir
+            .file_name()
+            .map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_default(),
+        name: manifest.name,
+        author: manifest.author,
+        version: manifest.version,
+        description: manifest.description,
+        scheme: manifest.scheme,
+        vars: manifest.vars,
+        assets: manifest.assets,
+        capabilities: manifest.capabilities,
+        preview_path: if preview_path.exists() {
+            preview_path.display().to_string()
+        } else {
+            String::new()
+        },
+        dir: dir.display().to_string(),
+        installed_at_ms,
+    })
+}
+
+fn list_theme_packs_in(root: &Path) -> Vec<ThemePackDto> {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return Vec::new();
+    };
+    let mut packs: Vec<ThemePackDto> = entries
+        .flatten()
+        .filter(|entry| entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false))
+        .filter(|entry| {
+            !entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with('.')
+        })
+        .filter_map(|entry| read_theme_pack_from_dir(&entry.path()))
+        .collect();
+    packs.sort_by(|left, right| right.installed_at_ms.cmp(&left.installed_at_ms));
+    packs
+}
+
+/// 导入一个外观包到 `themes_root`（staging → 校验 → rename；失败不留半成品）。
+fn import_theme_into(package: &[u8], themes_root: &Path) -> Result<ThemePackDto, ThemeErrorDto> {
+    // 先只解析 manifest 拿到 id（解析两遍成本可忽略：包 ≤20MB，theme.json ≤1MB）
+    let entries = parse_zip_entries(package)?;
+    let manifest_entry = entries
+        .iter()
+        .find(|entry| !entry.is_dir && entry.name == "theme.json")
+        .ok_or_else(|| {
+            theme_error(
+                "missing-manifest",
+                Some("theme.json"),
+                Some("theme.json must exist at the archive root"),
+            )
+        })?;
+    let manifest_bytes = extract_zip_entry(package, manifest_entry)?;
+    let manifest_text = String::from_utf8(manifest_bytes).map_err(|_| {
+        theme_error(
+            "invalid-json",
+            Some("theme.json"),
+            Some("theme.json must be UTF-8"),
+        )
+    })?;
+    let manifest_value: serde_json::Value =
+        serde_json::from_str(&manifest_text).map_err(|error| {
+            theme_error(
+                "invalid-json",
+                Some("theme.json"),
+                Some(&format!("JSON parse error: {error}")),
+            )
+        })?;
+    let manifest = parse_theme_manifest(&manifest_value, &[])?;
+    let id = theme_pack_id(&manifest.name, &manifest.author, &manifest.version);
+
+    std::fs::create_dir_all(themes_root).map_err(|error| {
+        theme_error(
+            "unreadable",
+            None,
+            Some(&format!("could not create themes directory: {error}")),
+        )
+    })?;
+    let staging = themes_root.join(format!(".staging-{id}-{}", now_ms()));
+    if staging.exists() {
+        let _ = std::fs::remove_dir_all(&staging);
+    }
+    let result = extract_theme_pack(package, &staging);
+    let mut pack = match result {
+        Ok(pack) => pack,
+        Err(error) => {
+            let _ = std::fs::remove_dir_all(&staging);
+            return Err(error);
+        }
+    };
+    let final_dir = themes_root.join(&id);
+    if final_dir.exists() {
+        let _ = std::fs::remove_dir_all(&final_dir);
+    }
+    if let Err(error) = std::fs::rename(&staging, &final_dir) {
+        let _ = std::fs::remove_dir_all(&staging);
+        return Err(theme_error(
+            "unreadable",
+            None,
+            Some(&format!("could not move imported pack into place: {error}")),
+        ));
+    }
+    pack.id = id;
+    pack.dir = final_dir.display().to_string();
+    if !pack.preview_path.is_empty() {
+        pack.preview_path = final_dir.join("preview.png").display().to_string();
+    }
+    Ok(pack)
+}
+
+// ---------------------------------------------------------------------------
+//  Tauri 命令
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+async fn list_theme_packs(app: tauri::AppHandle) -> Result<Vec<ThemePackDto>, String> {
+    let root = themes_root(&app)?;
+    tauri::async_runtime::spawn_blocking(move || list_theme_packs_in(&root))
+        .await
+        .map_err(|error| format!("读取外观包失败: {error}"))
+}
+
+#[tauri::command]
+async fn import_theme_pack(app: tauri::AppHandle, path: String) -> Result<ThemeImportOutcomeDto, String> {
+    let root = themes_root(&app)?;
+    let outcome = tauri::async_runtime::spawn_blocking(move || {
+        let bytes = std::fs::read(&path).map_err(|error| {
+            theme_error(
+                "unreadable",
+                None,
+                Some(&format!("{path}: {error}")),
+            )
+        })?;
+        import_theme_into(&bytes, &root)
+    })
+    .await
+    .map_err(|error| format!("解压外观包失败: {error}"))?;
+    Ok(match outcome {
+        Ok(pack) => ThemeImportOutcomeDto {
+            ok: true,
+            pack: Some(pack),
+            error: None,
+        },
+        Err(error) => ThemeImportOutcomeDto {
+            ok: false,
+            pack: None,
+            error: Some(error),
+        },
+    })
+}
+
+#[tauri::command]
+async fn delete_theme_pack(app: tauri::AppHandle, id: String) -> Result<(), String> {
+    validate_theme_pack_id(&id)?;
+    let root = themes_root(&app)?;
+    let target = root.join(&id);
+    let root_canonical = root.canonicalize().map_err(|error| format!("读取外观目录失败: {error}"))?;
+    let target_canonical = target
+        .canonicalize()
+        .map_err(|error| format!("外观包不存在: {error}"))?;
+    if !target_canonical.starts_with(&root_canonical) {
+        return Err("外观包路径越界".to_string());
+    }
+    std::fs::remove_dir_all(&target_canonical).map_err(|error| format!("删除外观包失败: {error}"))
+}
+
+#[tauri::command]
+async fn export_theme_pack(
+    manifest_json: String,
+    preview_source: Option<String>,
+) -> Result<Option<String>, String> {
+    let value: serde_json::Value = serde_json::from_str(&manifest_json)
+        .map_err(|error| format!("theme.json 解析失败: {error}"))?;
+    parse_theme_manifest(&value, &[]).map_err(|error| {
+        format!(
+            "theme.json 校验失败: {} {}",
+            error.code,
+            error.detail.unwrap_or_default()
+        )
+    })?;
+    let mut files: Vec<(String, Vec<u8>)> = vec![(
+        "theme.json".to_string(),
+        manifest_json.into_bytes(),
+    )];
+    if let Some(source) = preview_source.filter(|path| !path.is_empty()) {
+        let bytes = std::fs::read(&source).map_err(|error| format!("读取预览图失败: {error}"))?;
+        if bytes.len() as u64 > THEME_MAX_PACKAGE_BYTES {
+            return Err("预览图过大".to_string());
+        }
+        if png_dimensions(&bytes).is_none() {
+            return Err("预览图必须是 PNG".to_string());
+        }
+        files.push(("preview.png".to_string(), bytes));
+    }
+    let package = build_zip(&files);
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        rfd::FileDialog::new()
+            .set_title("导出外观资源包")
+            .add_filter("Dendrite 外观包", &["dendrite-theme"])
+            .set_file_name("appearance.dendrite-theme")
+            .save_file()
+    })
+    .await
+    .map_err(|error| format!("保存对话框失败: {error}"))?;
+    let Some(mut target) = picked else {
+        return Ok(None);
+    };
+    if !target
+        .extension()
+        .map(|extension| extension.eq_ignore_ascii_case("dendrite-theme"))
+        .unwrap_or(false)
+    {
+        target.set_extension("dendrite-theme");
+    }
+    std::fs::write(&target, package).map_err(|error| format!("写入外观包失败: {error}"))?;
+    Ok(Some(target.display().to_string()))
+}
+
 #[cfg(test)]
 mod instance_icon_tests {
     use super::*;
@@ -2888,5 +4579,217 @@ mod instance_icon_tests {
             assert_eq!(update, expected, "更新只能剥离只读展示字段");
             assert_eq!(update.icon_path, path, "空路径必须原样提交以清除配置");
         }
+    }
+}
+
+#[cfg(test)]
+mod theme_pack_tests {
+    use super::*;
+
+    fn temp_dir(label: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "dendrite-theme-test-{label}-{}-{}",
+            std::process::id(),
+            now_ms()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("临时目录应可创建");
+        dir
+    }
+
+    /// 最小合法 PNG 头（24 字节）：签名 + IHDR 长度 + "IHDR" + 宽高。
+    fn fake_png(width: u32, height: u32) -> Vec<u8> {
+        let mut bytes = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+        bytes.extend_from_slice(&13u32.to_be_bytes());
+        bytes.extend_from_slice(b"IHDR");
+        bytes.extend_from_slice(&width.to_be_bytes());
+        bytes.extend_from_slice(&height.to_be_bytes());
+        bytes
+    }
+
+    fn valid_manifest() -> String {
+        r##"{"schemaVersion":1,"name":"Aurora Glass","author":"tester","version":"1.0.0","description":"demo pack","vars":{"--ds-accent":"#7FD1C7","--ds-mica-blur":"12px"},"assets":[],"capabilities":["background-image"]}"##.to_string()
+    }
+
+    fn zip_of(files: &[(&str, Vec<u8>)]) -> Vec<u8> {
+        let owned: Vec<(String, Vec<u8>)> = files
+            .iter()
+            .map(|(name, data)| (name.to_string(), data.clone()))
+            .collect();
+        build_zip(&owned)
+    }
+
+    fn error_code(result: Result<ThemePackDto, ThemeErrorDto>) -> String {
+        match result {
+            Ok(_) => "ok".to_string(),
+            Err(error) => error.code,
+        }
+    }
+
+    #[test]
+    fn zip_roundtrip_preserves_bytes_and_crc() {
+        let payload = b"hello dendrite".to_vec();
+        let png = fake_png(16, 16);
+        let package = zip_of(&[
+            ("theme.json", valid_manifest().into_bytes()),
+            ("preview.png", png.clone()),
+        ]);
+        let entries = parse_zip_entries(&package).expect("应可解析 zip");
+        assert_eq!(entries.len(), 2);
+        let theme_entry = entries
+            .iter()
+            .find(|entry| entry.name == "theme.json")
+            .expect("应包含 theme.json");
+        let extracted = extract_zip_entry(&package, theme_entry).expect("应可解压");
+        assert_eq!(extracted, valid_manifest().into_bytes());
+        let preview_entry = entries
+            .iter()
+            .find(|entry| entry.name == "preview.png")
+            .expect("应包含 preview.png");
+        let extracted_preview = extract_zip_entry(&package, preview_entry).expect("应可解压预览图");
+        assert_eq!(extracted_preview, png);
+        assert_ne!(crc32(&payload), 0);
+    }
+
+    #[test]
+    fn valid_pack_imports_and_lists() {
+        let root = temp_dir("valid");
+        let package = zip_of(&[
+            ("theme.json", valid_manifest().into_bytes()),
+            ("preview.png", fake_png(64, 36)),
+        ]);
+        let pack = import_theme_into(&package, &root).expect("合法包应导入成功");
+        assert!(pack.id.starts_with("aurora-glass-"), "id 应可读且带稳定哈希：{}", pack.id);
+        assert_eq!(pack.vars.get("--ds-accent").map(String::as_str), Some("#7FD1C7"));
+        assert!(Path::new(&pack.dir).join("theme.json").exists());
+        assert!(Path::new(&pack.preview_path).exists(), "预览图应写入最终目录");
+        let listed = list_theme_packs_in(&root);
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].name, "Aurora Glass");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn rejects_path_traversal_entries() {
+        let root = temp_dir("traversal");
+        let package = zip_of(&[
+            ("theme.json", valid_manifest().into_bytes()),
+            ("assets/../evil.js", b"alert(1)".to_vec()),
+        ]);
+        assert_eq!(error_code(import_theme_into(&package, &root)), "path-traversal");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn rejects_missing_manifest() {
+        let root = temp_dir("missing");
+        let package = zip_of(&[("preview.png", fake_png(8, 8))]);
+        assert_eq!(error_code(import_theme_into(&package, &root)), "missing-manifest");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn rejects_unsupported_schema_version() {
+        let root = temp_dir("schema");
+        let manifest = valid_manifest().replace(r#""schemaVersion":1"#, r#""schemaVersion":2"#);
+        let package = zip_of(&[("theme.json", manifest.into_bytes())]);
+        assert_eq!(error_code(import_theme_into(&package, &root)), "unsupported-schema");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn rejects_variables_outside_whitelist() {
+        let root = temp_dir("vars");
+        let manifest = valid_manifest().replace(
+            r#""--ds-mica-blur":"12px""#,
+            r#""--ds-bg-image":"url(https://evil.example/x.png)""#,
+        );
+        let package = zip_of(&[("theme.json", manifest.into_bytes())]);
+        assert_eq!(error_code(import_theme_into(&package, &root)), "var-not-allowed");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn rejects_asset_with_disallowed_extension() {
+        let root = temp_dir("asset-type");
+        let manifest = valid_manifest().replace(r#""assets":[]"#, r#""assets":["assets/payload.exe"]"#);
+        let package = zip_of(&[
+            ("theme.json", manifest.into_bytes()),
+            ("assets/payload.exe", b"MZ".to_vec()),
+        ]);
+        assert_eq!(error_code(import_theme_into(&package, &root)), "asset-type-not-allowed");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn rejects_oversized_image_assets() {
+        let root = temp_dir("image");
+        let manifest = valid_manifest().replace(r#""assets":[]"#, r#""assets":["assets/huge.png"]"#);
+        let package = zip_of(&[
+            ("theme.json", manifest.into_bytes()),
+            ("assets/huge.png", fake_png(9000, 512)),
+        ]);
+        assert_eq!(error_code(import_theme_into(&package, &root)), "image-too-large");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn rejects_crc_mismatch() {
+        let root = temp_dir("crc");
+        let manifest = valid_manifest();
+        let mut package = zip_of(&[("theme.json", manifest.into_bytes())]);
+        // 破坏数据区（本地头 30 字节 + 文件名 10 字节之后是数据）
+        let data_index = 30 + "theme.json".len() + 3;
+        package[data_index] ^= 0xFF;
+        assert_eq!(error_code(import_theme_into(&package, &root)), "zip-invalid");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn rejects_encypted_and_zip64_flags() {
+        // ZIP64：把 EOCD 的 entry count 改成 0xFFFF
+        let mut package = zip_of(&[("theme.json", valid_manifest().into_bytes())]);
+        let eocd = find_end_of_central_directory(&package).expect("应有 EOCD");
+        package[eocd + 10] = 0xFF;
+        package[eocd + 11] = 0xFF;
+        assert_eq!(error_code(import_theme_into(&package, &temp_dir("zip64"))), "zip-unsupported");
+        // 加密位：改第一个中央目录条目的 flags
+        let mut encrypted = zip_of(&[("theme.json", valid_manifest().into_bytes())]);
+        let eocd = find_end_of_central_directory(&encrypted).expect("应有 EOCD");
+        let cd_offset = read_u32(&encrypted, eocd + 16).expect("cd offset") as usize;
+        encrypted[cd_offset + 8] |= 0x01;
+        assert_eq!(
+            error_code(import_theme_into(&encrypted, &temp_dir("encrypted"))),
+            "zip-unsupported"
+        );
+    }
+
+    #[test]
+    fn manifest_validation_matches_frontend_rules() {
+        let value: serde_json::Value =
+            serde_json::from_str(&valid_manifest()).expect("合法清单应能解析");
+        let manifest = parse_theme_manifest(&value, &[]).expect("合法清单应通过");
+        assert_eq!(manifest.name, "Aurora Glass");
+        assert_eq!(manifest.scheme, "");
+        assert_eq!(manifest.vars.len(), 2);
+
+        let bad_scheme: serde_json::Value = serde_json::from_str(
+            r#"{"schemaVersion":1,"name":"x","author":"y","version":"1.0.0","vars":{},"scheme":"sepia"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            parse_theme_manifest(&bad_scheme, &[]).err().map(|error| error.code),
+            Some("invalid-field".to_string())
+        );
+    }
+
+    #[test]
+    fn theme_pack_id_is_stable_and_path_safe() {
+        let first = theme_pack_id("Aurora Glass", "tester", "1.0.0");
+        let second = theme_pack_id("Aurora Glass", "tester", "1.0.0");
+        assert_eq!(first, second);
+        assert!(validate_theme_pack_id(&first).is_ok());
+        assert!(validate_theme_pack_id("../evil").is_err());
+        assert!(validate_theme_pack_id("UPPER").is_err());
     }
 }

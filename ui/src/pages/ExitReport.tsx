@@ -14,6 +14,7 @@ import { useLaunch, type LaunchSession } from "../state/launch";
 import { useStore } from "../state/store";
 import { useDialog, useSnackbar } from "../ui";
 import { resolveAction } from "../crash-actions";
+import { t } from "../i18n";
 
 // ---------------------------------------------------------------------------
 //  游戏意外退出 → 排查面板
@@ -69,14 +70,14 @@ export function ExitReportGate() {
 
       const instance = instances.find((item) => item.instanceId === session.instanceId) ?? null;
       dialog.showDialog({
-        title: "游戏意外退出",
+        title: t("exitReport.gameExitedUnexpectedly"),
         subtitle: instance ? instance.name : session.instanceId,
         width: 640,
         children: <ExitReportBody session={session} instance={instance} />,
         actions: [
-          { label: "知道了", variant: "text" },
+          { label: t("exitReport.gotIt"), variant: "text" },
           {
-            label: "重新启动",
+            label: t("exitReport.launchAgain"),
             icon: "play",
             autoFocus: true,
             onClick: () => {
@@ -122,13 +123,13 @@ function ExitReportBody({ session, instance }: { session: LaunchSession; instanc
 
   const revealLog = async (path: string | null, label: string) => {
     if (!path) {
-      notify(`这次没有生成${label}（可能是启动阶段就失败了）`, "error");
+      notify(t("exitReport.noWasGeneratedThisTime", { label: label }), "error");
       return;
     }
     try {
       await revealPath(path);
     } catch (error) {
-      notify(`打不开${label}：${String(error)}`, "error");
+      notify(t("exitReport.couldnTOpenThe", { label: label, value: String(error) }), "error");
     }
   };
 
@@ -136,26 +137,26 @@ function ExitReportBody({ session, instance }: { session: LaunchSession; instanc
     setScanning(true);
     void scanMods(session.instanceId)
       .then((report) => setScan(report))
-      .catch((error) => notify(`模组检查失败：${String(error)}`, "error"))
+      .catch((error) => notify(t("exitReport.modCheckFailed", { value: String(error) }), "error"))
       .finally(() => setScanning(false));
   };
 
   const copySummary = async () => {
     const lines = [
-      `实例：${instance?.name ?? session.instanceId}`,
-      `游戏版本：${instance ? instance.gameVersion : "—"}${instance && instance.loader !== "vanilla" ? ` · ${loaderLabel(instance.loader)} ${instance.loaderVersion}` : ""}`,
-      `退出码：${session.exitCode ?? "—"}`,
-      `运行时长：${formatPlayTime(duration)}`,
-      finding ? `主结论：${finding.title}（${finding.ruleId}，置信度 ${(finding.confidence * 100).toFixed(0)}%）` : "主结论：未识别出崩溃模式",
-      finding ? `建议：${finding.advice}` : "",
-      session.crashReportPath ? `崩溃报告：${session.crashReportPath}` : "",
-      session.lastLogPath ? `游戏日志：${session.lastLogPath}` : "",
+      t("exitReport.instance", { instanceId: instance?.name ?? session.instanceId }),
+      t("exitReport.gameVersion", { value: instance ? instance.gameVersion : "—", value2: instance && instance.loader !== "vanilla" ? ` · ${loaderLabel(instance.loader)} ${instance.loaderVersion}` : "" }),
+      t("exitReport.exitCode", { value: session.exitCode ?? "—" }),
+      t("exitReport.playtime", { value: formatPlayTime(duration) }),
+      finding ? t("exitReport.mainFindingConfidence", { title: finding.title, ruleId: finding.ruleId, value: (finding.confidence * 100).toFixed(0) }) : t("exitReport.mainFindingNoKnownCrash"),
+      finding ? t("exitReport.advice", { advice: finding.advice }) : "",
+      session.crashReportPath ? t("exitReport.crashReport", { crashReportPath: session.crashReportPath }) : "",
+      session.lastLogPath ? t("exitReport.gameLog", { lastLogPath: session.lastLogPath }) : "",
     ].filter(Boolean);
     try {
       await navigator.clipboard.writeText(lines.join("\n"));
-      notify("排查摘要已复制，可直接贴到社区求助");
+      notify(t("exitReport.troubleshootingSummaryCopiedPasteIt"));
     } catch {
-      notify("复制失败（剪贴板权限）", "error");
+      notify(t("exitReport.copyFailedClipboardPermission"), "error");
     }
   };
 
@@ -163,17 +164,17 @@ function ExitReportBody({ session, instance }: { session: LaunchSession; instanc
     <div className="exit-report">
       {/* 4 项事实：等宽读数，用 1px 刻线分隔（仪器面板语言） */}
       <div className="exit-facts">
-        <Fact label="退出码" value={session.exitCode === null ? "—" : String(session.exitCode)} mono />
-        <Fact label="运行时长" value={formatPlayTime(duration)} />
+        <Fact label={t("exitReport.exitCode2")} value={session.exitCode === null ? "—" : String(session.exitCode)} mono />
+        <Fact label={t("exitReport.playtime2")} value={formatPlayTime(duration)} />
         <Fact
-          label="版本"
+          label={t("exitReport.version")}
           value={
             instance
               ? `${instance.gameVersion}${instance.loader !== "vanilla" ? ` · ${loaderLabel(instance.loader)}` : ""}`
               : "—"
           }
         />
-        <Fact label="内存上限" value={instance ? `${instance.maxMemoryMb} MB` : "—"} mono />
+        <Fact label={t("exitReport.memoryLimit")} value={instance ? `${instance.maxMemoryMb} MB` : "—"} mono />
       </div>
 
       {/* 一个结论 + 置信度 + 依据，不铺整块红 */}
@@ -185,7 +186,7 @@ function ExitReportBody({ session, instance }: { session: LaunchSession; instanc
             </span>
             <span className="exit-finding-title">{finding.title}</span>
             <span className="chip mono">
-              {finding.ruleId} · 置信度 {(finding.confidence * 100).toFixed(0)}%
+              {t("exitReport.confidence", { ruleId: finding.ruleId, value: (finding.confidence * 100).toFixed(0) })}
             </span>
           </div>
           <p className="exit-finding-advice">{finding.advice}</p>
@@ -208,63 +209,62 @@ function ExitReportBody({ session, instance }: { session: LaunchSession; instanc
             <span className="exit-finding-icon">
               <Icon name="info" size={16} />
             </span>
-            <span className="exit-finding-title">没有识别出已知崩溃模式</span>
+            <span className="exit-finding-title">{t("exitReport.noKnownCrashPatternRecognized")}</span>
           </div>
           <p className="exit-finding-advice">
-            这不等于没问题：日志里通常还有线索。先打开日志看最后的报错，或用「崩溃诊断」把
-            整段栈交给决策树分析。
+            {t("exitReport.thatDoesnTMeanIt")}
           </p>
         </div>
       )}
 
-      <div className="exit-section-title">排查选项</div>
+      <div className="exit-section-title">{t("exitReport.troubleshootingOptions")}</div>
       <div className="exit-actions">
         <ExitAction
           icon="bug"
-          title="崩溃诊断"
-          hint="把本次日志带进决策树，列出可解释的结论"
+          title={t("exitReport.crashDiagnosis")}
+          hint={t("exitReport.runThisLogThroughThe")}
           onClick={openCrashPage}
         />
         <ExitAction
           icon="terminal"
-          title="看游戏日志"
-          hint="回到主页展开控制台，看最后几十行"
+          title={t("exitReport.viewGameLog")}
+          hint={t("exitReport.goToHomeAndOpen")}
           onClick={openLog}
         />
         <ExitAction
           icon="folder"
-          title="打开日志文件"
-          hint={session.lastLogPath ? "在资源管理器中定位" : "本次没有生成日志"}
+          title={t("exitReport.openLogFile")}
+          hint={session.lastLogPath ? t("exitReport.revealInFileExplorer") : t("exitReport.noLogWasGeneratedThis")}
           disabled={!session.lastLogPath}
-          onClick={() => void revealLog(session.lastLogPath, "日志文件")}
+          onClick={() => void revealLog(session.lastLogPath, t("exitReport.logFile"))}
         />
         <ExitAction
           icon="warning"
-          title="打开崩溃报告"
-          hint={session.crashReportPath ? "官方崩溃报告，含完整栈" : "本次没有生成崩溃报告"}
+          title={t("exitReport.openCrashReport")}
+          hint={session.crashReportPath ? t("exitReport.officialCrashReportWithThe") : t("exitReport.noCrashReportWasGenerated")}
           disabled={!session.crashReportPath}
-          onClick={() => void revealLog(session.crashReportPath, "崩溃报告")}
+          onClick={() => void revealLog(session.crashReportPath, t("exitReport.crashReport2"))}
         />
         <ExitAction
           icon="coffee"
-          title="检查 Java"
-          hint={instance?.javaPath ? "该实例已指定 Java，可换一个" : "当前为自动选择，可换版本"}
+          title={t("exitReport.checkJava")}
+          hint={instance?.javaPath ? t("exitReport.thisInstancePinsItsJava") : t("exitReport.currentlyAutoSelectedYouCan")}
           onClick={() => navigate({ page: "settings", tab: "java" })}
         />
         <ExitAction
           icon="zap"
-          title="检查模组冲突"
-          hint="缺前置 / 同模组多份 / 跨加载器 / 坏包"
+          title={t("exitReport.checkModConflicts")}
+          hint={t("exitReport.missingDependenciesDuplicatesCrossLoader")}
           loading={scanning}
           onClick={runScan}
         />
         <ExitAction
           icon="sliders"
-          title="调大内存"
-          hint={instance ? `现在是 ${instance.maxMemoryMb} MB` : "到实例设置修改"}
+          title={t("exitReport.increaseMemory")}
+          hint={instance ? t("exitReport.currentlyMb", { maxMemoryMb: instance.maxMemoryMb }) : t("exitReport.changeItInInstanceSettings")}
           onClick={() => navigate("instances")}
         />
-        <ExitAction icon="copy" title="复制排查摘要" hint="贴到社区求助时用" onClick={() => void copySummary()} />
+        <ExitAction icon="copy" title={t("exitReport.copyTroubleshootingSummary")} hint={t("exitReport.useItWhenAskingFor")} onClick={() => void copySummary()} />
       </div>
 
       {scan && (
@@ -272,13 +272,13 @@ function ExitReportBody({ session, instance }: { session: LaunchSession; instanc
           <div className="exit-scan-head">
             <Icon name="package" size={16} />
             <span>
-              模组检查：<span className="mono tabular">{scan.mods.length}</span> 个模组，
-              <span className="mono tabular">{scan.issues.length}</span> 个问题
+              {t("exitReport.modCheck")}<span className="mono tabular">{scan.mods.length}</span> {t("exitReport.mods")}
+              <span className="mono tabular">{scan.issues.length}</span> {t("exitReport.issues")}
             </span>
           </div>
           {scan.issues.length === 0 ? (
             <p className="exit-scan-empty">
-              没发现缺前置、重复或跨加载器的问题。若仍崩溃，优先怀疑加载器版本与 Java。
+              {t("exitReport.noMissingDependenciesDuplicatesOr")}
             </p>
           ) : (
             <ul>
@@ -308,7 +308,7 @@ function ExitReportBody({ session, instance }: { session: LaunchSession; instanc
             writeExitReportPrefs(next);
           }}
         />
-        <span>以后游戏意外退出时不再自动弹出（仍可在设置 → 通用里打开）</span>
+        <span>{t("exitReport.thePanelWonTOpen")}</span>
       </label>
     </div>
   );

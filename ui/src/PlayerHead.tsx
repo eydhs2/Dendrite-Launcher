@@ -7,6 +7,7 @@
  */
 import { useEffect, useRef } from "react";
 import steveTexture from "./assets/skins/steve.png";
+import { t } from "./i18n";
 
 type HeadFace = "top" | "left" | "front";
 export const HEAD_UV = {
@@ -177,5 +178,5 @@ export function PlayerHead({ size = 40, className, skinUrl, overlay = true }: Pl
 
   return <canvas ref={canvasRef} className={className}
     style={{ width: size, height: size, display: "block" }}
-    role="img" aria-label="玩家头像" />;
+    role="img" aria-label={t("common.playerAvatar")} />;
 }

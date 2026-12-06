@@ -1,3 +1,8 @@
+> ## ⚠️ 本文已被 `docs/design/REFINED-MATRIX.md` 取代（2026-12 · Project: Refined Matrix）
+>
+> 用户确认把视觉世界从"石墨仪器（钻石青）"切换到 **Fluent 2（中性灰阶 + 系统蓝 + Mica）**。
+> 本文保留作为**历史决策记录**；当前实现以 `DESIGN.md` + `ui/src/styles/tokens.css` 为准，
+> 下一步方向以 `REFINED-MATRIX.md` 为准。本文中的青绿色值、圆角 4/6/8/10、动效 120/160/180 均已过时。
 # Dendrite Launcher — 视觉世界说明（Graphite Instrument / 石墨仪器）
 
 > **状态：已拍板（用户 2026-12-05 选择）。** 这是 root 级决策文件，Phase 1/2 的所有设计实现都以本文为准。

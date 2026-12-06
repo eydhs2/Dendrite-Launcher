@@ -79,29 +79,34 @@
 
 ### 4.1 深色（出厂）
 
-| 令牌 | 现状（石墨仪器） | 新值（Fluent 中性阶 + 石墨深化） | 用途 |
+| 令牌 | 现状（石墨仪器） | 新值（Fluent 权威） | 用途 |
 | --- | --- | --- | --- |
-| `--ds-canvas` | `#0B0D0F` | `#1A1C1F` | 窗口底（Mica 之下） |
-| `--ds-mica-base` | （无） | `#202225` | Mica 遮暗后的中性底 |
-| `--ds-layer-1`（卡片） | `#121518` | `#24272B` | 卡片/面板 |
-| `--ds-layer-2`（卡内分组） | `#171B1F` | `#2B2E33` | 组内分区、输入框底 |
-| `--ds-layer-3`（按下/选中） | `#1E2328` | `#33373C` | 按下、选中行 |
-| `--ds-border` | `#242A30` | `#3A3F45` | 1px 刻线（对 layer-1 约 1.35:1） |
-| `--ds-border-strong` | `#2E353C` | `#4A5057` | 强调分隔、输入框边框 |
-| `--ds-text` | `#E7EBEF` | `#F2F3F5` | 正文 |
-| `--ds-text-secondary` | `#A2ABB4` | `#B9BEC5` | 次级 |
-| `--ds-text-muted` | `#78828C`（4.98:1） | `#9AA0A8`（≈5.2:1） | 辅助 |
-| `--ds-accent`（信号/图标/聚焦） | `#4FDCC0` | **`#60CDFF`**（Fluent 深色强调蓝） | 链接、聚焦环、选中条、进度 |
-| `--ds-accent-fill`（填充按钮底） | （新增） | **`#0F6CBD`** | 主按钮底（on-accent 白字，实施时校验 ≥4.5） |
-| `--ds-accent-hover` | （新增） | **`#115EA3`** | 主按钮 hover |
-| `--ds-accent-soft` | （新增） | `color-mix(in oklab, #60CDFF 14%, transparent)` | 焦点外环、选中底 |
-| 语义色 | 现有 | 保留，按 Fluent 的"状态底"规则加 `--ds-*-bg` | 状态提示 |
+| `--ds-canvas` | `#0B0D0F` | `#141414`（grey 8 = background3） | 窗口底（Mica 纯色兜底） |
+| `--ds-layer-1`（卡片） | `#121518` | `#1F1F1F`（background2） | 卡片/面板 |
+| `--ds-layer-2`（卡内分组） | `#171B1F` | `#292929`（background1） | 组内分区、输入框底 |
+| `--ds-layer-3`（按下/选中） | `#1E2328` | `#333333`（grey 20） | 按下、选中行 |
+| `--ds-layer-hover`（新增） | — | `#3D3D3D`（grey 24） | 行/卡片 hover |
+| `--ds-border` | `#242A30` | `#3D3D3D`（grey 24） | 1px 刻线 |
+| `--ds-border-strong` | `#2E353C` | `#525252`（stroke2） | 强调分隔、输入框边框 |
+| `--ds-text` | `#E7EBEF` | `#FFFFFF`（foreground1） | 正文 |
+| `--ds-text-secondary` | `#A2ABB4` | `#D6D6D6`（foreground2） | 次级 |
+| `--ds-text-muted` | `#78828C` | `#ADADAD`（foreground3） | 辅助（对 layer-1 ≈7:1） |
+| `--ds-accent`（信号/图标/聚焦） | `#4FDCC0` | **`#479EF5`**（brand[100]） | 链接、聚焦环、选中条、进度 |
+| `--ds-accent-fill`（填充按钮底） | `#2FB99F` | **`#115EA3`**（brand[70]） | 主按钮底（白字 ≈6.5:1） |
+| `--ds-accent-hover` | — | **`#0F6CBD`**（brand[80]） | 主按钮 hover |
+| `--ds-accent-pressed` | — | **`#0C3B5E`**（brand[40]） | 主按钮按下 |
+| `--ds-accent-soft` | — | `color-mix(in oklab, #479EF5 14%, transparent)` | 焦点外环、选中底 |
+| 语义色 | 现有 | success `#6CCB5F` / warning `#FCE100` / danger `#FF99A4`（Fluent 状态色，深色另配深底） | 状态提示 |
 
-> **第 4 条决策已确认：强调色换成 Fluent 品牌蓝**（不再是钻石青）。品牌绿（草方块 `#63B33E`）仍然只属于**图标本体**，蓝色只作为**交互信号**——"物品用绿、信号用蓝"，两者不并排、不互相替代。
+> **数据来源（已核实，非记忆）**：`microsoft/fluentui` 的 `packages/tokens/src/`——
+> `global/brandColors.ts`（brandWeb ramp）、`alias/darkColor.ts` / `alias/lightColor.ts`、
+> `global/curves.ts`、`global/durations.ts`、`global/borderRadius.ts`、`global/spacings.ts`。
+> 本地副本 `.tools/fluent-refs/`（不入库）。映射规则：窗口底 = `background3`、卡片 = `background2`、
+> 卡内 = `background1` 拉开一档、交互态 = `grey[20]`——层级方向与 Fluent 一致（越靠前越亮）。
 
-> **第 4 条决策已确认：强调色换成 Fluent 品牌蓝**（不再是钻石青）。品牌绿（草方块 `#63B33E`）仍然只属于**图标本体**，蓝色只作为**交互信号**——"物品用绿、信号用蓝"，两者不并排、不互相替代。
-
-**为什么这样改**：用户要的"Fluent 感 + 更高级"主要来自微软自己的材质与色彩体系（中性阶 + 系统蓝 + Mica），而不是保持我们原先的青绿。品牌识别靠**图标与字形**，不靠界面强调色——这也是 Windows 自家应用的做法。
+> **第 4 条决策已确认：强调色换成 Fluent 品牌蓝**（`#479EF5` 信号 / `#115EA3` 填充），不再是钻石青。
+> 品牌绿（草方块 `#63B33E`）仍然只属于**图标本体**——"物品用绿、信号用蓝"，两者不并排、不互相替代。
+> 品牌识别靠**图标与字形**，不靠界面强调色——这也是 Windows 自家应用的做法。
 
 **材质规则（关键变化）**
 - **窗口底层用 Mica**：沿用现有壁纸层（`--ds-bg-image` + 模糊 + 遮暗），但**遮暗系数提高**（`--ds-bg-dim` 0.55→0.2 视壁纸），让 Mica 更明显——这是 Fluent 最直观的"高级感"来源。
@@ -141,13 +146,17 @@
 
 ### 4.5 动效（Fluent 曲线）
 
-| 令牌 | 现状 | 新值 |
-| --- | --- | --- |
-| `--ds-dur-fast` | 120ms | 120ms |
-| `--ds-dur-base` | 160ms | 160ms |
-| `--ds-dur-slow` | 180ms | **200ms** |
-| `--ds-ease` | `cubic-bezier(.2,.7,.3,1)` | `cubic-bezier(0.1, 0.9, 0.2, 1)`（Fluent 标准） |
-| 新增 | — | 页面切换：内容区 `opacity + 4px translateY`，200ms；**仅一级导航切换**，其余不动画 |
+> **数据来源**：`microsoft/fluentui` 的 `global/durations.ts` 与 `global/curves.ts`（本地 `.tools/fluent-refs/`）。
+
+| 令牌 | 现状 | 新值（Fluent 官方） | 用途 |
+| --- | --- | --- | --- |
+| `--ds-dur-fast` | 120ms | **150ms**（durationFast） | hover / 按压 / 颜色过渡 |
+| `--ds-dur-base` | 160ms | **200ms**（durationNormal） | 展开、列表插入、进度 |
+| `--ds-dur-slow` | 180ms | **250ms**（durationGentle） | 抽屉、对话框、页面切换 |
+| `--ds-dur-exit` | — | **100ms**（durationFaster） | 关闭/退出（比进入快） |
+| `--ds-ease-enter` | `cubic-bezier(.2,.7,.3,1)` | **`cubic-bezier(0.1,0.9,0.2,1)`**（curveDecelerateMax） | 进入动画 |
+| `--ds-ease-exit` | — | **`cubic-bezier(0.8,0,0.78,1)`**（curveAccelerateMin） | 退出动画 |
+| `--ds-ease-standard` | — | **`cubic-bezier(0.33,0,0.67,1)`**（curveEasyEase） | 颜色/透明度这类通用过渡 |
 
 ### 4.6 间距与密度
 
@@ -164,9 +173,22 @@
 
 ### 4.7 浅色
 
-浅色按 Fluent Light 重做（不是"白底"）：`canvas #F3F3F3`、`layer-1 #FFFFFF`、`layer-2 #F9F9F9`、`border #E1E1E1`、`border-strong #D1D1D1`、`text #1A1A1A`、`text-secondary #5C5C5C`、`text-muted #767676`、accent 同（压暗 10%）；Mica 用更亮的遮罩。
+> **数据来源**：`alias/lightColor.ts`。
 
----
+| 令牌 | 新值（Fluent Light） |
+| --- | --- |
+| `--ds-canvas` | `#F5F5F5`（background3 = grey 96） |
+| `--ds-layer-1` | `#FFFFFF`（background1） |
+| `--ds-layer-2` | `#FAFAFA`（background2 = grey 98） |
+| `--ds-layer-3` | `#F0F0F0`（grey 94） |
+| `--ds-border` | `#D1D1D1`（stroke1 = grey 82） |
+| `--ds-border-strong` | `#BDBDBD`（grey 74） |
+| `--ds-text` | `#242424`（foreground1 = grey 14） |
+| `--ds-text-secondary` | `#424242`（foreground2 = grey 26） |
+| `--ds-text-muted` | `#616161`（foreground3 = grey 38） |
+| `--ds-accent` | `#0F6CBD`（brand[80]，作链接/信号） |
+| `--ds-accent-fill` | `#0F6CBD`（brand[80]），hover `#115EA3`（brand[70]） |
+| Mica | 浅色下遮暗降到 0，模糊保留 20px；壁纸若过亮，自动加一层白色 12% 蒙版保证对比度 |
 
 ## 5. Java 管理重设计（"话多"的样板改造）
 
@@ -234,6 +256,8 @@ preview.png         # 导入与列表预览
 - 导入校验：zip 结构、总大小 ≤ 20 MB、单图尺寸 ≤ 8192²、`schemaVersion` 兼容、路径穿越防护；
   校验失败给出**具体原因**（不是"导入失败"四个字）。
 - 内置包：`Graphite`（默认）、`Fluent Light`、`High Contrast`、`Performance`（关模糊/动效）。
+- **内置背景全部用 CSS/SVG 生成**（径向渐变 / 网格 / feTurbulence 噪点 / 像素点阵 / 等高线 / 树突线稿），
+  不随包分发第三方图片：版权可控、单张 < 2 KB、能跟随强调色与深浅变化。真实照片只允许用户本地导入。
 - 支持导出当前外观为包；资源包列表可预览/启用/删除。
 - v2 可加签名与在线市场（本轮不做，只留 schema 字段）。
 
@@ -309,18 +333,18 @@ preview.png         # 导入与列表预览
 
 ---
 
-## 7. 分阶段计划（确认后执行）
+## 7. 分阶段计划与执行状态（**M1–M8 全部完成**）
 
-| 阶段 | 内容 | 验收 |
-| --- | --- | --- |
-| **M1 · 令牌与材质** | 按 §4 改 `tokens.css`（深/浅，强调色换 Fluent 蓝）、改 elevation/圆角/动效/密度；卡片 Mica 化；浮层 Acrylic | `ui-check` 令牌断言全绿 + 截图对比；对比度全部 ≥4.5；`detect` 保持 0 |
-| **M2 · 信息架构** | 设置改单页锚点（去 5 页签）；实例详情改抽屉；下载详情内直接安装；主页行内操作；写 `IA-AUDIT.md` 证明全站 ≤2 点击 | 全站点击路径审计表；`ui-check` 功能断言全绿 |
-| **M3 · Java 与话多菜单** | Java 分区按 §5 重做；删除各处解释性长文；统一"空态/错误态"文案模板 | Java 操作 1 次点击切换；每屏说明 ≤3 行 |
-| **M4 · i18n** | 按 §6 建骨架 + 抽取全部文案；语言切换；EN 截图 | 中英切换无残留；`ui-check` 新增断言全绿 |
-| **M5 · 个性化与外观包** | 按 §6.5 做背景/密度/圆角/字号/特效设置 + `*.dendrite-theme` 导入导出 + 4 个内置包 | 非法包被拒且给原因；换背景后对比度仍达标；性能包首屏 <2s |
-| **M6 · 引导与动画** | 按 §6.6 做 3 步首次引导（含条款滚动进度与显式提示）；按 §6.7 统一动效 | `ui-check` 断言：未滚到底按钮禁用 + 有提示；动效时长集合合规 |
-| **M7 · 品牌与许可** | 按 §6.8 落地品牌母题/彩蛋开关/`BRAND.md` + `TRADEMARKS.md` + README 与关于页声明 | 彩蛋可关；许可声明齐全且不与 AGPL 冲突 |
-| **M8 · 收口** | 全量回归（core 测试 / cargo / 110+ 断言）、出包、更新 DESIGN.md / REVIEW.md / HANDOFF / OPTIMIZATION-GOALS | 全绿 + 推送 |
+| 阶段 | 内容 | 验收 | 状态 |
+| --- | --- | --- | --- |
+| **M1 · 令牌与材质** | 按 §4 改 `tokens.css`（深/浅，强调色换 Fluent 蓝）、改 elevation/圆角/动效/密度；卡片 Mica 化；浮层 Acrylic | `ui-check` 令牌断言全绿 + 截图对比；对比度全部 ≥4.5；`detect` 保持 0 | ✅ 完成（87 断言 → 截图 `after/m1`） |
+| **M2 · 信息架构** | 设置改单页锚点（去 5 页签）；实例详情改抽屉；下载详情内直接安装；主页行内操作；写 `IA-AUDIT.md` 证明全站 ≤2 点击 | 全站点击路径审计表；`ui-check` 功能断言全绿 | ✅ 完成（92/92 PASS；`IA-AUDIT.md`） |
+| **M3 · Java 与话多菜单** | Java 分区按 §5 重做；删除各处解释性长文；统一"空态/错误态"文案模板 | Java 操作 1 次点击切换；每屏说明 ≤3 行 | ✅ 完成（M8 补 clearJavaPath + accent-text） |
+| **M4 · i18n** | 按 §6 建骨架 + 抽取全部文案；语言切换；EN 截图 | 中英切换无残留；`ui-check` 新增断言全绿 | ✅ 完成（1343 key；EN 9 页断言） |
+| **M5 · 个性化与外观包** | 按 §6.5 做背景/密度/圆角/字号/特效设置 + `*.dendrite-theme` 导入导出 + 4 个内置包 | 非法包被拒且给原因；换背景后对比度仍达标；性能包首屏 <2s | ✅ 完成（断言：外观项 / 非法包 / 换背景对比度 / 性能模式） |
+| **M6 · 引导与动画** | 按 §6.6 做 3 步首次引导（含条款滚动进度与显式提示）；按 §6.7 统一动效 | `ui-check` 断言：未滚到底按钮禁用 + 有提示；动效时长集合合规 | ✅ 完成（拆成 M6a 动效/M6b 引导两个任务并行；M8 修「下载 Java」直达抽屉） |
+| **M7 · 品牌与许可** | 按 §6.8 落地品牌母题/彩蛋开关/`BRAND.md` + `TRADEMARKS.md` + README 与关于页声明 | 彩蛋可关；许可声明齐全且不与 AGPL 冲突 | ✅ 完成（M8 补空态母题 + 彩蛋 EN 断言） |
+| **M8 · 收口** | 全量回归（core 测试 / cargo / 110+ 断言）、出包、更新 DESIGN.md / REVIEW.md / HANDOFF / OPTIMIZATION-GOALS | 全绿 + 推送 | ✅ 完成（153/153；detect 0/26；preview.7；出包/推送留给 root） |
 
 **风险与控制**
 - M1 改的是全局令牌：**一次只改一层**（先色彩/材质，再圆角/阴影），每步跑 `ui-check`（当前 87 条）+ 截图。
@@ -378,3 +402,53 @@ preview.png         # 导入与列表预览
 4. 每个子智能体开工前必须：读 `DESIGN.md` + 本方案 + `docs/design/REVIEW.md`；加载 `impeccable`；写作用域外一行不改。
 5. root 只做：派发、冲突裁决、集成验证（`tsc` / `vite build` / `ui-check` / `cargo` / `core:build`）、出包与推送。
 
+---
+
+## 10. 执行结果与偏差（M1–M8 实际落地）
+
+> 方案是 2026-12-06 定的；以下是实际执行的记录。设计系统的最终真相是根 `DESIGN.md` + `ui/src/styles/tokens.css`；
+> 独立评审与前后对比见 `docs/design/REVIEW-M8.md`。
+
+### 10.1 结果一览
+
+| 项 | 结果 |
+| --- | --- |
+| 阶段 | M1 / M2 / M3 / M4 / M5 / M6a / M6b / M7 / **M8** 全部完成（M6 拆成两个任务并行） |
+| 版本 | `1.0.0-preview.7`（四端一致，`:core:checkVersion` 通过） |
+| UI 断言 | **153/153 PASS**（方案要求 ≥110） |
+| detect | 源码 **0**；渲染 **0/26 状态**（深/浅 × 中/英 + 首次引导） |
+| critique / audit | **38/40**（方案前 32）/ **19/20**（方案前 18），P0/P1 = 0 |
+| 主 chunk | **469.90 kB**（gzip 158.78；方案前 736.11 kB，无 >500 kB 警告） |
+| 全量验证 | tsc / vite build / ui-check / cargo build / core **425 tests** / checkVersion 全绿 |
+| 截图 | `docs/design/after/m1…m7` 阶段截图 + `docs/design/after/final/` 40 张最终截图（可复现：`final/tools/`） |
+
+### 10.2 与方案的偏差（以及为什么）
+
+1. **M6 拆成 M6a（交互动效 + 树突信号）与 M6b（引导 + 条款）两个并行任务**：两者写作用域（`motion/**` vs `onboarding/**`）不重叠；
+   合并成一个任务会让单个子智能体同时改 `App.tsx` 与条款浮层，冲突面过大。
+2. **elevation 是"场景性"的，不是"卡片永远有 e1"**：方案 §4.2 写 e1 卡片，实际落地为
+   「默认平面（e0）+ 有壁纸/Mica 时首层卡片玻璃 + e1」；否则在空背景上会同时出现描边与阴影，违反方案 §4.2 自己的"卡内元素仍 e0/中性容器平面"原则。
+   已回写 `DESIGN.md` 的 Elevation & Depth 与 Named Rules（The Material-by-Scene Rule）。
+3. **M1 的浅色 success 初值是 `#107C10`，M8 改为 `#0E700E`**：前者对自身 14% soft 底只有 4.1–4.4:1（渲染态 `detect` 抓到），
+   后者 4.69–5.09:1。同理 M8 把深色 `--ds-accent-text` 从 brand[100] 改为 brand[90]（选中行底 4.49 → 5.21:1）。
+   `tokens.css` / `theme.tsx` 的 `ACCENT_SPEC` 两处同步（自定义强调色也随之达标）。
+4. **M3 的「下载 Java」直达在 M6b 里只做到"设置 → Java 锚点"**，M8 补成「导航 + `dendrite:open-java-download` 事件 → 自动打开下载抽屉」
+   （`ui/src/events.ts` 用事件 + 一次性 pending 标记解决导航后目标页面尚未挂载的竞态）。
+5. **M7 的空态插画在 M7 只做了母题组件，M8 才接到 `design/EmptyState`**：默认 mark 改为 `DendriteBranch mode="empty"`（96×32）。
+   同时把 `motion/settings.ts` 的 localStorage 兜底键从 v3 对齐到 `dendrite.appearance.v4`（保留 v1–v3 迁移回退）。
+6. **M8 的「代码分割」不在原方案里**：方案定的 M8 只有回归与文档；实际发现主 chunk 736.11 kB（超 Vite 500 kB 警告），
+   于是把 9 个页面 + 引导改为 `React.lazy`、浏览器预览垫片改为非 Tauri 环境动态 import，主 chunk 降到 469.90 kB。
+7. **断言数量 149 → 153（不是方案写的 110）**：M1–M7 各自新增的断言全部保留，M8 再补
+   「代表性路径点击深度 ≤2」（基于 `IA-AUDIT.md` 的程序化抽查）与「彩蛋面板 EN 文案无 CJK」。
+8. **detect 的扫描口径扩展到"渲染态"**：方案各阶段只要求"detect 0"（实际多为源码扫描）；M8 第一次把 26 个渲染状态纳入，
+   发现并修掉 5 类只有渲染才会出现的问题（渐变缩略图 / 卡中卡 / 行长 / soft 底对比度 / 长页间距），方法已写进 `HANDOFF.md §7.1`。
+
+### 10.3 未做 / 留给后续
+
+| 项 | 状态 |
+| --- | --- |
+| 出包（`scripts/build-release.ps1`）与推送 / tag | **留给 root**（M8 只 bump 版本并保证全绿；不跑出包） |
+| `GameVersion` 文件大小字段 | 需 Core proto 变更；版本表「大小」列显示 `—`（记录在 `REVIEW-M8.md` §8） |
+| 世界 / 数据包视图、皮肤库、独立游戏设置页 | 原 M5 剩余项，未开始（Refined Matrix 的 M5 改成了个性化/外观包） |
+| 桌面 UIA / 真实读屏探针、最小窗口 960×620 断言 | P3 验证缺口（DOM 层键盘/焦点断言已覆盖） |
+| CSS 按页面分割 | 未做（单文件 128 kB，元素级分割收益低；JS 已按路由分割） |

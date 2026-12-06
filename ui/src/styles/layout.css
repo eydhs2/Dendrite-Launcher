@@ -1,8 +1,10 @@
 /* ==========================================================================
-   layout — 外壳（标题栏 / 侧栏 / 内容区）与页面骨架
+   layout — 外壳（Mica 窗口层 / 标题栏 / 侧栏 / 内容区）与页面骨架
    --------------------------------------------------------------------------
    窗口：标题栏 40（可拖拽）+ 侧栏 216 + 内容区（唯一滚动容器）。
-   页面骨架：PageShell（h1 26/600 + 副标题 13/muted + 右侧操作区 + 内容 1120）。
+   窗口底 = Mica 材质：壁纸层（--ds-bg-image）模糊 + 遮暗 + 浅色白蒙版，
+   面板（标题栏/侧栏）保持实心 layer-1，壁纸只在内容区空隙与首层半透明卡片下透出。
+   页面骨架：PageShell（h1 24/600 + 副标题 12/muted + 右侧操作区 + 内容 1120）。
    滚动只发生在内容区与 .page 内，外壳固定。
    ========================================================================== */
 
@@ -17,7 +19,7 @@
   color: var(--ds-text);
 }
 
-/* 壁纸层：位于画布之上、面板之下；面板一律纯色，壁纸只在内容区空隙可见 */
+/* 壁纸层：位于画布之上、面板之下；面板一律实色，壁纸只在内容区空隙可见 */
 .app-bg {
   position: absolute;
   inset: 0;
@@ -32,8 +34,20 @@
   content: "";
   position: absolute;
   inset: 0;
-  background: rgb(11 13 15 / var(--ds-bg-dim));
+  background: rgb(20 20 20 / var(--ds-bg-dim));
   backdrop-filter: blur(var(--ds-bg-blur));
+}
+
+/* Mica：有壁纸时叠加 Fluent 的模糊与浅色白蒙版（遮暗值由个性化写入 --ds-bg-dim）。
+   无壁纸时保持上面的轻量分支，不为空图层付合成成本。 */
+:root[data-has-background="true"] .app-bg::after {
+  background:
+    linear-gradient(
+      rgb(255 255 255 / var(--ds-mica-veil)),
+      rgb(255 255 255 / var(--ds-mica-veil))
+    ),
+    rgb(20 20 20 / var(--ds-bg-dim));
+  backdrop-filter: blur(calc(var(--ds-bg-blur) + var(--ds-mica-blur)));
 }
 
 .app-frame {
@@ -58,7 +72,7 @@
 
 /* --------------------------------------------------------------------------
    标题栏 40：品牌标记 + 账户胶囊 + Core 状态 + 窗口控制
-   品牌标记是「物品」，不加 accent 底色；交互强调留给青绿。
+   品牌标记是「物品」，不加 accent 底色；交互强调留给 Fluent 蓝。
    -------------------------------------------------------------------------- */
 .title-bar {
   display: flex;
@@ -68,7 +82,7 @@
   height: var(--ds-titlebar-height);
   padding: 0 var(--ds-space-2) 0 var(--ds-space-4);
   border-bottom: 1px solid var(--ds-border);
-  background: var(--ds-surface-1);
+  background: var(--ds-layer-1);
   user-select: none;
   -webkit-app-region: drag;
 }
@@ -112,11 +126,11 @@
   display: inline-flex;
   align-items: center;
   gap: var(--ds-space-2);
-  height: var(--ds-control-sm);
+  height: var(--ds-control-md);
   padding: 0 var(--ds-space-3);
   border: 1px solid var(--ds-border);
   border-radius: var(--ds-radius-control);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-2);
   color: var(--ds-text-secondary);
   font-size: var(--ds-text-12);
   font-weight: var(--ds-weight-medium);
@@ -165,7 +179,7 @@
   display: grid;
   place-items: center;
   width: 32px;
-  height: var(--ds-control-sm);
+  height: var(--ds-control-md);
   border-radius: var(--ds-radius-control);
   color: var(--ds-text-secondary);
   cursor: pointer;
@@ -175,7 +189,7 @@
 }
 
 .window-btn:hover {
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-hover);
   color: var(--ds-text);
 }
 
@@ -202,7 +216,7 @@
 }
 
 .title-account:hover {
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-hover);
 }
 
 .title-account:focus-visible {
@@ -239,8 +253,8 @@
 }
 
 /* --------------------------------------------------------------------------
-   侧栏 216：分组（11/500 小标题）+ 36 高导航行
-   选中 = surface-2 底 + 左侧 2px accent 条 + accent 图标/文字
+   侧栏 216：一级导航 4 项（PCL 式扁平，无分组小标题）+ 36 高导航行
+   选中 = layer-3 底 + 左侧 2px accent 条 + accent 图标/文字
    -------------------------------------------------------------------------- */
 .nav-rail {
   display: flex;
@@ -250,7 +264,7 @@
   width: var(--ds-sidebar-width);
   padding: var(--ds-space-3) var(--ds-space-2);
   border-right: 1px solid var(--ds-border);
-  background: var(--ds-surface-1);
+  background: var(--ds-layer-1);
   overflow-y: auto;
 }
 
@@ -301,13 +315,13 @@
 }
 
 .nav-item:hover {
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-hover);
   color: var(--ds-text);
 }
 
 /* 选中态：面 + 左条 + 颜色三件事同时成立，不靠加粗硬撑层级 */
 .nav-item.active {
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-3);
   color: var(--ds-accent-text);
 }
 
@@ -420,7 +434,10 @@
 }
 
 .ds-page-title {
-  font-size: var(--ds-text-26);
+  /* REFINED-MATRIX §4.4：页面标题 26 → 24（Fluent 的 Title 20 / Display 28 之间，
+     桌面工具更稳）。tokens.css 由 M1 定稿不再新增字号档，这里在布局层用字号缩放
+     变量算 24，保证「130% 字号」这类个性化仍然生效。 */
+  font-size: calc(24px * var(--ds-font-scale));
   font-weight: var(--ds-weight-semibold);
   letter-spacing: var(--ds-tracking-title);
   line-height: var(--ds-leading-title);

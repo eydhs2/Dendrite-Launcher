@@ -1,16 +1,23 @@
 /* ==========================================================================
    Dendrite Launcher · 设计令牌（唯一真相 / single source of truth）
    --------------------------------------------------------------------------
-   世界：Graphite Instrument（石墨仪器）。完整规格见 /DESIGN.md，
-   决策依据见 docs/design/WORLD-BRIEF.md。
+   世界：Graphite Instrument（石墨仪器）× Microsoft Fluent 2 材质。
+   规格：docs/design/REFINED-MATRIX.md §4（色彩 / 层级 / 圆角 / elevation /
+   材质 / 动效）。权威数据源：.tools/fluent-refs/（microsoft/fluentui tokens：
+   global-brandColors / alias-darkColor / alias-lightColor / global-curves /
+   global-durations / global-borderRadius）。
 
    铁律：
-   1. 颜色/字号/间距/圆角/动效只有这一套 `--ds-*`。不再有 `--md-*`（M3 运行时
-      角色，已退役）与 `--ui-*`（别名层，已退役）——页面与组件只认 `--ds-*`。
+   1. 颜色/字号/间距/圆角/动效只有这一套 `--ds-*`。不再有 `--md-*` 与 `--ui-*`。
    2. 深色是出厂值，写在 `:root`；浅色是 `:root[data-scheme="light"]` 的覆盖。
-   3. theme.tsx 只写「个性化覆盖轴」：--ds-font-scale / --ds-density /
-      --ds-radius-scale / --ds-motion / --ds-font-ui / --ds-bg-* 与 accent 家族。
-      任何角色都不允许输出 undefined；静态色值永远有 CSS 兜底。
+   3. 层级用 Fluent 的 background 阶梯（越靠前越亮）：
+        canvas(grey8) < layer-1(background2) < layer-2(background1) < layer-3(grey20)
+      hover 用 grey24（layer-hover）；border 用 grey24、border-strong 用 stroke2。
+      旧 `--ds-surface-*` 保留为 `--ds-layer-*` 的只读别名（页面层与既有断言仍可读；
+      基础层新代码只认 layer）。
+   4. 强调色已换成 Fluent 品牌蓝（不再是钻石青）；草方块绿只属于图标本体。
+   5. theme.tsx 只写「个性化覆盖轴」与 accent 家族。任何角色都不允许输出
+      undefined；静态色值永远有 CSS 兜底。
    ========================================================================== */
 
 :root {
@@ -34,7 +41,8 @@
   /* ---------------------------------------------------------------------
      字体
      --------------------------------------------------------------------- */
-  --ds-font-mono: "Cascadia Mono", "JetBrains Mono", Consolas, monospace;
+  /* Fluent 的等宽面：Cascadia Code（Windows Terminal 自带）优先 */
+  --ds-font-mono: "Cascadia Code", "Cascadia Mono", "JetBrains Mono", Consolas, monospace;
 
   /* 字号阶梯：只允许这 7 级（11/12/13/14/16/20/26） */
   --ds-text-11: calc(11px * var(--ds-font-scale));
@@ -55,54 +63,87 @@
   --ds-tracking-title: -0.01em;
 
   /* ---------------------------------------------------------------------
-     颜色 · 石墨仪器（深色出厂）
+     颜色 · Fluent 深色（出厂）
+     映射（REFINED-MATRIX §4.1）：窗口底 = background3、卡片 = background2、
+     卡内分组/输入底 = background1、按下/选中 = grey[20]、hover = grey[24]。
      --------------------------------------------------------------------- */
-  /* 表面阶梯：页面 < 卡片 < 次级面 < 按下/选中面；只允许这 4 级 */
-  --ds-canvas: #0b0d0f;
-  --ds-surface-1: #121518;
-  --ds-surface-2: #171b1f;
-  --ds-surface-3: #1e2328;
+  /* 层级（Fluent neutral background 阶梯，越靠前越亮） */
+  --ds-canvas: #141414; /* background3 = grey[8] */
+  --ds-layer-1: #1f1f1f; /* background2 = grey[12]：卡片 / 面板 */
+  --ds-layer-2: #292929; /* background1 = grey[16]：卡内分组 / 输入底 / 浮层 */
+  --ds-layer-3: #333333; /* grey[20]：按下 / 选中行 */
+  --ds-layer-hover: #3d3d3d; /* grey[24]：行 / 卡片 hover */
 
-  /* 1px 刻线 */
-  --ds-border: #242a30;
-  --ds-border-strong: #2e353c;
+  /* 旧名兼容：页面层（pages-*.css）与既有 UI 断言仍读 surface-* */
+  --ds-surface-1: var(--ds-layer-1);
+  --ds-surface-2: var(--ds-layer-2);
+  --ds-surface-3: var(--ds-layer-3);
+
+  /* 1px 刻线：border = grey[24]（stroke3）、border-strong = grey[32]（stroke2） */
+  --ds-border: #3d3d3d;
+  --ds-border-strong: #525252;
   --ds-border-soft: color-mix(in srgb, var(--ds-border) 62%, transparent);
 
-  /* 文字（深色实测对比度：正文 16.25:1 / 次文字 8.36:1 / muted 4.98:1 对 canvas、4.69:1 对 surface-1） */
-  --ds-text: #e7ebef;
-  --ds-text-secondary: #a2abb4;
-  /* muted 已抬色到 ≥4.5:1（canvas 4.98 / surface-1 4.69），不再限制字号 */
-  --ds-text-muted: #78828c;
+  /* 文字（深色实测：正文 16.48:1 / 次文字 11.34:1 / muted 7.34:1 对 layer-1） */
+  --ds-text: #ffffff; /* foreground1 */
+  --ds-text-secondary: #d6d6d6; /* foreground2 = grey[84] */
+  --ds-text-muted: #adadad; /* foreground3 = grey[68] */
 
-  /* 交互强调：钻石青（信号）。全屏面积 ≤ 3% */
-  --ds-accent: #4fdcc0;
-  --ds-accent-hover: #63f2d2;
-  --ds-accent-soft: color-mix(in oklab, var(--ds-accent) 12%, transparent);
-  /* 填充面必须满足文字对比度：深色下 solid = accent 本身 */
-  --ds-accent-solid: #4fdcc0;
-  --ds-on-accent: #05221a;
-  /* 文字形态的强调色（链接、当前项文字）：深色下与 accent 同值 */
-  --ds-accent-text: var(--ds-accent);
+  /* 交互强调：Fluent 品牌蓝 brandWeb ramp。
+     信号（链接/焦点环/选中条/进度）= brand[100]；填充按钮 = brand[70]；
+     填充 hover = brand[80]；填充 pressed = brand[40]。面积 ≤ 3%。 */
+  --ds-accent: #479ef5; /* brand[100]：信号 */
+  --ds-accent-fill: #115ea3; /* brand[70]：主按钮底（白字 6.66:1） */
+  --ds-accent-hover: #0f6cbd; /* brand[80]：填充 hover（白字 5.38:1） */
+  --ds-accent-pressed: #0c3b5e; /* brand[40]：填充按下（白字 11.65:1） */
+  --ds-accent-soft: color-mix(in oklab, var(--ds-accent) 14%, transparent);
+  /* 文字形态的强调色（链接、当前项文字）。
+     深色下文字要落在选中行底 layer-3 #333333 上：brand[100] #479ef5 只有 4.49:1，
+     所以文字档单独用 brand[90] #62abf5（对 layer-3 5.21:1 / 对 canvas 7.60:1）。 */
+  --ds-accent-text: #62abf5; /* brand[90] */
   --ds-focus-color: var(--ds-accent);
+  /* 旧名兼容：accent-solid 是「填充面」的旧称；on-accent 是填充面文字色 */
+  --ds-accent-solid: var(--ds-accent-fill);
+  --ds-on-accent: #ffffff;
 
-  /* 语义色：只表达状态，不参与装饰 */
-  --ds-success: #58c98a;
-  --ds-warning: #d9a441;
-  --ds-danger: #e0605c;
+  /* 语义色：Fluent 状态色（深色档，只表达状态、不参与装饰） */
+  --ds-success: #6ccb5f;
+  --ds-warning: #fce100;
+  --ds-danger: #ff99a4;
   --ds-success-soft: color-mix(in oklab, var(--ds-success) 14%, transparent);
   --ds-warning-soft: color-mix(in oklab, var(--ds-warning) 14%, transparent);
   --ds-danger-soft: color-mix(in oklab, var(--ds-danger) 14%, transparent);
   --ds-danger-hover: color-mix(in oklab, var(--ds-danger) 86%, #ffffff);
 
-  /* 品牌：草方块绿只属于「物品」（图标/标记），永远不做按钮或进度条 */
+  /* 品牌：草方块绿只属于「物品」（图标/标记），永远不做按钮、进度条或强调色 */
   --ds-brand: #63b33e;
   --ds-brand-top: #77c94a;
   --ds-brand-ink: #12301f;
 
+  /* ---------------------------------------------------------------------
+     材质（Fluent Mica / Acrylic）
+     · 窗口底层 Mica：壁纸层 blur + 遮暗（--ds-bg-dim 由个性化设置写入，
+       默认 0.2，让壁纸透出来）；浅色另加 12% 白色蒙版保证对比度。
+     · 首层卡片：92% 半透明 + blur(20px)，只在窗口有壁纸时浮起（见 components.css）。
+     · 浮层 Acrylic：blur(30px) saturate(1.4) + layer-2 88% 透明。
+     --------------------------------------------------------------------- */
+  --ds-mica-blur: 20px;
+  --ds-mica-veil: 0; /* 浅色为 0.12 白蒙版 */
+  --ds-glass-blur: 20px;
+  --ds-glass-layer-1: color-mix(in oklab, var(--ds-layer-1) 92%, transparent);
+  --ds-acrylic-filter: blur(30px) saturate(1.4);
+  --ds-acrylic-layer-2: color-mix(in srgb, var(--ds-layer-2) 88%, transparent);
+
   /* 浮层与遮罩 */
-  --ds-surface-overlay: #171b1f;
+  --ds-surface-overlay: var(--ds-acrylic-layer-2); /* 旧名兼容 */
   --ds-scrim: rgb(0 0 0 / 0.55);
-  --ds-shadow-overlay: 0 12px 32px rgb(0 0 0 / 0.45);
+
+  /* elevation（REFINED-MATRIX §4.2）；卡内元素一律 e0 */
+  --ds-elevation-0: none;
+  --ds-elevation-1: 0 1px 2px rgb(0 0 0 / 0.28); /* 卡片（仅 Mica 模式） */
+  --ds-elevation-2: 0 4px 12px rgb(0 0 0 / 0.32); /* 抽屉 / 菜单 */
+  --ds-elevation-3: 0 16px 40px rgb(0 0 0 / 0.45); /* 对话框 / 命令面板 */
+  --ds-shadow-overlay: var(--ds-elevation-3); /* 旧名兼容 */
 
   /* ---------------------------------------------------------------------
      间距：基数 4，只允许这 9 级（4/8/12/16/20/24/32/40/56）
@@ -120,7 +161,7 @@
   /* 页面骨架 */
   --ds-page-gutter: var(--ds-space-6); /* 24 */
   --ds-page-head-gap: var(--ds-space-6); /* h1 → 内容 24 */
-  --ds-section-gap: var(--ds-space-7); /* 区块间 32 */
+  --ds-section-gap: var(--ds-space-6); /* 区块间 24（§4.6 由 32 收紧） */
   --ds-card-gap: var(--ds-space-4); /* 卡片间 16 */
   --ds-card-pad: var(--ds-space-4); /* 卡片内 16 */
   --ds-content-max: 1120px;
@@ -128,11 +169,12 @@
   --ds-sidebar-width: 216px;
   --ds-sidebar-width-compact: 64px;
 
-  /* 控件尺寸 */
+  /* 控件尺寸（28/32/36 三档；列表行 40、设置行 40） */
   --ds-control-sm: 28px;
   --ds-control-md: 32px;
   --ds-control-lg: 36px;
   --ds-row-height: 40px;
+  --ds-setting-row-height: 40px;
   --ds-nav-row-height: 36px;
 
   /* 图标尺寸（UI 只允许这 4 种；品牌标记除外） */
@@ -142,21 +184,29 @@
   --ds-icon-xl: 24px;
 
   /* ---------------------------------------------------------------------
-     圆角：只允许 4 级（4 / 6 / 8 / 10）；禁止 12 以上与药丸按钮
+     圆角：只允许 4（控件/徽标/chip）/ 8（卡片/浮层）；状态点与开关除外
      --------------------------------------------------------------------- */
-  --ds-radius-sm: calc(4px * var(--ds-radius-scale)); /* 小徽标 */
-  --ds-radius-control: calc(6px * var(--ds-radius-scale)); /* 控件 / chip / 输入 */
+  --ds-radius-sm: calc(4px * var(--ds-radius-scale)); /* 徽标 / chip / 状态点容器 */
+  --ds-radius-control: calc(4px * var(--ds-radius-scale)); /* 控件 / 输入 / 分段 */
   --ds-radius-card: calc(8px * var(--ds-radius-scale)); /* 卡片 / 面板 */
-  --ds-radius-overlay: calc(10px * var(--ds-radius-scale)); /* 对话框 / 浮层 */
+  --ds-radius-overlay: calc(8px * var(--ds-radius-scale)); /* 对话框 / 抽屉 / 菜单 */
 
   /* ---------------------------------------------------------------------
-     动效：120 / 160 / 180ms，cubic-bezier(.2,.7,.3,1)
-     --ds-motion = 0 时（用户关闭动效或系统 prefers-reduced-motion）全部归零
+     动效（Fluent durations / curves）
+     fast 150 / base 200 / slow 250 / exit 100ms；
+     enter = curveDecelerateMax、exit = curveAccelerateMin、
+     standard = curveEasyEase（颜色/透明度这类通用过渡）。
+     --ds-motion = 0 时（用户关闭动效或系统 prefers-reduced-motion）全部归零。
      --------------------------------------------------------------------- */
-  --ds-dur-fast: calc(120ms * var(--ds-motion));
-  --ds-dur-base: calc(160ms * var(--ds-motion));
-  --ds-dur-slow: calc(180ms * var(--ds-motion));
-  --ds-ease: cubic-bezier(0.2, 0.7, 0.3, 1);
+  --ds-dur-fast: calc(150ms * var(--ds-motion));
+  --ds-dur-base: calc(200ms * var(--ds-motion));
+  --ds-dur-slow: calc(250ms * var(--ds-motion));
+  --ds-dur-exit: calc(100ms * var(--ds-motion));
+  --ds-ease-enter: cubic-bezier(0.1, 0.9, 0.2, 1);
+  --ds-ease-exit: cubic-bezier(0.8, 0, 0.78, 1);
+  --ds-ease-standard: cubic-bezier(0.33, 0, 0.67, 1);
+  /* 旧名兼容：页面层（pages-*.css）统一使用 --ds-ease */
+  --ds-ease: var(--ds-ease-standard);
 
   /* ---------------------------------------------------------------------
      层级
@@ -169,42 +219,50 @@
 }
 
 /* ========================================================================
-   浅色主题（可选项）：页面比卡片暗一档，卡片是纯白；强调色压暗以保对比度
+   浅色主题（Fluent Light，REFINED-MATRIX §4.7）：
+   页面比卡片暗一档；强调色压暗以保对比度；Mica 遮暗归零、改 12% 白蒙版。
    ======================================================================== */
 :root[data-scheme="light"] {
   color-scheme: light;
 
-  --ds-canvas: #f6f7f9;
-  --ds-surface-1: #ffffff;
-  --ds-surface-2: #fbfcfd;
-  --ds-surface-3: #f1f3f6;
+  --ds-canvas: #f5f5f5; /* background3 = grey[96] */
+  --ds-layer-1: #ffffff; /* background1 */
+  --ds-layer-2: #fafafa; /* background2 = grey[98] */
+  --ds-layer-3: #f0f0f0; /* grey[94]：按下 / 选中 */
+  --ds-layer-hover: #f5f5f5; /* grey[96]：行 / 卡片 hover */
 
-  --ds-border: #e2e6eb;
-  --ds-border-strong: #cdd3da;
+  --ds-border: #d1d1d1; /* stroke1 = grey[82] */
+  --ds-border-strong: #bdbdbd; /* grey[74] */
 
-  --ds-text: #14181c;
-  --ds-text-secondary: #4a545e;
-  /* 浅色 muted 同样 ≥4.5:1（canvas 4.69 / white 5.03 / surface-2 4.90 / surface-3 4.52） */
-  --ds-text-muted: #67707a;
+  --ds-text: #242424; /* foreground1 = grey[14] */
+  --ds-text-secondary: #424242; /* foreground2 = grey[26] */
+  --ds-text-muted: #616161; /* foreground3 = grey[38] */
 
-  /* 钻石青在浅色下压暗：填充面 / 文字用 #0B7A5C（白字 5.31:1），
-     指示条与进度条保留 #0E8F6C（对底 3.79:1，非文字达标） */
-  --ds-accent: #0e8f6c;
-  --ds-accent-hover: #0b7a5c;
-  --ds-accent-solid: #0b7a5c;
-  --ds-on-accent: #ffffff;
-  --ds-accent-text: #0b7a5c;
-  --ds-focus-color: var(--ds-accent-text);
+  /* Fluent 蓝在浅色下压暗：信号/填充 = brand[80]，hover = brand[70]，
+     pressed = brand[40]；文字强调再暗一档 = brand[70]（对白 6.66:1）。 */
+  --ds-accent: #0f6cbd;
+  --ds-accent-fill: #0f6cbd;
+  --ds-accent-hover: #115ea3;
+  --ds-accent-pressed: #0c3b5e;
+  --ds-accent-text: #115ea3; /* brand[70]：对选中行底 #f0f0f0 = 5.84:1 */
+  --ds-focus-color: var(--ds-accent);
 
-  /* 语义色压暗（同色相，OKLab 向墨色混合 45%），对白底 6.2–8.5:1 */
-  --ds-success: #356c4f;
-  --ds-warning: #735a2e;
-  --ds-danger: #783a38;
-  --ds-danger-hover: color-mix(in oklab, var(--ds-danger) 86%, #ffffff);
+  /* 语义色（Fluent 浅色前台档；对白底 4.5:1 以上） */
+  /* success 文字档：对 own 14% soft 底（叠加在白/卡片/悬停面上）≥4.5:1。
+     #107c10 只有 4.06–4.42:1，抬到 Fluent statusSuccessForeground 档 #0e700e（4.69–5.09:1）。 */
+  --ds-success: #0e700e;
+  --ds-warning: #835c00;
+  --ds-danger: #d13438;
+  --ds-danger-hover: #a4262c;
 
-  --ds-surface-overlay: #ffffff;
+  /* 浅色浮层：白色 87% 等；Mica 不遮暗，改白蒙版保证前景可读 */
   --ds-scrim: rgb(0 0 0 / 0.4);
-  --ds-shadow-overlay: 0 12px 32px rgb(20 24 28 / 0.18);
+  --ds-mica-veil: 0.12;
+
+  /* 浅色 elevation 用 Fluent 的轻阴影（不照搬深色 45% 黑） */
+  --ds-elevation-1: 0 1px 2px rgb(0 0 0 / 0.14);
+  --ds-elevation-2: 0 4px 12px rgb(0 0 0 / 0.16);
+  --ds-elevation-3: 0 16px 40px rgb(0 0 0 / 0.22);
 }
 
 /* ========================================================================

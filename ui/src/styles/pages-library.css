@@ -56,7 +56,7 @@
   padding: 0 var(--ds-space-3);
   border: 1px solid var(--ds-border);
   border-radius: var(--ds-radius-control);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-2);
   color: var(--ds-text-secondary);
   transition:
     border-color var(--ds-dur-fast) var(--ds-ease),
@@ -142,7 +142,7 @@
 }
 
 .version-table-row:hover {
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-hover);
 }
 
 .version-table-row > * {
@@ -205,7 +205,7 @@
   overflow: hidden;
   border: 1px solid var(--ds-border);
   border-radius: var(--ds-radius-sm);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-2);
   color: var(--ds-text-secondary);
   font-size: var(--ds-text-11);
   font-weight: var(--ds-weight-medium);
@@ -243,7 +243,7 @@
   padding: 0 var(--ds-space-1);
   border: 1px solid var(--ds-border);
   border-radius: var(--ds-radius-sm);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-2);
   color: var(--ds-text-secondary);
   font-family: var(--ds-font-mono);
   font-size: var(--ds-text-11);
@@ -299,7 +299,7 @@
   padding: 0 var(--ds-space-1);
   border: 1px solid var(--ds-border);
   border-radius: var(--ds-radius-sm);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-2);
   color: var(--ds-text-secondary);
   font-family: var(--ds-font-mono);
   font-size: var(--ds-text-11);
@@ -368,7 +368,7 @@
   padding: 0 var(--ds-space-2);
   border: 1px solid var(--ds-border);
   border-radius: var(--ds-radius-sm);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-2);
   color: var(--ds-text-secondary);
   font-size: var(--ds-text-11);
   font-weight: var(--ds-weight-medium);
@@ -421,13 +421,13 @@
 }
 
 .content-source:hover {
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-hover);
   color: var(--ds-text);
 }
 
 .content-source.active {
   border-color: var(--ds-border);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-3);
   color: var(--ds-text);
 }
 
@@ -483,7 +483,7 @@
 
 .content-card:hover {
   border-color: var(--ds-border-strong);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-hover);
 }
 
 .content-card:focus-visible {
@@ -500,7 +500,7 @@
   overflow: hidden;
   border: 1px solid var(--ds-border);
   border-radius: var(--ds-radius-control);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-2);
   color: var(--ds-text-secondary);
 }
 
@@ -675,6 +675,36 @@
   line-height: var(--ds-leading-body);
 }
 
+/* M2 · 安装区：目标实例与版本在同一个详情里选，不再"详情 → 返回 → 选实例" */
+.project-install {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-3);
+  padding: var(--ds-space-3);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-card);
+  background: var(--ds-layer-2);
+}
+
+.project-install-title {
+  flex: 0 0 auto;
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-11);
+  font-weight: var(--ds-weight-medium);
+}
+
+.project-install .field {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.project-install-hint {
+  margin: 0;
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-12);
+  line-height: var(--ds-leading-body);
+}
+
 .project-section-label {
   color: var(--ds-text-muted);
   font-size: var(--ds-text-11);
@@ -690,7 +720,7 @@
   scrollbar-width: thin;
 }
 
-/* 文件行：40 高、hover surface-2、选中左侧 2px accent 条 */
+/* 文件行：40 高、hover layer-hover、选中 layer-3 + 左侧 2px accent 条 */
 .project-version-row {
   position: relative;
   display: flex;
@@ -709,7 +739,7 @@
 }
 
 .project-version-row:hover {
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-hover);
 }
 
 .project-version-row:focus-visible {
@@ -718,7 +748,7 @@
 }
 
 .project-version-row.selected {
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-3);
 }
 
 .project-version-row.selected::before {
@@ -812,11 +842,11 @@
 }
 
 .loader-option:hover:not(.disabled) {
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-hover);
 }
 
 .loader-option.selected {
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-3);
 }
 
 .loader-option.selected::before {
@@ -960,7 +990,7 @@
 }
 
 .install-version-row:hover:not(:disabled) {
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-hover);
 }
 
 .install-version-row:disabled {
@@ -969,7 +999,7 @@
 }
 
 .install-version-row.selected {
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-3);
 }
 
 .install-version-row.selected::before {

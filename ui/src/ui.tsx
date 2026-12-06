@@ -14,6 +14,7 @@ import {
   type TextareaHTMLAttributes,
 } from "react";
 import { Icon, type IconName } from "./icons";
+import { t } from "./i18n";
 
 // ---------------------------------------------------------------------------
 //  按钮
@@ -449,12 +450,12 @@ export function DialogProvider({ children }: { children: ReactNode }) {
           dismissable: false,
           actions: [
             {
-              label: options.cancelLabel ?? "取消",
+              label: options.cancelLabel ?? t("common.cancel"),
               variant: "text",
               onClick: () => close(false),
             },
             {
-              label: options.confirmLabel ?? "确定",
+              label: options.confirmLabel ?? t("common.ok"),
               variant: options.danger ? "danger" : "filled",
               autoFocus: true,
               onClick: () => close(true),
@@ -509,7 +510,7 @@ function Dialog({ options }: { options: DialogState }) {
             {options.subtitle && <p className="dialog-subtitle">{options.subtitle}</p>}
           </div>
           {dismissable && (
-            <IconButton icon="close" label="关闭" size={16} onClick={options.close} />
+            <IconButton icon="close" label={t("common.close")} size={16} onClick={options.close} />
           )}
         </header>
         <div className="dialog-body">{options.children}</div>

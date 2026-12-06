@@ -38,6 +38,85 @@ const BASE = process.env.SHOT_BASE || "http://localhost:1420";
 const WIDTH = 1280;
 const HEIGHT = 860;
 
+// ---------------------------------------------------------------------------
+//  i18n（M4）：自检的默认语言固定中文（界面默认跟随系统，headless 浏览器是 en-US）。
+//  EN 用例通过 ?lang=en-US 显式切换；两种语言共用同一套页面。
+// ---------------------------------------------------------------------------
+const DEFAULT_LANG = "zh-CN";
+const EN_LANG = "en-US";
+
+/**
+ * 「EN 模式无中文残留」白名单：只放**不属于界面文案**的内容。
+ *
+ * 目前为空——浏览器预览的演示数据（实例名/说明/日志/错误原文）在 EN 模式下由
+ * `ui/src/i18n/mock.ts` 本地化，真实 Core 的原始文案则由「未映射错误显示原文」负责，
+ * 不在本断言的 UI 文案范围内。真要放，只放游戏名/作者名/路径这类数据。
+ */
+const EN_CJK_WHITELIST = [];
+
+/** 生成「EN 无中文残留」检查：正文 + 可访问性属性 + 占位符。 */
+function enResidueCheck(pageName) {
+  return `
+    const whitelist = ${JSON.stringify(EN_CJK_WHITELIST)};
+    const strip = (text) => {
+      let out = text;
+      for (const word of whitelist) out = out.split(word).join("");
+      return out;
+    };
+    const CJK = /[\\u3000-\\u303f\\u3400-\\u9fff\\uff00-\\uffef]+/g;
+    const collect = (text) => (strip(text).match(CJK) ?? []);
+    const bodyHits = collect(document.body.innerText || document.body.textContent || "");
+    const attrHits = [];
+    for (const el of document.querySelectorAll("[aria-label],[title],[placeholder],[alt]")) {
+      for (const name of ["aria-label", "title", "placeholder", "alt"]) {
+        const value = el.getAttribute(name);
+        if (!value) continue;
+        for (const hit of collect(value)) attrHits.push(name + "=" + hit);
+      }
+    }
+    const hits = [...bodyHits, ...attrHits];
+    return {
+      ok: hits.length === 0,
+      detail: hits.length === 0
+        ? "${pageName}：英文模式下正文与 aria/title/placeholder/alt 均无 CJK"
+        : "${pageName} 英文模式仍有 " + hits.length + " 处中文：" + hits.slice(0, 8).join(" / "),
+    };
+  `;
+}
+
+/**
+ * 语言切换即时生效（不重启、不跳页）：
+ * 设置页切 English → 侧栏变 Home 且仍在设置页 → 再切回简体中文 → 侧栏变回「主页」。
+ */
+const LANGUAGE_SWITCH_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const clickText = (selector, text) => {
+    const el = [...document.querySelectorAll(selector)]
+      .find((item) => (item.textContent ?? "").trim() === text);
+    if (el) el.click();
+    return Boolean(el);
+  };
+  const navLabel = () => {
+    const home = document.querySelector('.nav-item .nav-label');
+    return (home?.textContent ?? "").trim();
+  };
+  if (navLabel() !== "主页") problems.push("初始语言不是中文：" + navLabel());
+  if (!clickText('.segmented button', "English")) problems.push("找不到语言选项 English");
+  await sleep(1200);
+  if (navLabel() !== "Home") problems.push("切到英文后侧栏没有变 Home：" + navLabel());
+  if (!location.search.includes("page=settings")) problems.push("切换语言后页面跳走了：" + location.search);
+  if (!document.querySelector('.settings-page')) problems.push("切换语言后没有停留在设置页");
+  if (!document.documentElement.lang.startsWith("en")) problems.push("document.lang 没有更新：" + document.documentElement.lang);
+  if (!clickText('.segmented button', "Chinese (Simplified)")) problems.push("找不到语言选项 Chinese (Simplified)");
+  await sleep(1200);
+  if (navLabel() !== "主页") problems.push("切回中文后侧栏没有恢复：" + navLabel());
+  return {
+    ok: problems.length === 0,
+    detail: problems.join("；") || "中英切换即时生效，页面与语言状态保持一致",
+  };
+`;
+
 // 关于页展示的版本号必须与 package.json 一致（`:core:checkVersion` 保证它等于 gradle.properties）
 const EXPECTED_VERSION = JSON.parse(
   await readFile(new URL("../ui/package.json", import.meta.url), "utf8"),
@@ -59,6 +138,67 @@ async function licenseDriftProblems() {
     if (rootText.replace(/\r\n/g, "\n") !== bundledText.replace(/\r\n/g, "\n")) {
       problems.push(`${bundledPath.replace("../", "")} 与 ${rootPath.replace("../", "")} 内容不一致`);
     }
+  }
+  return problems;
+}
+
+/**
+ * M7 · 品牌许可落地（静态，不依赖浏览器）。
+ *
+ * 三处声明必须同时成立且互相一致：
+ *   1. 根 `BRAND.md` / `TRADEMARKS.md` 与 `ui/src/assets/brand/**` 的应用内副本逐字一致
+ *      （关于页的「品牌资产政策」下载链接取的是应用内副本，漂移就等于用户看到旧政策）；
+ *   2. 根 `LICENSE` 仍是 AGPL-3.0 全文——ARR 只覆盖品牌资产，**不得撤回已发布的代码授权**；
+ *   3. README 与 BRAND.md 同时写明「代码 AGPL-3.0；品牌资产 All Rights Reserved」。
+ */
+async function brandLicenseProblems() {
+  const problems = [];
+  const read = (relative) => readFile(new URL(relative, import.meta.url), "utf8");
+  const normalize = (text) => text.replace(/\r\n/g, "\n");
+
+  const [brand, trademarks, readme, license] = await Promise.all([
+    read("../BRAND.md"),
+    read("../TRADEMARKS.md"),
+    read("../README.md"),
+    read("../LICENSE"),
+  ]);
+
+  // 1) 应用内副本与根文档一致
+  for (const [rootText, bundledPath, name] of [
+    [brand, "../ui/src/assets/brand/BRAND.md", "BRAND.md"],
+    [trademarks, "../ui/src/assets/brand/TRADEMARKS.md", "TRADEMARKS.md"],
+  ]) {
+    try {
+      const bundled = await read(bundledPath);
+      if (normalize(bundled) !== normalize(rootText)) {
+        problems.push(`ui/src/assets/brand/${name} 与根 ${name} 内容不一致（应用内政策副本漂移）`);
+      }
+    } catch {
+      problems.push(`缺少应用内副本 ui/src/assets/brand/${name}`);
+    }
+  }
+
+  // 2) LICENSE 本体不得被替换：必须仍是 AGPL-3.0 全文
+  if (!license.includes("GNU AFFERO GENERAL PUBLIC LICENSE")) {
+    problems.push("根 LICENSE 不再是 GNU Affero General Public License 全文（ARR 不应改动代码许可）");
+  }
+  if (!license.includes("Version 3, 19 November 2007")) {
+    problems.push("根 LICENSE 不是 AGPL-3.0 的标准文本");
+  }
+
+  // 3) 三处声明：代码 AGPL-3.0 + 品牌 ARR（见 BRAND.md）
+  for (const [label, text] of [
+    ["BRAND.md", brand],
+    ["TRADEMARKS.md", trademarks],
+  ]) {
+    if (!text.includes("All Rights Reserved")) problems.push(`${label} 缺少 All Rights Reserved 声明`);
+    if (!text.includes("AGPL-3.0")) problems.push(`${label} 没有说明代码仍是 AGPL-3.0`);
+  }
+  if (!brand.includes("BRAND.md") || !trademarks.includes("BRAND.md")) {
+    problems.push("BRAND.md / TRADEMARKS.md 之间缺少互相引用");
+  }
+  if (!readme.includes("All Rights Reserved") || !readme.includes("BRAND.md")) {
+    problems.push("README 缺少「代码 AGPL-3.0；品牌资产 All Rights Reserved（见 BRAND.md）」声明");
   }
   return problems;
 }
@@ -90,6 +230,155 @@ async function legacyTokenProblems() {
   return problems;
 }
 
+/**
+ * 外观资源包 schema（M5 · 静态）：把 `ui/src/themes/manifest.ts` 在 Node 里 transpile
+ * 后直接跑非法清单用例。
+ *
+ * 为什么静态跑而不是只靠浏览器：zip 解压/CRC/路径穿越/大小上限的**权威校验在 Rust**
+ * （ui/src-tauri/src/lib.rs 的 `theme_pack_tests` 覆盖），而「theme.json 结构、变量白名单、
+ * schemaVersion、资源缺失」同一套规则还有一份前端实现（浏览器预览也要能判）；
+ * 这条断言保证前端那份规则**真的会拒绝非法包且给出具体原因**。
+ */
+async function themeManifestProblems() {
+  const source = await readFile(new URL("../ui/src/themes/manifest.ts", import.meta.url), "utf8");
+  const runtime = ts.transpileModule(
+    source.replace(/^import .*;$/gm, "").replace(/export /g, ""),
+    { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } },
+  ).outputText;
+  const api = new Function(
+    `${runtime}; return { validateThemeManifest, contrastRatio, parseHexColor };`,
+  )();
+  const problems = [];
+  const base = {
+    schemaVersion: 1,
+    name: "Aurora Glass",
+    author: "tester",
+    version: "1.0.0",
+    vars: { "--ds-accent": "#7FD1C7" },
+    assets: [],
+    capabilities: [],
+  };
+
+  const expectError = (label, raw, code, options, detailNeedle) => {
+    const result = api.validateThemeManifest(raw, options);
+    if (result.ok) {
+      problems.push(`${label}：应被拒绝却通过了`);
+      return;
+    }
+    if (result.error.code !== code) {
+      problems.push(`${label}：期望 code=${code}，实际 ${result.error.code}`);
+      return;
+    }
+    const detail = [result.error.field, result.error.detail].filter(Boolean).join(" ");
+    if (!detail) problems.push(`${label}：拒绝原因没有 field/detail（提示不具体）`);
+    else if (detailNeedle && !detail.includes(detailNeedle)) {
+      problems.push(`${label}：原因里没有「${detailNeedle}」（实际 "${detail}"）`);
+    }
+  };
+
+  if (!api.validateThemeManifest(base).ok) problems.push("合法清单被误拒");
+  expectError("缺 name", { ...base, name: undefined }, "missing-field", {}, "name");
+  expectError("schemaVersion 2", { ...base, schemaVersion: 2 }, "unsupported-schema", {}, "2");
+  expectError(
+    "变量不在白名单",
+    { ...base, vars: { "--ds-bg-image": 'url("https://evil.example/a.png")' } },
+    "var-not-allowed",
+    {},
+    "--ds-bg-image",
+  );
+  expectError(
+    "颜色值不合法",
+    { ...base, vars: { "--ds-accent": "blue" } },
+    "var-value-invalid",
+    {},
+    "--ds-accent",
+  );
+  expectError(
+    "资源路径穿越",
+    { ...base, assets: ["assets/../evil.js"] },
+    "path-traversal",
+    {},
+    "..",
+  );
+  expectError(
+    "资源类型不允许",
+    { ...base, assets: ["assets/payload.exe"] },
+    "asset-type-not-allowed",
+    {},
+    "exe",
+  );
+  expectError(
+    "清单引用不存在的资源",
+    { ...base, assets: ["assets/background.png"] },
+    "asset-missing",
+    { availableEntries: [] },
+    "assets/background.png",
+  );
+  expectError(
+    "name 超长",
+    { ...base, name: "x".repeat(65) },
+    "invalid-field",
+    {},
+    "name",
+  );
+  const withAsset = api.validateThemeManifest(
+    { ...base, assets: ["assets/background.png"] },
+    { availableEntries: ["theme.json", "assets/background.png"] },
+  );
+  if (!withAsset.ok) problems.push("合法资源引用被误拒");
+
+  const white = api.parseHexColor("#ffffff");
+  const canvas = api.parseHexColor("#141414");
+  const ratio = white && canvas ? api.contrastRatio(white, canvas) : 0;
+  if (!(ratio > 15)) problems.push("对比度计算异常：白/石墨 = " + ratio.toFixed(2));
+  return problems;
+}
+
+/**
+ * 内置背景（M5 · 静态）：6 张全部 CSS/SVG 生成，单张 ≤2 KB，不含外部图片 URL。
+ * 同一份 `ui/src/themes/backgrounds.ts` 也被运行时使用（设置页缩略图 + `.app-bg`），
+ * 所以这条断言同时保护"不偷偷引第三方图片"与"体积预算"。
+ */
+async function themeBackgroundProblems() {
+  const source = await readFile(new URL("../ui/src/themes/backgrounds.ts", import.meta.url), "utf8");
+  const runtime = ts.transpileModule(
+    source.replace(/^import .*;$/gm, "").replace(/export /g, ""),
+    { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } },
+  ).outputText;
+  const api = new Function(
+    `${runtime}; return { BUILTIN_BACKGROUNDS, buildBuiltinBackground, BUILTIN_BACKGROUND_MAX_BYTES };`,
+  )();
+  const problems = [];
+  if (api.BUILTIN_BACKGROUNDS.length !== 6) {
+    problems.push(`内置背景应为 6 张，实际 ${api.BUILTIN_BACKGROUNDS.length}`);
+  }
+  const ids = new Set();
+  for (const background of api.BUILTIN_BACKGROUNDS) {
+    if (ids.has(background.id)) problems.push("内置背景 id 重复：" + background.id);
+    ids.add(background.id);
+    if (typeof background.labelKey !== "string" || !background.labelKey.startsWith("theme.")) {
+      problems.push("内置背景缺少文案 key：" + background.id);
+    }
+    for (const scheme of ["dark", "light"]) {
+      const accent = scheme === "dark" ? "#479EF5" : "#0F6CBD";
+      const render = api.buildBuiltinBackground(background.id, scheme, accent);
+      if (!render || !render.image || render.image === "none") {
+        problems.push(`内置背景 ${background.id}/${scheme} 没有渲染结果`);
+        continue;
+      }
+      if (render.image.length > api.BUILTIN_BACKGROUND_MAX_BYTES) {
+        problems.push(
+          `内置背景 ${background.id}/${scheme} 超过 2 KB（${render.image.length} 字节）`,
+        );
+      }
+      if (/url\(("|')?https?:/i.test(render.image)) {
+        problems.push(`内置背景 ${background.id}/${scheme} 含外部图片 URL（必须 CSS/SVG 生成）`);
+      }
+    }
+  }
+  return problems;
+}
+
 const EDGE_CANDIDATES = [
   "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
   "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
@@ -114,6 +403,28 @@ async function waitForDevTools(timeoutMs = 15000) {
     await sleep(200);
   }
   throw new Error("等不到 DevTools 端口");
+}
+
+/**
+ * 等一个真实可用的页面 target。
+ *
+ * DevTools 端口先就绪、about:blank 页面后出现是常态（冷启动时会差几百毫秒）；
+ * 另一方面 Windows 上残留的 headless 浏览器也会占着调试端口 —— 那种情况
+ * `/json/list` 可能返回空列表。两种都靠轮询解决，别在第一次 fetch 上赌。
+ */
+async function waitForPageTarget(timeoutMs = 10000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const list = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json();
+      const target = list.find((item) => item.type === "page");
+      if (target) return target;
+    } catch {
+      /* 继续等 */
+    }
+    await sleep(200);
+  }
+  throw new Error("等不到可用的页面 target（可能有残留 headless 浏览器占着调试端口）");
 }
 
 class Session {
@@ -211,104 +522,494 @@ const COMMON = `
   };
 `;
 
-/** 设置页：分组导航 + 两列网格（说明性内容已迁出到独立的关于页）。 */
+/**
+ * 设置页（M2 · IA）：单页长滚动 + 左侧 6 个锚点分区，滚动定位真的生效。
+ * 旧断言找的是「3 组 / 5 页签 / 两列网格」，页签已取消，整条按新 IA 重写。
+ */
 const SETTINGS_CHECK = `
   const problems = [];
-  const groups = document.querySelectorAll('.settings-nav-group');
-  if (groups.length !== 3) problems.push('设置导航分组应为 3（外观 / 应用 / 运行时），实际 ' + groups.length);
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const expected = [
+    ['look', '外观'],
+    ['launch', '启动'],
+    ['network', '下载与网络'],
+    ['account', '账户'],
+    ['java', 'Java'],
+    ['about', '关于'],
+  ];
 
-  const items = document.querySelectorAll('.settings-nav-item');
-  if (items.length !== 5) problems.push('设置标签应为 5（个性化 / 通用 / 下载 / 账户 / Java），实际 ' + items.length);
+  const items = [...document.querySelectorAll('.settings-nav-item')];
+  if (items.length !== expected.length) problems.push('设置锚点应为 6 个，实际 ' + items.length);
+  for (const [id, label] of expected) {
+    const item = items.find((el) => (el.textContent ?? '').trim() === label);
+    if (!item) problems.push('缺少「' + label + '」锚点');
+    const section = document.querySelector('.settings-section[data-anchor="' + id + '"]');
+    if (!section) problems.push('缺少分区 data-anchor=' + id);
+  }
 
-  const aboutTab = [...items].filter((item) => (item.textContent ?? '').includes('关于'));
-  if (aboutTab.length > 0) problems.push('设置页仍有重复的「关于」标签');
-
-  const javaTab = [...items].find((item) => (item.textContent ?? '').trim().startsWith('Java'));
-  if (!javaTab) problems.push('缺少「Java」页签（原 Java 管理页应并入设置）');
+  const tabs = document.querySelectorAll('.settings-content [role="tab"], .settings-content .tabs');
+  if (tabs.length > 0) problems.push('设置页仍有页签（应改锚点）');
 
   const navJava = [...document.querySelectorAll('.nav-item')]
     .filter((item) => (item.textContent ?? '').includes('Java'));
   if (navJava.length > 0) problems.push('侧栏仍有一级「Java」入口（应并入设置）');
 
+  // 锚点滚动定位：点「Java」→ 该分区应进入视口顶部附近，且滚动容器真的动过
+  const scroller = document.querySelector('.settings-page');
+  const javaItem = items.find((el) => (el.textContent ?? '').trim() === 'Java');
+  if (scroller && javaItem) {
+    javaItem.click();
+    // 长页锚点滚动是平滑动画，轮询等到落点稳定（短等会读到动画中间位置）
+    const javaSection = document.querySelector('.settings-section[data-anchor="java"]');
+    let offset = null;
+    for (let i = 0; i < 25; i += 1) {
+      const box = javaSection?.getBoundingClientRect();
+      offset = box ? Math.round(box.top - scroller.getBoundingClientRect().top) : null;
+      if (offset !== null && offset >= -24 && offset <= 220) break;
+      await sleep(120);
+    }
+    if (scroller.scrollTop <= 0) problems.push('点击 Java 锚点后设置页没有滚动');
+    if (offset === null || offset < -24 || offset > 220) {
+      problems.push('点击 Java 锚点后分区没有滚到视口顶部附近（offset=' + offset + '）');
+    }
+    // 落点到位后滚动事件可能还在处理最后一帧，等一拍再读高亮
+    await sleep(350);
+    const active = items.find((el) => el.classList.contains('active'));
+    if (!active || (active.textContent ?? '').trim() !== 'Java') problems.push('锚点高亮没有跟随到 Java');
+    // 回到页首，避免影响同页后续「卡片规格 / 字号 / 图标」断言
+    items[0].click();
+    await sleep(900);
+  } else {
+    problems.push('缺少设置页滚动容器或 Java 锚点，无法验证滚动定位');
+  }
+
   const grid = document.querySelector('.settings-grid');
   if (!grid) problems.push('缺少 .settings-grid 两列网格');
   else {
     const tracks = getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean);
-    if (tracks.length !== 2) problems.push('设置页应为两列，实际 ' + tracks.length + ' 列');
-  }
-
-  return { ok: problems.length === 0, detail: problems.join('；') || '设置页布局符合预期（3 组导航 / 5 标签 / 两列网格，Java 与账户已并入、无一级入口）' };
-`;
-
-/** 设置 → Java：可安装清单 + 已安装运行时 + 安装进度真的会出现。 */
-const JAVA_TAB_CHECK = `
-  const problems = [];
-  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  await sleep(700);
-
-  const tab = [...document.querySelectorAll('.settings-nav-item')]
-    .find((item) => (item.textContent ?? '').trim().startsWith('Java'));
-  if (!tab) return { ok: false, detail: '设置页没有 Java 页签' };
-  tab.click();
-  await sleep(600);
-
-  const page = document.querySelector('.java-settings');
-  if (!page) return { ok: false, detail: '点击 Java 页签后没有渲染 .java-settings' };
-
-  const candidates = [...page.querySelectorAll('.java-candidate')];
-  if (candidates.length < 3) problems.push('可安装 Java 候选过少：' + candidates.length);
-
-  const installButtons = candidates.filter((row) =>
-    [...row.querySelectorAll('button')].some((b) => (b.textContent ?? '').includes('安装')));
-  if (installButtons.length === 0) problems.push('没有任何「安装」按钮');
-
-  const installedBadges = candidates.filter((row) => (row.textContent ?? '').includes('已安装'));
-  if (installedBadges.length === 0) problems.push('已安装的候选没有标注「已安装」');
-
-  const managedDelete = candidates.filter((row) =>
-    [...row.querySelectorAll('button')].some((b) => (b.textContent ?? '').includes('删除')));
-  if (managedDelete.length === 0) problems.push('启动器装的运行时没有删除入口');
-
-  const runtimes = [...page.querySelectorAll('.java-runtime')];
-  if (runtimes.length < 3) problems.push('已安装运行时列表过少：' + runtimes.length);
-  const managedRows = runtimes.filter((row) => (row.textContent ?? '').includes('启动器安装'));
-  if (managedRows.length === 0) problems.push('已安装列表没有标出「启动器安装」的来源');
-  const recommended = runtimes.filter((row) => (row.textContent ?? '').includes('推荐'));
-  if (recommended.length === 0) problems.push('没有标出推荐运行时');
-
-  // 点一次安装，进度条必须真的出现（模拟流 1.2s 内走完）
-  const target = installButtons[0];
-  const installButton = [...target.querySelectorAll('button')]
-    .find((b) => (b.textContent ?? '').includes('安装'));
-  installButton.click();
-  await sleep(320);
-  if (!page.querySelector('.java-install-progress .progress')) {
-    problems.push('点安装后没有出现进度条');
+    if (tracks.length !== 2) problems.push('设置页卡片网格应为两列，实际 ' + tracks.length + ' 列');
   }
 
   return {
     ok: problems.length === 0,
     detail: problems.join('；') ||
-      ('Java 页签：候选 ' + candidates.length + ' 条（含已安装/删除入口），运行时 ' + runtimes.length
-        + ' 条（含推荐与来源标注），安装进度条已出现'),
+      '设置单页：6 个锚点分区（外观/启动/下载与网络/账户/Java/关于），点击锚点滚动定位与高亮跟随均生效，无页签',
+  };
+`;
+
+/**
+ * 设置 Java 分区（M3 重做）：
+ *   一屏 = 一张卡。默认 Java 下拉（一步切换全局默认 / 恢复自动选择）+ 一行规则说明
+ *   + 「已安装 N 个」折叠
+ *   （行内版本/来源/路径/删除）+ 「下载 Java…」一层抽屉（版本/大小/安装/进度）。
+ *   旧的候选列表常驻、适配评分、扫描耗时、搜索框、来源位置列表必须不再出现。
+ */
+const JAVA_TAB_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await sleep(700);
+
+  const anchor = [...document.querySelectorAll('.settings-nav-item')]
+    .find((item) => (item.textContent ?? '').trim().startsWith('Java'));
+  if (!anchor) return { ok: false, detail: '设置页没有 Java 锚点' };
+  anchor.click();
+  await sleep(1600);
+
+  const page = document.querySelector('.java-settings');
+  if (!page) return { ok: false, detail: '点击 Java 锚点后没有渲染 .java-settings' };
+  const section = document.querySelector('.settings-section[data-anchor="java"]');
+  const scroller = document.querySelector('.settings-page');
+  let offset = null;
+  for (let i = 0; i < 60; i += 1) {
+    if (section && scroller) {
+      offset = Math.round(section.getBoundingClientRect().top - scroller.getBoundingClientRect().top);
+      if (offset >= -24 && offset <= 220) break;
+    }
+    await sleep(100);
+  }
+  if (offset === null || offset < -24 || offset > 220) {
+    problems.push('Java 锚点没有把分区滚到视口顶部附近（offset=' + offset + '）');
+  }
+
+  // 一屏一张卡；页签 / 搜索 / 旧结构必须清掉
+  const cards = [...page.querySelectorAll('.ui-card, .ds-card')];
+  if (cards.length !== 1) problems.push('Java 分区应只有 1 张卡，实际 ' + cards.length);
+  if (page.querySelector('.segmented, [role="tab"], .java-search, .java-toolbar')) {
+    problems.push('Java 分区里仍有页签 / 搜索 / 旧工具栏');
+  }
+  for (const gone of ['.java-stats', '.java-locations', '.java-candidate', '.settings-help']) {
+    if (page.querySelector(gone)) problems.push('Java 分区仍保留旧结构：' + gone);
+  }
+  if (section && section.getBoundingClientRect().height > window.innerHeight) {
+    problems.push('Java 分区收起态超出一屏：' + Math.round(section.getBoundingClientRect().height) + 'px');
+  }
+
+  // 默认 Java：一个下拉，一步切换全局默认；能选具体运行时、也能恢复自动选择
+  const defaultRow = [...page.querySelectorAll('.setting-row')]
+    .find((row) => (row.textContent ?? '').includes('默认 Java'));
+  const defaultBlock = defaultRow?.closest('.java-default-block') ?? defaultRow;
+  if (!defaultRow) {
+    problems.push('缺少「默认 Java」行');
+  } else {
+    if (!(defaultBlock.textContent ?? '').includes('按目标游戏版本匹配')) {
+      problems.push('缺少说明：自动选择 = 按目标游戏版本匹配');
+    }
+    if (!(defaultBlock.textContent ?? '').includes('实例单独指定时以实例为准')) {
+      problems.push('缺少实例优先级提示');
+    }
+    const select = defaultRow.querySelector('select');
+    if (!select) {
+      problems.push('缺少「默认 Java」下拉');
+    } else {
+      const options = [...select.options];
+      if (options.length < 2) problems.push('默认 Java 下拉没有列出运行时');
+      if (!options.some((option) => (option.textContent ?? '').includes('自动选择'))) {
+        problems.push('默认 Java 下拉缺少「自动选择（推荐）」');
+      }
+      if (select.value !== '') problems.push('默认 Java 初始应为自动选择，实际 ' + select.value);
+      const runtimeOption = options.find((option) => option.value !== '');
+      if (!runtimeOption) {
+        problems.push('默认 Java 下拉没有可选的运行时');
+      } else {
+        // 原生 setter + change 事件：驱动 React 受控 select（等价真实用户选择）
+        const setValue = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+        setValue.call(select, runtimeOption.value);
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        await sleep(600);
+        const after = defaultRow.querySelector('select');
+        if (!after || after.value !== runtimeOption.value) {
+          problems.push('选择运行时后默认 Java 没有生效（value=' + (after ? after.value : '?') + '）');
+        }
+        const current = after || select;
+        setValue.call(current, '');
+        current.dispatchEvent(new Event('change', { bubbles: true }));
+        await sleep(600);
+        const restored = defaultRow.querySelector('select');
+        if (!restored || restored.value !== '') {
+          problems.push('恢复自动选择失败（value=' + (restored ? restored.value : '?') + '）');
+        }
+      }
+    }
+  }
+
+  // 已安装 N 个：默认收起 → 展开后每行有版本 / 路径 / 来源 / 删除
+  const toggle = page.querySelector('.java-installed-toggle');
+  if (!toggle) {
+    problems.push('缺少「已安装 N 个」折叠入口');
+  } else {
+    if (!/已安装\\s*\\d+\\s*个/.test(toggle.textContent ?? '')) {
+      problems.push('折叠入口没有显示「已安装 N 个」：' + (toggle.textContent ?? '').trim().slice(0, 24));
+    }
+    if (page.querySelector('.java-runtime-row')) problems.push('已安装列表默认应收起');
+    toggle.click();
+    await sleep(300);
+    const rows = [...page.querySelectorAll('.java-runtime-row')];
+    if (rows.length < 3) problems.push('展开后已安装运行时过少：' + rows.length);
+    const paths = rows.filter((row) => (row.querySelector('.java-runtime-path')?.textContent ?? '').trim() !== '');
+    if (paths.length !== rows.length) problems.push('部分运行时行没有显示路径');
+    const sourced = rows.filter((row) => (row.querySelector('.java-runtime-source')?.textContent ?? '').trim() !== '');
+    if (sourced.length !== rows.length) problems.push('部分运行时行没有显示来源');
+    const deletes = rows.filter((row) =>
+      [...row.querySelectorAll('button')].some((b) => (b.getAttribute('aria-label') ?? '').includes('删除')));
+    if (deletes.length === 0) problems.push('启动器安装的运行时没有删除入口');
+    toggle.click();
+    await sleep(200);
+  }
+
+  // 下载 Java…：一层抽屉 = 版本 + 大小 + 安装；安装要有真实进度
+  const downloadButton = [...page.querySelectorAll('button')]
+    .find((button) => (button.textContent ?? '').includes('下载 Java'));
+  if (!downloadButton) {
+    problems.push('缺少「下载 Java…」入口');
+  } else {
+    downloadButton.click();
+    await sleep(800);
+    const drawer = document.querySelector('.drawer');
+    if (!drawer) {
+      problems.push('点「下载 Java…」没有打开抽屉');
+    } else {
+      const candidates = [...drawer.querySelectorAll('.java-candidate')];
+      if (candidates.length < 3) problems.push('下载抽屉里的版本过少：' + candidates.length);
+      const sized = candidates.filter((row) =>
+        /(KB|MB|GB)/.test(row.querySelector('.java-candidate-size')?.textContent ?? ''));
+      if (sized.length !== candidates.length) problems.push('下载抽屉没有给出版本大小');
+      const install = [...drawer.querySelectorAll('button')]
+        .find((button) => (button.textContent ?? '').includes('安装'));
+      if (!install) {
+        problems.push('下载抽屉没有安装按钮');
+      } else {
+        install.click();
+        await sleep(320);
+        if (!drawer.querySelector('.java-install-progress .progress')) {
+          problems.push('点安装后没有出现进度条');
+        }
+        await sleep(1400);
+      }
+      const close = drawer.querySelector('.drawer-head .icon-btn');
+      if (close) close.click();
+      await sleep(300);
+    }
+  }
+
+  // 清理：回到页首，避免影响同页后续「卡片规格 / 字号 / 图标」断言
+  const navItems = [...document.querySelectorAll('.settings-nav-item')];
+  if (navItems[0]) {
+    navItems[0].click();
+    await sleep(900);
+  }
+
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      'Java 分区一屏一张卡：默认 Java 下拉一步切换（选运行时生效 / 恢复自动选择清空）+ 一行规则 + 已安装折叠（版本/路径/来源/删除）+ 下载抽屉（版本/大小/安装/进度）',
+  };
+`;
+
+/**
+ * 文案密度（M3「不话多」标准）：一屏解释性文字 ≤3 行。
+ *   · 页面 / 分区副标题 ≤1 行（subtitle 只回答“这页能做什么”）；
+ *   · 段落级说明每段 ≤3 行、单卡合计 ≤3 行；
+ *   · 不许出现 120 字以上的「设计说明」式长文；
+ *   · Java 分区只允许一行解释：自动选择 = 按目标游戏版本匹配。
+ */
+const COPY_DENSITY_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await sleep(700);
+  const lines = (el) => {
+    const style = getComputedStyle(el);
+    const lh = parseFloat(style.lineHeight) || 16;
+    return Math.max(1, Math.round(el.getBoundingClientRect().height / lh));
+  };
+  const clip = (el) => (el.textContent || '').trim().replace(/\\s+/g, ' ').slice(0, 22);
+
+  const pageSubtitle = document.querySelector('.ds-page-subtitle');
+  if (pageSubtitle && lines(pageSubtitle) > 1) problems.push('页面副标题超过 1 行');
+  for (const el of [...document.querySelectorAll('.settings-section > .ds-section-header .ds-section-subtitle')]) {
+    const n = lines(el);
+    if (n > 1) problems.push('分区副标题超过 1 行（' + n + '）：' + clip(el));
+  }
+
+  const cards = [...document.querySelectorAll('.settings-grid > .ui-card, .settings-grid > .ds-card')];
+  for (const card of cards) {
+    const paragraphs = [...card.querySelectorAll('p')]
+      .filter((el) => !el.closest('.ds-error, .ds-page') && (el.textContent || '').trim().length > 6);
+    let total = 0;
+    for (const paragraph of paragraphs) {
+      const n = lines(paragraph);
+      total += n;
+      if (n > 3) problems.push('一段说明超过 3 行（' + n + '）：' + clip(paragraph));
+    }
+    if (total > 3) problems.push('一张卡的段落说明合计 ' + total + ' 行（上限 3）：' + clip(card));
+  }
+
+  const long = [...document.querySelectorAll('.settings-section p, .settings-section .settings-help')]
+    .filter((el) => (el.textContent || '').trim().length > 120);
+  if (long.length > 0) {
+    problems.push('超过 120 字的说明段落 ' + long.length + ' 处：' + long.map(clip).slice(0, 3).join(' / '));
+  }
+
+  const java = document.querySelector('.java-settings');
+  if (!java) {
+    problems.push('缺少 Java 分区');
+  } else {
+    const text = java.textContent || '';
+    if (!text.includes('自动选择 = 按目标游戏版本匹配')) {
+      problems.push('Java 分区缺少唯一允许的说明「自动选择 = 按目标游戏版本匹配」');
+    }
+    const helpLines = [...java.querySelectorAll('p')]
+      .filter((el) => (el.textContent || '').trim().length > 6)
+      .reduce((sum, el) => sum + lines(el), 0);
+    if (helpLines > 1) problems.push('Java 分区解释性段落 ' + helpLines + ' 行（上限 1 行）');
+  }
+
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      '文案密度达标：页面/分区副标题各 1 行、每段说明 ≤3 行、单卡说明合计 ≤3 行、Java 分区只有一行规则说明',
   };
 `;
 
 
-/** 侧栏「关于」入口：只此一处，且点得进关于页。 */
-const ABOUT_NAV_CHECK = `
+/**
+ * 一级导航（M2 · IA）：恰好 4 项（主页 / 实例 / 下载 / 设置）。
+ * REFINED-MATRIX §3.2 硬规则：一级页面 ≤4；账户、崩溃诊断、关于、条款不再占一级入口。
+ */
+const NAV_IA_CHECK = `
   const problems = [];
-  const aboutItems = [...document.querySelectorAll('.nav-item')]
-    .filter((item) => (item.textContent ?? '').includes('关于'));
-  if (aboutItems.length !== 1) problems.push('侧栏「关于」入口应为 1 个，实际 ' + aboutItems.length);
-  if (aboutItems.length === 1) {
-    aboutItems[0].click();
-    await new Promise((resolve) => setTimeout(resolve, 450));
-    if (!document.querySelector('.about-page')) problems.push('点击「关于」没有进入关于页');
-    const active = document.querySelector('.nav-item[aria-current="page"]');
-    if (!active || !(active.textContent ?? '').includes('关于')) problems.push('关于入口未高亮');
+  const items = [...document.querySelectorAll('.nav-item')];
+  const labels = items.map((item) => (item.textContent ?? '').trim());
+  const expected = ['主页', '实例', '下载', '设置'];
+  if (items.length !== 4) problems.push('一级导航应为 4 项，实际 ' + items.length + '（' + labels.join(' / ') + '）');
+  for (const label of expected) {
+    if (!labels.includes(label)) problems.push('缺少一级入口「' + label + '」');
   }
-  return { ok: problems.length === 0, detail: problems.join('；') || '「关于」入口唯一且可一跳到关于页' };
+  for (const gone of ['账户', '崩溃诊断', '关于', '服务条款', 'Java']) {
+    if (labels.includes(gone)) problems.push('「' + gone + '」仍是一级入口（应收进设置/主页入口）');
+  }
+  const active = [...document.querySelectorAll('.nav-item[aria-current="page"]')];
+  if (active.length !== 1) problems.push('一级导航选中项应恰好 1 个，实际 ' + active.length);
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      '一级导航 4 项（主页 / 实例 / 下载 / 设置），账户/诊断/关于/条款不再占一级入口，选中项唯一',
+  };
+`;
+
+/** 设置页「关于」分区：关于入口只有这一个，且 1 次点击能进关于页。 */
+const ABOUT_ENTRY_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const anchors = [...document.querySelectorAll('.settings-nav-item')]
+    .filter((item) => (item.textContent ?? '').trim() === '关于');
+  if (anchors.length !== 1) problems.push('设置页「关于」锚点应为 1 个，实际 ' + anchors.length);
+  if (anchors.length === 1) {
+    anchors[0].click();
+    await sleep(600);
+    const links = [...document.querySelectorAll('.settings-section[data-anchor="about"] button')]
+      .filter((button) => (button.textContent ?? '').includes('完整关于'));
+    if (links.length !== 1) {
+      problems.push('关于分区应有 1 个「完整关于与许可」入口，实际 ' + links.length);
+    } else {
+      links[0].click();
+      await sleep(600);
+      if (!document.querySelector('.about-page')) problems.push('点「完整关于与许可」没有进入关于页');
+      if (!document.querySelector('.nav-item[aria-current="page"]')) problems.push('关于页没有高亮所属一级导航');
+    }
+  }
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') || '「关于」入口唯一：设置→关于锚点→完整关于与许可（1 次点击进关于页）',
+  };
+`;
+
+/**
+ * M8 · 代表性路径点击深度 ≤2（IA-AUDIT §3 的可执行抽查）。
+ *
+ * 只数「导航点击」：侧栏、设置锚点、行内入口、标题栏胶囊；最后一步执行动作不计
+ * （与 docs/design/IA-AUDIT.md 的判定口径一致）。六条路径覆盖 M2 定的常用操作：
+ * 账户 / 看日志 / 下载 Java / 实例抽屉 / 版本安装 / 重新查看引导。
+ */
+const CLICK_DEPTH_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const norm = (value) => String(value || "").replace(/[\\s\\u00a0]+/g, " ").trim();
+  const measure = (name, clicks, ok, hint) => {
+    if (!ok) problems.push(name + " 不可达（" + hint + "）");
+    else if (clicks > 2) problems.push(name + " 需要 " + clicks + " 次导航点击（>2）");
+  };
+  const navTo = async (label) => {
+    const item = [...document.querySelectorAll(".nav-item")]
+      .find((el) => norm(el.textContent) === label);
+    if (!item) { problems.push("侧栏缺少「" + label + "」"); return false; }
+    item.click();
+    await sleep(1100);
+    return true;
+  };
+  const waitFor = async (selector, timeout = 3000) => {
+    const started = Date.now();
+    while (Date.now() - started < timeout) {
+      const found = document.querySelector(selector);
+      if (found) return found;
+      await sleep(100);
+    }
+    return null;
+  };
+  await sleep(900);
+
+  // A. 账户：标题栏胶囊 1 次点击 → 账户页
+  const capsule = document.querySelector(".title-account");
+  if (!capsule) problems.push("标题栏缺少账户胶囊");
+  else {
+    capsule.click();
+    await sleep(1100);
+    const title = document.querySelector(".ds-page-title");
+    measure("账户管理（标题栏胶囊）", 1, Boolean(title) && norm(title.textContent) === "账户",
+      "账户胶囊没有 1 次点击到账户页");
+  }
+
+  // B. 主页最近实例行内「日志」：1 次点击直接展开控制台
+  await navTo("主页");
+  const logButton = [...document.querySelectorAll(".home-inst-actions button")]
+    .find((button) => String(button.getAttribute("aria-label") || "").includes("日志"));
+  if (!logButton) problems.push("主页最近实例行内缺少「日志」入口");
+  else {
+    logButton.click();
+    await sleep(700);
+    measure("查看游戏日志（主页行内）", 1, Boolean(document.querySelector(".console")),
+      "行内日志按钮没有展开控制台");
+  }
+
+  // C. Java 下载：设置（1）+ Java 锚点（2）→ 分区内的下载抽屉
+  if (await navTo("设置")) {
+    const anchor = [...document.querySelectorAll(".settings-nav-item")]
+      .find((item) => norm(item.textContent).startsWith("Java"));
+    if (!anchor) problems.push("设置页缺少 Java 锚点");
+    else {
+      anchor.click();
+      await sleep(1600);
+      const java = document.querySelector(".java-settings");
+      if (!java) problems.push("Java 锚点没有渲染 Java 分区");
+      else {
+        const download = [...java.querySelectorAll("button")]
+          .find((button) => norm(button.textContent).includes("下载 Java"));
+        if (!download) problems.push("Java 分区缺少「下载 Java」入口");
+        else {
+          download.click();
+          const drawer = await waitFor(".java-drawer");
+          measure("下载 Java（设置→Java 锚点）", 2, Boolean(drawer), "下载入口没有打开下载抽屉");
+          const close = drawer ? drawer.querySelector(".drawer-head .icon-btn") : null;
+          if (close) { close.click(); await sleep(300); }
+        }
+      }
+    }
+  }
+
+  // D. 实例抽屉：实例页（1）+ 点行（2）
+  if (await navTo("实例")) {
+    const row = await waitFor(".instance-card-head");
+    if (!row) problems.push("实例页没有实例行");
+    else {
+      row.click();
+      await sleep(800);
+      measure("实例详情抽屉（实例页→行）", 2, Boolean(document.querySelector(".drawer")),
+        "点实例行没有打开抽屉");
+      const close = document.querySelector(".drawer .drawer-head .icon-btn");
+      if (close) { close.click(); await sleep(300); }
+    }
+  }
+
+  // E. 安装版本：下载（1）+ 行内「安装」（2）→ 安装页
+  if (await navTo("下载")) {
+    const install = await waitFor(".version-table-actions button");
+    if (!install) problems.push("下载页版本表缺少安装按钮");
+    else {
+      install.click();
+      await sleep(1000);
+      measure("安装游戏版本（下载→行内安装）", 2, Boolean(document.querySelector(".install-page")),
+        "版本行安装按钮没有进入安装页");
+    }
+  }
+
+  // F. 重新查看引导：设置（1）+ 关于锚点（2）→ 关于分区入口
+  if (await navTo("设置")) {
+    const anchor = [...document.querySelectorAll(".settings-nav-item")]
+      .find((item) => norm(item.textContent) === "关于");
+    if (!anchor) problems.push("设置页缺少关于锚点");
+    else {
+      anchor.click();
+      await sleep(1300);
+      const entry = [...document.querySelectorAll("button")]
+        .find((button) => norm(button.textContent) === "重新查看引导");
+      measure("重新查看引导（设置→关于锚点）", 2, Boolean(entry), "关于分区没有「重新查看引导」入口");
+    }
+  }
+
+  return {
+    ok: problems.length === 0,
+    detail: problems.join("；") ||
+      "代表性路径均 ≤2 次导航点击：账户胶囊 1 / 主页行内日志 1 / Java 下载 2 / 实例抽屉 2 / 版本安装 2 / 重新查看引导 2",
+  };
 `;
 
 /** 关于页内容：版本、AGPL 许可、HMCL 素材来源必须都在，且无历史品牌残留。 */
@@ -427,10 +1128,11 @@ const ABOUT_TOKEN_CHECK = `
 `;
 
 /**
- * 设计令牌一致（保护新设计系统 · 石墨仪器）：
+ * 设计令牌一致（保护新设计系统 · 石墨仪器 × Fluent）：
  *   · 默认深色出厂；
- *   · 卡片 = --ds-surface-1 + 1px 刻线 + 圆角 8 + 内距 16 + 零阴影；
- *   · 主按钮 = --ds-accent-solid 底 + --ds-on-accent 字、32 高 / 圆角 6 / 14-500；
+ *   · 卡片 = --ds-surface-1（= --ds-layer-1）+ 1px 刻线 + 圆角 8 + 内距 16 + 零阴影；
+ *   · 主按钮 = --ds-accent-solid（= --ds-accent-fill）底 + --ds-on-accent 字、
+ *     32 高 / 圆角 4（Fluent 控件档）/ 14-500；
  *   · 同屏恰好一个填充主按钮；
  *   · 表面阶梯 canvas < surface-1 < surface-2 < surface-3（逐级变亮）；
  *   · 旧 --md-* / --ui-* 令牌零残留。
@@ -480,7 +1182,7 @@ const TOKEN_CHECK = `
     if (Math.round(primary.getBoundingClientRect().height) !== 32) {
       problems.push('主按钮高度不是 32：' + primary.getBoundingClientRect().height);
     }
-    if (px(style.borderRadius) !== 6) problems.push('主按钮圆角不是 6px：' + style.borderRadius);
+    if (px(style.borderRadius) !== 4) problems.push('主按钮圆角不是 4px：' + style.borderRadius);
     if (Math.round(px(style.fontSize)) !== 14 || style.fontWeight !== '500') {
       problems.push('主按钮文字不是 14/500：' + style.fontSize + '/' + style.fontWeight);
     }
@@ -502,13 +1204,13 @@ const TOKEN_CHECK = `
   return {
     ok: problems.length === 0,
     detail: problems.join('；') ||
-      '主页真实样式：Card = --ds-surface-1 + 1px + 圆角 8 + 内距 16 + 零阴影；唯一填充主按钮 = --ds-accent-solid（32 高 / 圆角 6 / 14-500）；表面逐级变亮；旧 --md-* / --ui-* 令牌零残留',
+      '主页真实样式：Card = --ds-surface-1 + 1px + 圆角 8 + 内距 16 + 零阴影；唯一填充主按钮 = --ds-accent-solid（32 高 / 圆角 4 / 14-500）；表面逐级变亮；旧 --md-* / --ui-* 令牌零残留',
   };
 `;
 
 /**
- * 页面骨架：标题栏 40 / 侧栏 216 / PageShell 唯一 h1（26/600）/ 内容区；
- * 同屏填充主按钮 ≤ 1。所有一级页面共用一条断言。
+ * 页面骨架：标题栏 40 / 侧栏 216 / 一级导航 4 项 / PageShell 唯一 h1（24/600）/
+ * 内容区；同屏填充主按钮 ≤ 1。所有一级页面共用一条断言。
  */
 const SHELL_CHECK = `
   ${DS_HELPERS}
@@ -523,8 +1225,10 @@ const SHELL_CHECK = `
   if (!nav) problems.push('缺少侧栏 .nav-rail');
   else if (!nav.classList.contains('nav-compact')) {
     const width = Math.round(nav.getBoundingClientRect().width);
-    if (width !== 216) problems.push('侧栏宽度不是 216：' + width);
+      if (width !== 216) problems.push('侧栏宽度不是 216：' + width);
   }
+  const navItems = [...document.querySelectorAll('.nav-rail .nav-item')];
+  if (navItems.length !== 4) problems.push('一级导航应为 4 项，实际 ' + navItems.length);
   const pages = [...document.querySelectorAll('.ds-page')].filter(visible);
   if (pages.length !== 1) problems.push('PageShell 的 .ds-page 应恰好 1 个，实际 ' + pages.length);
   const h1s = [...document.querySelectorAll('h1')].filter(visible);
@@ -533,8 +1237,8 @@ const SHELL_CHECK = `
     const h1 = h1s[0];
     if (!h1.closest('.ds-page')) problems.push('h1 不在 PageShell 内');
     const style = getComputedStyle(h1);
-    if (Math.round(px(style.fontSize)) !== 26 || style.fontWeight !== '600') {
-      problems.push('页面标题不是 26/600：' + style.fontSize + '/' + style.fontWeight);
+    if (Math.round(px(style.fontSize)) !== 24 || style.fontWeight !== '600') {
+      problems.push('页面标题不是 24/600：' + style.fontSize + '/' + style.fontWeight);
     }
     if (!(h1.textContent || '').trim()) problems.push('页面标题为空');
   }
@@ -551,7 +1255,7 @@ const SHELL_CHECK = `
   return {
     ok: problems.length === 0,
     detail: problems.join('；') ||
-      ('骨架统一：标题栏 40 + 侧栏 216 + PageShell 唯一 h1（26/600）+ 内容区；填充主按钮 ' + filled.length + ' 个'),
+      ('骨架统一：标题栏 40 + 侧栏 216 + 一级导航 4 项 + PageShell 唯一 h1（24/600）+ 内容区；填充主按钮 ' + filled.length + ' 个'),
   };
 `;
 
@@ -593,20 +1297,23 @@ const CARD_CHECK = `
   };
 `;
 
-/** 圆角封闭集合：卡片 8 / 控件 6 / chip 4 / 分段 4–6；无 ≥12 与药丸按钮（圆形控件除外）。 */
+/**
+ * 圆角封闭集合（REFINED-MATRIX §4.3）：卡片与浮层 8、控件/chip/徽标 4。
+ * 状态点、开关、滑块这些「圆」形控件用 50%/999px 的已知例外；无 ≥12 与药丸按钮。
+ */
 const RADIUS_CHECK = `
   ${DS_HELPERS}
   const problems = [];
   const rules = [
     ['.ds-page .ds-card', [8], '卡片'],
-    ['.ds-page .btn', [4, 6, 8, 10], '按钮'],
-    ['.ds-page .icon-btn', [6], '图标按钮'],
+    ['.ds-page .btn', [4], '按钮'],
+    ['.ds-page .icon-btn', [4], '图标按钮'],
     ['.ds-page .chip:not(.chip-action)', [4], 'chip'],
-    ['.ds-page .chip-action', [6], '可点 chip'],
+    ['.ds-page .chip-action', [4], '可点 chip'],
     ['.ds-page .badge', [4], '徽标'],
-    ['.ds-page .segmented', [6], '分段容器'],
+    ['.ds-page .segmented', [4], '分段容器'],
     ['.ds-page .segment', [4], '分段项'],
-    ['.ds-page .text-field, .ds-page .content-search', [6], '输入框'],
+    ['.ds-page .text-field, .ds-page .content-search', [4], '输入框'],
   ];
   for (const [selector, allowed, name] of rules) {
     for (const el of [...document.querySelectorAll(selector)].filter(visible)) {
@@ -628,15 +1335,16 @@ const RADIUS_CHECK = `
   return {
     ok: problems.length === 0,
     detail: problems.join('；') ||
-      '圆角封闭集合成立：卡片 8 / 控件 6 / chip 4 / 分段 4–6，无 ≥12px 与药丸按钮',
+      '圆角封闭集合成立：卡片与浮层 8 / 控件与 chip 4（状态点 50% 为例外），无 ≥12px 与药丸按钮',
   };
 `;
 
 /**
- * 对比度令牌（深色出厂 + 浅色可选）：
- *   正文 / 次文字 / muted ≥4.5:1（muted 已抬色到 4.98:1@canvas、4.69:1@surface-1）；
- *   边框 1.2–2.0:1（WORLD-BRIEF 已把 1.6 下调为 1.2，避免刻线变白线）；
- *   浅色主题同一标准（muted #67707A：canvas 4.69:1、白底 5.03:1）。
+ * 对比度令牌（Fluent 深色出厂 + Fluent 浅色可选）：
+ *   正文 / 次文字 / muted ≥4.5:1（深色 muted #ADADAD：canvas 8.21:1 / layer-1 7.34:1）；
+ *   边框 ≥1.2:1，上限 2.2（Fluent stroke2 #525252 对 layer-1 实测 2.11:1——
+ *   上限比旧世界的 2.0 放宽 0.2，否则「Fluent 权威色值」本身会被判成白线）；
+ *   浅色主题同一标准（muted #616161：canvas 5.68:1、白底 6.19:1）。
  */
 const CONTRAST_CHECK = `
   ${DS_HELPERS}
@@ -654,7 +1362,10 @@ const CONTRAST_CHECK = `
   assertPair('muted/画布', '--ds-text-muted', '--ds-canvas', 4.5);
   assertPair('muted/卡片', '--ds-text-muted', '--ds-surface-1', 4.5);
   assertPair('边框/卡片', '--ds-border', '--ds-surface-1', 1.2, 1.8);
-  assertPair('重边框/卡片', '--ds-border-strong', '--ds-surface-1', 1.2, 2.0);
+  assertPair('重边框/卡片', '--ds-border-strong', '--ds-surface-1', 1.2, 2.2);
+  // M8：文字形态的强调色服务「链接 / 导航当前项」，深色下落在选中行底 layer-3 上。
+  // 旧值 brand[100] #479ef5 对 layer-3 只有 4.49:1 → 换成 brand[90] #62abf5（5.21:1）。
+  assertPair('强调文字/选中行', '--ds-accent-text', '--ds-layer-3', 4.5);
   // 浅色主题：同一标准（正文 / 辅助 / muted ≥4.5，边框 1.2–2.0）
   const previousScheme = document.documentElement.getAttribute('data-scheme');
   document.documentElement.setAttribute('data-scheme', 'light');
@@ -665,6 +1376,7 @@ const CONTRAST_CHECK = `
     muted: contrastRatio(rgbOf(token('--ds-text-muted')), rgbOf(token('--ds-canvas'))),
     mutedOnCard: contrastRatio(rgbOf(token('--ds-text-muted')), rgbOf(token('--ds-surface-1'))),
     border: contrastRatio(rgbOf(token('--ds-border')), rgbOf(token('--ds-surface-1'))),
+    accentText: contrastRatio(rgbOf(token('--ds-accent-text')), rgbOf(token('--ds-layer-3'))),
   };
   if (previousScheme) document.documentElement.setAttribute('data-scheme', previousScheme);
   else document.documentElement.removeAttribute('data-scheme');
@@ -675,16 +1387,18 @@ const CONTRAST_CHECK = `
   if (light.muted < 4.5) problems.push('浅色 muted/画布对比度 ' + light.muted.toFixed(2) + ':1 低于 4.5:1');
   if (light.mutedOnCard < 4.5) problems.push('浅色 muted/卡片对比度 ' + light.mutedOnCard.toFixed(2) + ':1 低于 4.5:1');
   if (light.border < 1.2 || light.border > 2.0) problems.push('浅色边框对比度 ' + light.border.toFixed(2) + ':1 不在 1.2–2.0');
+  if (light.accentText < 4.5) problems.push('浅色强调文字/选中行对比度 ' + light.accentText.toFixed(2) + ':1 低于 4.5:1');
   return {
     ok: problems.length === 0,
     detail: problems.join('；') ||
       ('对比度达标：正文 ' + ratios['正文/画布'] + ':1 / 次文字 ' + ratios['次文字/画布'] + ':1 / muted '
         + ratios['muted/画布'] + ':1（对卡片 ' + ratios['muted/卡片'] + ':1）/ 边框 ' + ratios['边框/卡片']
-        + ':1；浅色正文 ' + ratios['浅色正文'] + ':1、muted ' + Math.round(light.muted * 100) / 100 + ':1'),
+        + ':1 / 强调文字 ' + ratios['强调文字/选中行'] + ':1；浅色正文 ' + ratios['浅色正文'] + ':1、muted '
+        + Math.round(light.muted * 100) / 100 + ':1、强调文字 ' + Math.round(light.accentText * 100) / 100 + ':1'),
   };
 `;
 
-/** 间距 4 基数 + 固定高度（标题栏 40 / 导航行 36 / 列表行 40 / 控件 28·32·36）。 */
+/** 间距 4 基数 + 固定高度（标题栏 40 / 导航行 36 / 列表行 40 / 控件 32·36，28 档退役）。 */
 const SPACING_CHECK = `
   ${DS_HELPERS}
   const problems = [];
@@ -737,7 +1451,7 @@ const SPACING_CHECK = `
     ['.nav-item', 36, '导航行'],
     ['.home-inst-row', 40, '列表行'],
     ['.ds-page .btn-filled', 32, '主按钮'],
-    ['.ds-page .btn-text', 28, '文本按钮'],
+    ['.ds-page .btn-text', 32, '文本按钮'],
   ];
   for (const [selector, expected, name] of fixedHeights) {
     const el = document.querySelector(selector);
@@ -748,7 +1462,7 @@ const SPACING_CHECK = `
   return {
     ok: problems.length === 0,
     detail: problems.join('；') ||
-      '间距全部落在 4 的倍数：页面外边距 24 / 卡片内距 16；标题栏 40 / 导航行 36 / 列表行 40 / 主按钮 32 / 文本按钮 28',
+      '间距全部落在 4 的倍数：页面外边距 24 / 卡片内距 16；标题栏 40 / 导航行 36 / 列表行 40 / 主按钮 32 / 文本按钮 32（28 档退役）',
   };
 `;
 
@@ -756,7 +1470,8 @@ const SPACING_CHECK = `
 const FONT_STEPS_CHECK = `
   ${DS_HELPERS}
   const problems = [];
-  const allowedSizes = [11, 12, 13, 14, 16, 20, 26];
+  // REFINED-MATRIX §4.4：页面标题 24 加入阶梯；26 仍保留给设备码等大号读数
+  const allowedSizes = [11, 12, 13, 14, 16, 20, 24, 26];
   const allowedWeights = ['400', '500', '600'];
   const roots = ['.ds-page', '.title-bar', '.nav-rail']
     .map((selector) => document.querySelector(selector))
@@ -780,7 +1495,7 @@ const FONT_STEPS_CHECK = `
   }
   return {
     ok: problems.length === 0,
-    detail: problems.join('；') || '字号只出现 11/12/13/14/16/20/26，字重只出现 400/500/600',
+    detail: problems.join('；') || '字号只出现 11/12/13/14/16/20/24/26，字重只出现 400/500/600',
   };
 `;
 
@@ -823,7 +1538,7 @@ const ICON_CHECK = `
   const problems = [];
   const allowedSizes = [14, 16, 20, 24];
   const icons = [...document.querySelectorAll('svg')]
-    .filter((svg) => visible(svg) && !svg.closest('.logo-svg'));
+    .filter((svg) => visible(svg) && !svg.closest('.logo-svg') && !svg.closest('[data-brand-motif]'));
   if (icons.length === 0) problems.push('页面没有任何图标 svg');
   for (const svg of icons) {
     const rect = svg.getBoundingClientRect();
@@ -852,27 +1567,33 @@ const ICON_CHECK = `
 `;
 
 /**
- * 动效时长集合：过渡只允许 0/120/160/180ms + 世界曲线；
- * 动画只允许已登记的功能性动画（浮层 180 / 骨架 1.2s / 未知进度 1.2s / 小 spinner 0.8s）。
+ * 动效时长集合（REFINED-MATRIX §4.5 / §6.7）：过渡只允许
+ * 0 / 100（exit）/ 150（fast）/ 200（normal）/ 250（slow）ms + Fluent 官方曲线；
+ * 动画只允许已登记的功能性动画（浮层 250 / 骨架 1.2s / 未知进度 1.2s / 小 spinner 0.8s）。
  */
 const MOTION_CHECK = `
   ${DS_HELPERS}
   const problems = [];
-  const allowedDurations = ['0s', '0.12s', '0.16s', '0.18s'];
+  const allowedDurations = ['0s', '0.1s', '0.15s', '0.2s', '0.25s'];
+  const allowedEasings = new Set([
+    'cubic-bezier(0.33, 0, 0.67, 1)', // curveEasyEase：颜色 / 透明度
+    'cubic-bezier(0.1, 0.9, 0.2, 1)', // curveDecelerateMax：进入
+    'cubic-bezier(0.8, 0, 0.78, 1)', // curveAccelerateMin：退出
+  ]);
   const allowedAnimations = new Set(['overlay-in', 'dialog-in', 'drawer-in', 'skeleton-pulse', 'progress-slide', 'spin']);
-  const allowedAnimationDurations = ['0.18s', '1.2s', '0.8s'];
+  const allowedAnimationDurations = ['0.25s', '1.2s', '0.8s'];
   for (const el of document.querySelectorAll('*')) {
     const style = getComputedStyle(el);
     if (style.transitionDuration && style.transitionDuration !== '0s') {
       for (const duration of style.transitionDuration.split(',').map((part) => part.trim())) {
         if (!allowedDurations.includes(duration)) {
-          pushProblem(problems, '过渡时长不在 120/160/180：' + duration + '（'
+          pushProblem(problems, '过渡时长不在 0/100/150/200/250：' + duration + '（'
             + el.tagName.toLowerCase() + '.' + String(el.className).slice(0, 30) + '）');
         }
       }
       for (const easing of style.transitionTimingFunction.split(/,(?![^()]*\\))/).map((part) => part.trim())) {
-        if (easing !== 'cubic-bezier(0.2, 0.7, 0.3, 1)') {
-          pushProblem(problems, '缓动曲线不是 cubic-bezier(.2,.7,.3,1)：' + easing);
+        if (!allowedEasings.has(easing)) {
+          pushProblem(problems, '缓动曲线不是 Fluent 官方曲线：' + easing);
         }
       }
     }
@@ -886,7 +1607,8 @@ const MOTION_CHECK = `
   }
   return {
     ok: problems.length === 0,
-    detail: problems.join('；') || '动效时长封闭：过渡 120/160/180ms + 世界曲线；动画仅浮层/骨架/进度/spinner',
+    detail: problems.join('；') ||
+      '动效时长封闭：过渡 0/100/150/200/250ms + Fluent 曲线（enter/exit/standard）；动画仅浮层/骨架/进度/spinner',
   };
 `;
 
@@ -917,7 +1639,10 @@ const REDUCED_MOTION_CHECK = `
   };
 `;
 
-/** 对话框规格：圆角 10 + surface-2 不透明底 + 1px 描边 + 浮层阴影；主操作 ≤1。 */
+/**
+ * 对话框规格：圆角 8（Fluent 浮层档）+ Acrylic 底（layer-2 88% 半透明 +
+ * blur(30px) saturate(1.4)）+ 1px 描边 + e3 阴影；主操作 ≤1。
+ */
 const DIALOG_CHECK = `
   ${DS_HELPERS}
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -930,14 +1655,17 @@ const DIALOG_CHECK = `
   const dialog = document.querySelector('.dialog');
   if (!dialog) return { ok: false, detail: '点击微软登录后没有打开对话框' };
   const style = getComputedStyle(dialog);
-  if (px(style.borderRadius) !== 10) problems.push('对话框圆角不是 10：' + style.borderRadius);
+  if (px(style.borderRadius) !== 8) problems.push('对话框圆角不是 8：' + style.borderRadius);
   if (px(style.borderTopWidth) !== 1) problems.push('对话框缺少 1px 描边：' + style.borderTopWidth);
-  if (!rgbOf(style.backgroundColor)) problems.push('对话框底色透明（浮层必须不透明）');
-  if (!sameColor(style.backgroundColor, token('--ds-surface-2'))
+  if (!rgbOf(style.backgroundColor)) problems.push('对话框底色没有解析出颜色（浮层必须有 Acrylic 底）');
+  if (!sameColor(style.backgroundColor, token('--ds-acrylic-layer-2'))
     && !sameColor(style.backgroundColor, token('--ds-surface-overlay'))) {
-    problems.push('对话框底色既不是 surface-2 也不是 surface-overlay：' + style.backgroundColor);
+    problems.push('对话框底色不是 Acrylic layer-2（--ds-acrylic-layer-2）：' + style.backgroundColor);
   }
   if (style.boxShadow === 'none') problems.push('对话框缺少浮层阴影（浮层允许且应有一层软阴影）');
+  if (!String(style.backdropFilter || '').includes('blur')) {
+    problems.push('对话框缺少 Acrylic 背景模糊（backdrop-filter）：' + style.backdropFilter);
+  }
   const primary = [...dialog.querySelectorAll('.btn-filled, .ui-button-primary')].filter(visible);
   if (primary.length > 1) problems.push('对话框内填充主按钮超过 1 个：' + primary.length);
   const close = [...dialog.querySelectorAll('button')].find((button) => (button.textContent || '').includes('关闭'));
@@ -946,11 +1674,12 @@ const DIALOG_CHECK = `
   if (document.querySelector('.dialog')) problems.push('关闭按钮没有关闭对话框');
   return {
     ok: problems.length === 0,
-    detail: problems.join('；') || '对话框规格成立：圆角 10 + 不透明 surface-2 + 1px 描边 + 浮层阴影，主操作 ≤1',
+    detail: problems.join('；') ||
+      '对话框规格成立：圆角 8 + Acrylic layer-2（88% + blur 30/saturate 1.4）+ 1px 描边 + e3 阴影，主操作 ≤1',
   };
 `;
 
-/** 输入控件规格：32 高 / 圆角 6 / surface-2 底 / 1px 描边 / accent 焦点环。 */
+/** 输入控件规格：32 高 / 圆角 4（Fluent 控件档）/ layer-2 底 / 1px 描边 / accent 焦点环。 */
 const INPUT_CHECK = `
   ${DS_HELPERS}
   const problems = [];
@@ -960,7 +1689,7 @@ const INPUT_CHECK = `
     const style = getComputedStyle(shell);
     const height = Math.round(shell.getBoundingClientRect().height);
     if (height !== 32) problems.push('输入框高度不是 32：' + height);
-    if (px(style.borderRadius) !== 6) problems.push('输入框圆角不是 6：' + style.borderRadius);
+    if (px(style.borderRadius) !== 4) problems.push('输入框圆角不是 4：' + style.borderRadius);
     if (px(style.borderTopWidth) !== 1) problems.push('输入框缺少 1px 描边：' + style.borderTopWidth);
     if (!sameColor(style.backgroundColor, token('--ds-surface-2'))) {
       problems.push('输入框底色不是 --ds-surface-2：' + style.backgroundColor);
@@ -979,7 +1708,7 @@ const INPUT_CHECK = `
   }
   return {
     ok: problems.length === 0,
-    detail: problems.join('；') || '输入框规格成立：32 高 + 圆角 6 + surface-2 底 + 1px 描边 + accent 焦点环',
+    detail: problems.join('；') || '输入框规格成立：32 高 + 圆角 4 + layer-2 底 + 1px 描边 + accent 焦点环',
   };
 `;
 
@@ -1629,14 +2358,14 @@ const INSTANCE_DEFAULTS_CHECK = `
   const problems = [];
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const tab = [...document.querySelectorAll('.settings-nav-item')]
-    .find((item) => (item.textContent ?? '').includes('通用'));
-  if (!tab) return { ok: false, detail: '设置页没有「通用」标签' };
+    .find((item) => (item.textContent ?? '').trim() === '启动');
+  if (!tab) return { ok: false, detail: '设置页没有「启动」锚点' };
   tab.click();
   await sleep(500);
 
   const card = [...document.querySelectorAll('.card')]
     .find((item) => (item.textContent ?? '').includes('新实例默认值'));
-  if (!card) return { ok: false, detail: '通用标签里没有「新实例默认值」卡片' };
+  if (!card) return { ok: false, detail: '启动分区里没有「新实例默认值」卡片' };
   const text = card.textContent ?? '';
   if (!text.includes('只在')) problems.push('没有说明默认值只在创建时生效');
   if (!text.includes('隔离策略')) problems.push('缺少隔离策略设置');
@@ -1681,14 +2410,14 @@ const GAME_DIRS_CHECK = `
   const problems = [];
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const tab = [...document.querySelectorAll('.settings-nav-item')]
-    .find((item) => (item.textContent ?? '').includes('通用'));
-  if (!tab) return { ok: false, detail: '设置页没有「通用」标签' };
+    .find((item) => (item.textContent ?? '').trim() === '启动');
+  if (!tab) return { ok: false, detail: '设置页没有「启动」锚点' };
   tab.click();
   await sleep(500);
 
   const card = [...document.querySelectorAll('.card')]
     .find((item) => (item.textContent ?? '').includes('游戏目录'));
-  if (!card) return { ok: false, detail: '通用标签里没有「游戏目录」卡片' };
+  if (!card) return { ok: false, detail: '启动分区里没有「游戏目录」卡片' };
   const items = [...card.querySelectorAll('.dir-item')];
   if (items.length < 2) return { ok: false, detail: '游戏目录清单至少应演示 2 条，实际 ' + items.length };
   const activeItems = items.filter((item) => item.classList.contains('active'));
@@ -1812,34 +2541,269 @@ const CRASH_CHECK = `
   };
 `;
 
-/** 初次启动必须挡在服务条款上：未滚到底不能勾选，勾了才能继续。 */
-const TERMS_GATE_CHECK = `
+// =============================================================================
+//  M6b · 首次引导（3 步：欢迎 → 条款 → 环境自检）
+//
+//  旧断言（TERMS_GATE_CHECK）只覆盖"条款门槛：未滚到底不能勾选"；M6b 换成 3 步引导后
+//  拆成下面 5 条，**旧断言的核心语义全部保留**：
+//    · 未完成引导时主界面被锁（inert）——条款没走完进不了主界面；
+//    · 条款未滚动到底时同意按钮 disabled，且按钮文字/常驻提示写明原因；
+//    · 条款面板不透明度 ≥0.9，章节与 § 编号齐全；
+//    · 提供「一键滚到底」，滚到底后按钮可点；
+//    · 引导三步可达，完成后落盘。
+//  另外两条补 M6b 新增能力：「重新查看引导」入口、EN 模式文案无中文残留。
+// =============================================================================
+
+/** 第 1 条：首次启动出现欢迎步；引导打开期间主界面 inert（合规）。 */
+const ONBOARDING_WELCOME_CHECK = `
   const problems = [];
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  const gate = document.querySelector(".terms-gate");
-  if (!gate) return { ok: false, detail: "初次启动没有出现服务条款门槛" };
-  const box = gate.querySelector("input[type=checkbox]");
-  const btn = [...gate.querySelectorAll("button")].find((b) => (b.textContent ?? "").includes("同意并继续"));
-  if (!box || !btn) return { ok: false, detail: "门槛缺少勾选框或同意按钮" };
-  if (!box.disabled) problems.push("未滚动到底时勾选框竟然可用");
-  // 面板必须是不透明的：之前用了算出来近透明的颜色，条款浮在背景上压根看不清
-  const panel = gate.querySelector(".terms-gate-panel");
-  const bg = panel ? getComputedStyle(panel).backgroundColor : "";
-  const m = bg.match(/rgba?\(([^)]+)\)/);
-  const alpha = m ? (m[1].split(",")[3] ?? "1").trim() : "1";
-  if (Number(alpha) < 0.9) problems.push("条款面板背景不透明度只有 " + alpha + "（" + bg + "），会看不清字");
+  const gate = document.querySelector(".onboarding-gate");
+  if (!gate) return { ok: false, detail: "首次启动没有出现引导层" };
+  if (gate.getAttribute("data-onboarding-mode") !== "first-run") {
+    problems.push("首次启动不是 first-run 模式：" + gate.getAttribute("data-onboarding-mode"));
+  }
+  if (gate.getAttribute("data-onboarding-step") !== "welcome") {
+    problems.push("引导没有从欢迎步开始：" + gate.getAttribute("data-onboarding-step"));
+  }
+  if (gate.getAttribute("aria-modal") !== "true") problems.push("引导层不是模态对话框（aria-modal）");
+  // 合规：条款没走完不能进主界面 → 引导打开时 .app-frame 必须 inert 且对辅助技术隐藏
+  const frame = document.querySelector(".app-frame");
+  if (!frame || !frame.hasAttribute("inert")) {
+    problems.push("引导打开时主界面没有 inert——条款未完成仍能点进主界面");
+  }
+  if (frame && frame.getAttribute("aria-hidden") !== "true") {
+    problems.push("引导打开时主界面没有对辅助技术隐藏（aria-hidden）");
+  }
+  // 欢迎步：品牌标记 + 一句话 + 开始
+  const welcome = gate.querySelector(".onboarding-welcome");
+  if (!welcome) problems.push("缺少欢迎步 .onboarding-welcome");
+  if (!gate.querySelector(".onboarding-brand .logo-svg")) problems.push("欢迎步缺少品牌标记");
+  const tagline = gate.querySelector(".onboarding-welcome-tagline");
+  if (!tagline || !(tagline.textContent ?? "").trim()) problems.push("欢迎步缺少一句话文案");
+  // 品牌动画复用 M6a 的树突信号，且只播一次（无第二套 Canvas / 无循环动画）
+  if (!gate.querySelector("[data-dendrite-signal]")) problems.push("欢迎步没有复用树突信号品牌动画");
+  if (!gate.querySelector('[data-onboarding-brand="once"]')) problems.push("欢迎步没有标记品牌动画只播一次");
+  const start = [...gate.querySelectorAll("button")].find((b) => (b.textContent ?? "").trim() === "开始");
+  if (!start) return { ok: false, detail: "欢迎步没有「开始」按钮" };
+  start.click();
+  await sleep(400);
+  if (!document.querySelector(".onboarding-terms")) problems.push("点「开始」后没有进入条款步");
+  return {
+    ok: problems.length === 0,
+    detail: problems.join("；") ||
+      "首次引导从欢迎步开始：品牌标记 + 一句话 + 开始；引导期间主界面 inert（条款未完成进不了主界面）",
+  };
+`;
+
+/** 第 2 条：条款步未滚动时——同意按钮 disabled + 文字写明原因 + 常驻提示 + 右侧进度条。 */
+const ONBOARDING_TERMS_LOCKED_CHECK = `
+  const problems = [];
+  const gate = document.querySelector(".onboarding-gate");
+  if (!gate) return { ok: false, detail: "条款步没有引导层" };
+  if (gate.getAttribute("data-onboarding-step") !== "terms") {
+    problems.push("当前不是条款步：" + gate.getAttribute("data-onboarding-step"));
+  }
+  const terms = gate.querySelector(".onboarding-terms");
+  if (!terms) return { ok: false, detail: "缺少条款步 .onboarding-terms" };
+  if (!gate.querySelector("[data-terms-scroll]")) problems.push("缺少条款正文滚动区");
+  if (!gate.querySelector("[data-terms-progress-track]")) problems.push("缺少右侧滚动进度条轨道");
+  if (!gate.querySelector("[data-terms-progress-fill]")) problems.push("缺少右侧滚动进度条填充");
+  const percentText = gate.querySelector(".onboarding-terms-percent");
+  if (!percentText || !/已阅读\\s*\\d+%/.test(percentText.textContent ?? "")) {
+    problems.push("没有「已阅读 N%」文案");
+  }
+  // 面板必须读得清：不透明度 ≥0.9 + 有 Acrylic 模糊（旧门槛断言的核心语义，保留）
+  const panel = gate.querySelector(".onboarding-panel");
+  let panelAlpha = 1;
+  if (!panel) {
+    problems.push("缺少条款面板 .onboarding-panel");
+  } else {
+    const panelStyle = getComputedStyle(panel);
+    const bg = panelStyle.backgroundColor;
+    // color-mix() 在 Chromium 里求值成 color(srgb r g b / a)，不是 rgba(...)：两种都解析
+    const rgba = bg.match(/rgba?\\(([^)]+)\\)/);
+    const slashAlpha = bg.match(/\\/\\s*([\\d.]+)\\s*\\)/);
+    panelAlpha = rgba
+      ? Number((rgba[1].split(",")[3] ?? "1").trim())
+      : slashAlpha
+        ? Number(slashAlpha[1])
+        : 1;
+    if (!(panelAlpha >= 0.9)) problems.push("条款面板背景不透明度只有 " + panelAlpha + "（" + bg + "），会看不清字");
+    const blur = String(panelStyle.backdropFilter || panelStyle.webkitBackdropFilter || "");
+    if (!blur.includes("blur")) problems.push("条款面板缺少 Acrylic 背景模糊（backdrop-filter）：" + blur);
+  }
+  // 条款正文完整（章节 + § 编号），保留旧门槛断言的语义
   const headings = [...gate.querySelectorAll(".terms-doc h2")].map((h) => h.textContent ?? "");
   if (headings.length < 5) problems.push("条款章节过少：" + headings.length);
   if (!headings.every((h) => h.includes("§"))) problems.push("章节编号没有统一用 §：" + headings.join(" / "));
-  if (!btn.disabled) problems.push("未勾选时同意按钮竟然可用");
-  const body = gate.querySelector(".terms-gate-body");
-  if (body) {
-    body.scrollTop = body.scrollHeight;
-    body.dispatchEvent(new Event("scroll", { bubbles: true }));
-    await sleep(250);
+  // 未滚动到底：同意按钮禁用 + 按钮文字本身写明原因
+  const agree = gate.querySelector(".onboarding-agree");
+  if (!agree) return { ok: false, detail: "条款步没有同意按钮" };
+  if (!agree.disabled) problems.push("未滚动到底时同意按钮竟然可用");
+  if (!/滑到底部|滑到条款底部/.test(agree.textContent ?? "")) {
+    problems.push("未滚动到底时按钮文字没有写明原因：" + (agree.textContent ?? "").trim());
   }
-  if (box.disabled) problems.push("滚到底后勾选框仍不可用");
-  return { ok: problems.length === 0, detail: problems.join("；") || "初次启动门槛正常：滚到底才能勾选，勾选后才能继续" };
+  // 底部常驻提示 + 一键滚到底
+  const hint = gate.querySelector(".onboarding-terms-hint");
+  if (!hint || !/滑到底部/.test(hint.textContent ?? "")) problems.push("底部没有常驻「滑到底部」提示");
+  if (!gate.querySelector(".onboarding-scroll-bottom")) problems.push("没有「一键滚到底」入口");
+  const progress = Number(terms.getAttribute("data-read-progress"));
+  if (!(progress < 100)) problems.push("未滚动时进度不应是 100：" + progress);
+  return {
+    ok: problems.length === 0,
+    detail: problems.join("；") ||
+      ("条款未滚动：" + "已阅读 " + progress + "%，同意按钮 disabled 且文字写明原因，底部常驻提示 + 右侧进度条齐全（面板不透明 " + panelAlpha + "）"),
+  };
+`;
+
+/** 第 3 条：点「一键滚到底」→ 进度 100% + 提示切换 + 同意按钮可点 → 进入自检步。 */
+const ONBOARDING_SCROLL_ACCEPT_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const gate = document.querySelector(".onboarding-gate");
+  if (!gate) return { ok: false, detail: "条款步没有引导层" };
+  const scrollButton = gate.querySelector(".onboarding-scroll-bottom");
+  if (!scrollButton) return { ok: false, detail: "没有「一键滚到底」按钮" };
+  scrollButton.click();
+  // 平滑滚动 + React 重渲染：轮询等到底（最多约 3.6s）
+  let terms = gate.querySelector(".onboarding-terms");
+  for (let i = 0; i < 30; i += 1) {
+    await sleep(120);
+    terms = gate.querySelector(".onboarding-terms");
+    if (Number(terms?.getAttribute("data-read-progress")) >= 100) break;
+  }
+  const progress = Number(terms?.getAttribute("data-read-progress"));
+  if (progress !== 100) problems.push("点击一键滚到底后进度不是 100%：" + progress);
+  if (terms?.getAttribute("data-scroll-hint") !== "bottom") {
+    problems.push("到底后底部提示没有切换：" + terms?.getAttribute("data-scroll-hint"));
+  }
+  const percentText = gate.querySelector(".onboarding-terms-percent");
+  if (!/已阅读\\s*100%/.test(percentText?.textContent ?? "")) {
+    problems.push("已阅读百分比没有到 100%：" + (percentText?.textContent ?? ""));
+  }
+  const agree = gate.querySelector(".onboarding-agree");
+  if (!agree) return { ok: false, detail: "到底后没有同意按钮" };
+  if (agree.disabled) problems.push("到底后同意按钮仍然禁用");
+  if (!/同意并继续/.test(agree.textContent ?? "")) problems.push("到底后按钮文字没有变成「同意并继续」");
+  if (gate.querySelector(".onboarding-scroll-bottom")) problems.push("到底后「一键滚到底」仍然显示");
+  agree.click();
+  await sleep(450);
+  if (!document.querySelector(".onboarding-selfcheck")) problems.push("同意后没有进入环境自检步");
+  return {
+    ok: problems.length === 0,
+    detail: problems.join("；") ||
+      "一键滚到底：进度 100%、提示切换为「已到达底部」、同意按钮点亮且文案变为「同意并继续」，点击后进入自检步",
+  };
+`;
+
+/** 第 4 条：自检步三项结果齐全（Java / 默认游戏目录 / 内存建议）+ 完成后落盘。 */
+const ONBOARDING_SELFCHECK_FINISH_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const gate = document.querySelector(".onboarding-gate");
+  if (!gate) return { ok: false, detail: "自检步没有引导层" };
+  if (gate.getAttribute("data-onboarding-step") !== "selfcheck") {
+    problems.push("当前不是自检步：" + gate.getAttribute("data-onboarding-step"));
+  }
+  const selfcheck = gate.querySelector(".onboarding-selfcheck");
+  if (!selfcheck) problems.push("缺少自检步 .onboarding-selfcheck");
+  for (const item of ["java", "gameDirectory", "memory"]) {
+    if (!gate.querySelector('[data-check-item="' + item + '"]')) problems.push("自检缺少 " + item + " 结果行");
+  }
+  const text = selfcheck ? (selfcheck.textContent ?? "") : "";
+  if (!/Java/.test(text)) problems.push("自检没有 Java 检测结果");
+  if (!/默认游戏目录/.test(text)) problems.push("自检没有默认游戏目录");
+  if (!/内存建议/.test(text)) problems.push("自检没有内存建议");
+  const skip = [...gate.querySelectorAll("button")].find((b) => (b.textContent ?? "").includes("跳过自检"));
+  if (!skip) problems.push("自检没有「跳过自检」");
+  const finish = [...gate.querySelectorAll("button")].find((b) => (b.textContent ?? "").trim() === "进入启动器");
+  if (!finish) return { ok: false, detail: "自检没有「进入启动器」按钮" };
+  // 等 Java / 系统信息异步落定（浏览器演示数据是异步返回的）
+  for (let i = 0; i < 25; i += 1) {
+    await sleep(120);
+    const value = document.querySelector('[data-check-item="java"] .onboarding-check-value');
+    if (value && value.textContent && !/检测中|Checking/.test(value.textContent)) break;
+  }
+  finish.click();
+  await sleep(500);
+  if (document.querySelector(".onboarding-gate")) problems.push("完成后引导层没有关闭");
+  const frame = document.querySelector(".app-frame");
+  if (!frame || frame.hasAttribute("inert")) problems.push("完成后主界面仍然 inert");
+  if (!document.querySelector(".nav-rail")) problems.push("完成后主界面导航没有出现");
+  const record = localStorage.getItem("dendrite.onboarding.v1");
+  if (!record) problems.push("引导完成状态没有落盘（dendrite.onboarding.v1）");
+  else {
+    try {
+      const parsed = JSON.parse(record);
+      if (parsed.selfCheck !== "done") problems.push("落盘的自检状态不是 done：" + parsed.selfCheck);
+      if (!parsed.termsVersion) problems.push("落盘记录没有条款版本");
+    } catch (error) {
+      problems.push("引导落盘记录无法解析：" + error.message);
+    }
+  }
+  if (!localStorage.getItem("dendrite.terms.accepted")) problems.push("条款同意记录没有落盘");
+  return {
+    ok: problems.length === 0,
+    detail: problems.join("；") ||
+      "环境自检三项齐全（Java / 默认游戏目录 / 内存建议）且可跳过；完成后引导关闭、主界面解除 inert、完成状态与条款同意均落盘",
+  };
+`;
+
+/** 设置 → 关于 →「重新查看引导」：以 replay 模式打开（可关闭、不改条款记录）。 */
+const ONBOARDING_REPLAY_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await sleep(400);
+  const entry = [...document.querySelectorAll("button")]
+    .find((b) => (b.textContent ?? "").trim() === "重新查看引导");
+  if (!entry) return { ok: false, detail: "设置 → 关于 没有「重新查看引导」入口" };
+  if (document.querySelector(".onboarding-gate")) problems.push("设置页残留引导层");
+  entry.click();
+  await sleep(500);
+  const gate = document.querySelector(".onboarding-gate");
+  if (!gate) return { ok: false, detail: "点「重新查看引导」没有打开引导" };
+  if (gate.getAttribute("data-onboarding-mode") !== "replay") {
+    problems.push("重新查看不是 replay 模式：" + gate.getAttribute("data-onboarding-mode"));
+  }
+  if (gate.getAttribute("data-onboarding-step") !== "welcome") {
+    problems.push("重新查看没有从欢迎步开始：" + gate.getAttribute("data-onboarding-step"));
+  }
+  const close = gate.querySelector(".onboarding-close");
+  if (!close) problems.push("重新查看没有关闭按钮（replay 必须可关）");
+  if (close) close.click();
+  await sleep(500);
+  if (document.querySelector(".onboarding-gate")) problems.push("关闭后引导层没有消失");
+  if (!localStorage.getItem("dendrite.terms.accepted")) problems.push("重新查看后条款同意记录被清掉了");
+  return {
+    ok: problems.length === 0,
+    detail: problems.join("；") ||
+      "设置 → 关于 →「重新查看引导」以 replay 模式打开欢迎步，可关闭且不影响已落盘的条款同意记录",
+  };
+`;
+
+/** EN 模式引导：强制打开（已完成状态 → replay），正文/按钮不得残留中文。 */
+const ONBOARDING_EN_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const gate = document.querySelector(".onboarding-gate");
+  if (!gate) return { ok: false, detail: "EN 模式强制打开引导失败（?onboarding=1）" };
+  const text = gate.innerText || gate.textContent || "";
+  const cjk = text.match(/[\\u3400-\\u9fff]/g);
+  if (cjk) problems.push("EN 引导仍残留中文 " + cjk.length + " 处");
+  if (!/Welcome to Dendrite Launcher/.test(text)) problems.push("EN 引导没有英文欢迎标题");
+  const start = [...gate.querySelectorAll("button")].find((b) => (b.textContent ?? "").trim() === "Start");
+  if (!start) problems.push("EN 引导没有英文「Start」按钮");
+  if (!/Step 1 of 3/.test(text)) problems.push("EN 引导没有英文步骤计数");
+  const close = gate.querySelector(".onboarding-close");
+  if (!close) problems.push("EN 重新查看没有关闭按钮");
+  if (close) close.click();
+  await sleep(500);
+  if (document.querySelector(".onboarding-gate")) problems.push("EN 引导关闭失败");
+  return {
+    ok: problems.length === 0,
+    detail: problems.join("；") || "EN 模式引导文案完整（欢迎步），无中文残留",
+  };
 `;
 
 /**
@@ -1853,7 +2817,9 @@ const INPUT_WORKING_CHECK = `
   const problems = [];
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   await sleep(400);
-  const input = [...document.querySelectorAll('input:not([type=checkbox]):not([type=radio]):not([disabled]), textarea:not([disabled])')]
+  // 只挑「文本类」输入框：range（滑杆）把 value 写成字符串会被浏览器夹到中点，
+  // 会把字号缩放这类滑杆改成 105%，污染后续所有字号断言。
+  const input = [...document.querySelectorAll('input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]):not([disabled]), textarea:not([disabled])')]
     .find((el) => el.offsetParent !== null && !el.readOnly);
   if (!input) problems.push('本页没有可编辑输入框');
   else {
@@ -1923,13 +2889,737 @@ const DIALOG_INPUT_CHECK = `
     detail: problems.join('；') || '对话框输入：键入可见、重渲染后仍保留（非假受控）',
   };
 `;
+/**
+ * 主页最近实例：行内动作 启动 / 日志 / 设置（M2 · IA「主页行内操作」）。
+ * 点行内「设置」必须直接打开该实例的抽屉（1 次点击从主页到实例设置），不再先跳实例页。
+ */
+const HOME_ROW_ACTIONS_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const rows = [...document.querySelectorAll('.home-inst-row')];
+  if (rows.length === 0) return { ok: false, detail: '主页「最近实例」没有行' };
+  const first = rows[0];
+  const actions = [...first.querySelectorAll('.home-inst-actions button')];
+  const labels = actions.map((button) => button.getAttribute('aria-label') ?? '');
+  for (const key of ['启动', '日志', '设置']) {
+    if (!labels.some((label) => label.includes(key))) problems.push('行内缺少「' + key + '」动作');
+  }
+  if (actions.length < 3) problems.push('行内动作少于 3 个，实际 ' + actions.length);
+
+  const name = (first.querySelector('.home-inst-name')?.textContent ?? '').trim();
+  const settingsButton = actions.find((button) =>
+    (button.getAttribute('aria-label') ?? '').includes('设置'));
+  if (settingsButton) {
+    settingsButton.click();
+    await sleep(800);
+    const drawer = document.querySelector('.drawer');
+    if (!drawer) {
+      problems.push('点行内「设置」没有打开实例抽屉');
+    } else {
+      if (name && !(drawer.textContent ?? '').includes(name)) {
+        problems.push('抽屉没有对应被点击的实例「' + name + '」');
+      }
+      const close = drawer.querySelector('.drawer-head .icon-btn');
+      if (close) {
+        close.click();
+        await sleep(200);
+      }
+    }
+  }
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      ('最近实例行内动作齐全（' + labels.join(' / ') + '），点「设置」直接打开实例抽屉：主页 → 实例设置 1 次点击'),
+  };
+`;
+
+/**
+ * 实例抽屉（M2 · IA「实例详情改抽屉」）：一张长滚动承载全部实例设置，无分段页签。
+ */
+const INSTANCE_DRAWER_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const head = document.querySelector('.instance-card-head');
+  if (!head) return { ok: false, detail: '实例页没有实例行，无法打开抽屉' };
+  head.click();
+  await sleep(500);
+  const drawer = document.querySelector('.drawer');
+  if (!drawer) return { ok: false, detail: '点击实例行后没有打开详情抽屉' };
+
+  const titles = [...drawer.querySelectorAll('.drawer-section-title')]
+    .map((el) => (el.textContent ?? '').trim());
+  if (titles.length < 3) problems.push('抽屉分区应 ≥3（游戏与性能 / Java / 高级参数），实际 ' + titles.length);
+  if (drawer.querySelector('.segmented, [role="tab"]')) {
+    problems.push('抽屉里仍有分段页签（全部设置应在一张长滚动里）');
+  }
+  const text = drawer.textContent ?? '';
+  for (const key of ['版本与加载器', '实例名称', '最大内存', 'Java', '额外 JVM 参数', '启动账户']) {
+    if (!text.includes(key)) problems.push('抽屉缺少「' + key + '」设置项');
+  }
+  if (!drawer.querySelector('.java-picker')) problems.push('Java 运行时没有直接渲染在抽屉里（需要再点一次）');
+  if (!drawer.querySelector('.drawer-foot')) problems.push('抽屉缺少保存/取消动作区');
+
+  const close = drawer.querySelector('.drawer-head .icon-btn');
+  if (close) {
+    close.click();
+    await sleep(200);
+  }
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      ('实例抽屉单页：' + titles.join(' / ') + ' 三段全部直接可见（版本/内存/Java/参数/账户），无页签，保存区固定底部'),
+  };
+`;
+
+/**
+ * 设置旧深链兼容（M2）：`?page=settings&tab=java` 必须仍能直达 Java 分区。
+ * 旧调用点（崩溃结论 / 退出面板 / 账户页「设置」）传的 tab 值保持不变。
+ */
+const SETTINGS_DEEPLINK_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await sleep(500);
+  const scroller = document.querySelector('.settings-page');
+  const section = document.querySelector('.settings-section[data-anchor="java"]');
+  if (!scroller) problems.push('缺少设置页滚动容器 .settings-page');
+  if (!section) problems.push('缺少 Java 分区');
+  if (scroller && section) {
+    // 深链落点会被上方分区的异步数据推后：轮询等稳定落点
+    let offset = null;
+    for (let i = 0; i < 25; i += 1) {
+      offset = section.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+      if (offset >= -24 && offset <= 220) break;
+      await sleep(120);
+    }
+    if (scroller.scrollTop <= 0) problems.push('旧深链 ?tab=java 没有滚到 Java 分区');
+    if (offset < -24 || offset > 220) problems.push('深链落点不在 Java 分区顶部附近（offset=' + Math.round(offset) + '）');
+  }
+  const active = [...document.querySelectorAll('.settings-nav-item')]
+    .find((item) => item.classList.contains('active'));
+  if (!active || (active.textContent ?? '').trim() !== 'Java') {
+    problems.push('深链打开后左侧锚点没有高亮 Java');
+  }
+  if (!document.querySelector('.java-settings')) problems.push('深链落点没有渲染 Java 设置');
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') || '深链兼容：?page=settings&tab=java 滚到 Java 分区并高亮锚点（旧页签 id → 新锚点映射生效）',
+  };
+`;
+
+/**
+ * 外观个性化（M5）：设置 → 外观分区里的全部个性化维度都在，且 6 张内置背景
+ * 是 CSS/SVG 生成（无外链图片）；8 个强调色预设 + 自定义取色器；
+ * 密度/动效/圆角各 3 档；品牌特效 2 档；材质强度 4 项；外观包列表（预览/启用/删除/导入/导出）。
+ */
+const APPEARANCE_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await sleep(800);
+  const segmentOf = (text) => [...document.querySelectorAll('.segmented .segment')]
+    .find((el) => (el.textContent ?? '').trim() === text);
+  const allLabels = [...document.querySelectorAll('.setting-label')]
+    .map((el) => (el.textContent ?? '').trim());
+
+  // 1) 强调色：Fluent 蓝默认 + 8 预设 + 自定义取色
+  const seeds = [...document.querySelectorAll('.seed-swatch')];
+  if (seeds.length !== 8) problems.push('主题色预设应为 8 个，实际 ' + seeds.length);
+  const customSegment = segmentOf('自定义');
+  if (!customSegment) problems.push('缺少强调色的「自定义」分段');
+  else {
+    customSegment.click();
+    await sleep(300);
+    if (!document.querySelector('input[type="color"]')) problems.push('自定义强调色缺少取色器');
+    const presetSegment = segmentOf('预设');
+    if (presetSegment) { presetSegment.click(); await sleep(250); }
+  }
+
+  // 2) 背景：无 / 内置 / 本地图片 / 本地视频；内置 6 张 CSS/SVG 生成、无外链
+  for (const label of ['无', '内置', '本地图片', '本地视频']) {
+    if (!segmentOf(label)) problems.push('背景来源缺少「' + label + '」选项');
+  }
+  const builtinSegment = segmentOf('内置');
+  if (builtinSegment) {
+    builtinSegment.click();
+    await sleep(400);
+    const swatches = [...document.querySelectorAll('.bg-swatch')];
+    if (swatches.length !== 6) problems.push('内置背景应为 6 张，实际 ' + swatches.length);
+    const seen = new Set();
+    for (const swatch of swatches) {
+      const image = getComputedStyle(swatch).backgroundImage;
+      if (!image || image === 'none') {
+        problems.push('内置背景缩略图为空：' + (swatch.textContent ?? '').trim());
+      } else {
+        seen.add(image);
+        if (/url\\(("|')?https?:/i.test(image)) {
+          problems.push('内置背景出现外部图片 URL：' + (swatch.textContent ?? '').trim());
+        }
+      }
+    }
+    if (seen.size !== swatches.length) {
+      problems.push('内置背景存在重复画面（' + seen.size + '/' + swatches.length + '）');
+    }
+    if (swatches[0]) {
+      swatches[0].click();
+      await sleep(350);
+      if (document.documentElement.dataset.hasBackground !== 'true') {
+        problems.push('选择内置背景后 data-has-background 没有置 true');
+      }
+    }
+  }
+
+  // 3) 材质强度：Mica 模糊 / 遮暗 / Acrylic / elevation / 性能模式
+  //    背景遮暗只在「有背景」时出现，所以等上面选了内置背景后再查
+  const labelsNow = [...document.querySelectorAll('.setting-label')]
+    .map((el) => (el.textContent ?? '').trim());
+  for (const label of ['Mica 模糊', '背景遮暗', 'Acrylic 浮层', '浮层阴影', '性能模式']) {
+    if (!labelsNow.includes(label)) problems.push('材质强度缺少「' + label + '」');
+  }
+  const switches = [...document.querySelectorAll('[role="switch"]')]
+    .map((el) => el.getAttribute('aria-label') ?? '');
+  if (!switches.some((label) => label.includes('性能模式'))) problems.push('缺少「性能模式」开关');
+
+  // 4) 密度 / 动效 / 圆角 / 品牌特效
+  for (const label of ['密度', '动效', '圆角', '品牌特效']) {
+    if (!allLabels.includes(label)) problems.push('缺少「' + label + '」设置行');
+  }
+  const allSegments = [...document.querySelectorAll('.segmented .segment')]
+    .map((el) => (el.textContent ?? '').trim());
+  for (const option of ['紧凑', '标准', '舒适', '完整', '精简', '关闭', '锐利', '圆润', '树突信号', '无']) {
+    if (!allSegments.includes(option)) problems.push('缺少个性化选项「' + option + '」');
+  }
+
+  // 5) 外观资源包：4 内置（不可删）+ 预览 + 启用 + 导入/导出
+  const rows = [...document.querySelectorAll('.theme-pack-row')];
+  if (rows.length < 4) problems.push('外观资源包列表少于 4 个内置包，实际 ' + rows.length);
+  const builtinRows = rows.filter((row) => row.dataset.source === 'builtin');
+  if (builtinRows.length !== 4) problems.push('内置外观包应为 4 个，实际 ' + builtinRows.length);
+  for (const row of rows) {
+    if (!row.querySelector('.theme-pack-preview')) {
+      problems.push('外观包行缺少缩略图：' + (row.dataset.packId ?? '?'));
+    }
+    if (![...row.querySelectorAll('button')].some((el) => (el.textContent ?? '').trim() === '启用'
+      || (el.textContent ?? '').trim() === '已启用')) {
+      problems.push('外观包行缺少「启用」按钮：' + (row.dataset.packId ?? '?'));
+    }
+  }
+  const importedRows = rows.filter((row) => row.dataset.source === 'imported');
+  const deleteCount = [...document.querySelectorAll('.theme-pack-actions button')]
+    .filter((el) => (el.textContent ?? '').trim() === '删除').length;
+  if (deleteCount !== importedRows.length) {
+    problems.push('只有导入包可以删除：期望 ' + importedRows.length + ' 个删除按钮，实际 ' + deleteCount);
+  }
+  const actionText = [...document.querySelectorAll('.settings-actions button')]
+    .map((el) => (el.textContent ?? '').trim());
+  if (!actionText.some((text) => text.includes('导入 .dendrite-theme'))) problems.push('缺少导入外观包按钮');
+  if (!actionText.some((text) => text.includes('导出当前外观'))) problems.push('缺少导出当前外观按钮');
+
+  // 复位，避免影响后续用例（恢复到出厂外观）
+  const dangerButton = [...document.querySelectorAll('.settings-danger button')]
+    .find((el) => (el.textContent ?? '').includes('恢复'));
+  if (dangerButton) {
+    dangerButton.click();
+    await sleep(450);
+    const confirm = [...document.querySelectorAll('.dialog button')]
+      .find((el) => (el.textContent ?? '').includes('恢复'));
+    if (confirm) {
+      confirm.click();
+      await sleep(600);
+    }
+  }
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      ('外观个性化齐备：8 个强调色预设 + 自定义取色；背景 4 类来源 / 内置 6 张 CSS/SVG（无外链、无重复）；'
+        + '材质强度 5 项；密度/动效/圆角各 3 档 + 品牌特效 2 档；外观包 4 内置（1 个演示导入）+ 预览/启用/删除/导入/导出'),
+  };
+`;
+
+/**
+ * 非法外观包：导入失败必须给出**具体原因**（这里用浏览器预览的固定失败场景：
+ * schemaVersion=2 的 theme.json），而不是"导入失败"四个字。
+ * 真实环境的 zip 级拒绝（路径穿越/超大/CRC）在 Rust 单测与前端静态用例里覆盖。
+ */
+const THEME_PACK_REJECT_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await sleep(800);
+  const rowsBefore = document.querySelectorAll('.theme-pack-row').length;
+  const importButton = [...document.querySelectorAll('.settings-actions button')]
+    .find((el) => (el.textContent ?? '').includes('导入 .dendrite-theme'));
+  if (!importButton) return { ok: false, detail: '找不到导入外观包按钮' };
+  importButton.click();
+  await sleep(900);
+  const banner = document.querySelector('.theme-pack-error');
+  if (!banner) {
+    problems.push('非法外观包没有显示失败提示');
+  } else {
+    if (banner.getAttribute('role') !== 'alert') problems.push('失败提示缺少 role=alert');
+    const text = (banner.textContent ?? '').trim();
+    if (!text.includes('外观包导入失败')) problems.push('失败提示缺少标题');
+    if (!text.includes('schemaVersion')) problems.push('失败提示没有指出是 schemaVersion 问题（不具体）');
+    if (!text.includes('不受支持')) problems.push('失败提示没有说明"不受支持"');
+    if (!text.includes('2 (supported: 1)')) problems.push('失败提示没有给出具体版本号与支持范围');
+    if (text.length < 20) problems.push('失败提示过短（' + text.length + ' 字符）');
+  }
+  if (document.querySelectorAll('.theme-pack-row').length !== rowsBefore) {
+    problems.push('非法包被加入了外观列表');
+  }
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      '非法外观包被拒绝，横幅给出具体原因（schemaVersion 2 不受支持，当前支持 1），且没有进列表',
+  };
+`;
+
+/**
+ * 换背景 + 换主题后对比度仍达标：选「噪点」内置背景 → 启用「高对比度」外观包 →
+ * 用实际计算样式量 正文/次文字/muted（≥4.5:1）与描边（≥1.2:1）→ 复位。
+ */
+const THEME_CONTRAST_CHECK = `
+  ${DS_HELPERS}
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await sleep(800);
+  const segmentOf = (text) => [...document.querySelectorAll('.segmented .segment')]
+    .find((el) => (el.textContent ?? '').trim() === text);
+
+  const builtinSegment = segmentOf('内置');
+  if (builtinSegment) {
+    builtinSegment.click();
+    await sleep(400);
+  } else {
+    problems.push('背景来源缺少「内置」');
+  }
+  const swatches = [...document.querySelectorAll('.bg-swatch')];
+  if (swatches.length !== 6) problems.push('内置背景不是 6 张，无法验证换背景');
+  else {
+    swatches[2].click();
+    await sleep(400);
+  }
+  if (document.documentElement.dataset.hasBackground !== 'true') {
+    problems.push('选择内置背景后 data-has-background 不是 true');
+  }
+
+  const packRow = [...document.querySelectorAll('.theme-pack-row')]
+    .find((el) => (el.textContent ?? '').includes('高对比度'));
+  if (!packRow) {
+    problems.push('外观包列表缺少「高对比度」');
+  } else {
+    const enable = [...packRow.querySelectorAll('button')]
+      .find((el) => (el.textContent ?? '').trim() === '启用');
+    if (!enable) problems.push('「高对比度」包没有启用按钮');
+    else {
+      enable.click();
+      await sleep(900);
+    }
+  }
+  const banner = document.querySelector('.theme-pack-error');
+  if (banner) problems.push('启用高对比度包后出现错误：' + (banner.textContent ?? '').trim().slice(0, 80));
+
+  const pairs = [
+    ['正文/画布', '--ds-text', '--ds-canvas', 4.5],
+    ['次文字/卡片', '--ds-text-secondary', '--ds-surface-1', 4.5],
+    ['辅助文字/卡片', '--ds-text-muted', '--ds-surface-1', 4.5],
+    ['强调文字/选中行', '--ds-accent-text', '--ds-layer-3', 4.5],
+    ['描边/卡片', '--ds-border', '--ds-surface-1', 1.2],
+  ];
+  const ratios = [];
+  for (const [label, foreground, background, min] of pairs) {
+    const ratio = contrastRatio(rgbOf(token(foreground)), rgbOf(token(background)));
+    ratios.push(label + ' ' + ratio.toFixed(2) + ':1');
+    if (ratio < min) {
+      problems.push('换背景+主题后 ' + label + ' 对比度 ' + ratio.toFixed(2) + ':1 低于 ' + min + ':1');
+    }
+  }
+  if (document.documentElement.getAttribute('data-scheme') !== 'dark') {
+    problems.push('高对比度包意外切换了明暗：' + document.documentElement.getAttribute('data-scheme'));
+  }
+
+  // 复位
+  const dangerButton = [...document.querySelectorAll('.settings-danger button')]
+    .find((el) => (el.textContent ?? '').includes('恢复'));
+  if (dangerButton) {
+    dangerButton.click();
+    await sleep(450);
+    const confirm = [...document.querySelectorAll('.dialog button')]
+      .find((el) => (el.textContent ?? '').includes('恢复'));
+    if (confirm) {
+      confirm.click();
+      await sleep(700);
+    }
+  }
+  if (document.documentElement.dataset.hasBackground !== 'false') {
+    problems.push('复位后背景没有恢复为「无」');
+  }
+  if (document.documentElement.style.getPropertyValue('--ds-text-secondary') !== '') {
+    problems.push('复位后外观包变量仍有残留：--ds-text-secondary=' + document.documentElement.style.getPropertyValue('--ds-text-secondary'));
+  }
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      ('换背景（噪点）+ 启用高对比度包后对比度仍达标：' + ratios.join(' / ') + '；复位后无残留'),
+  };
+`;
+
+/**
+ * 性能模式：一键关闭 Mica/玻璃/壁纸模糊、Acrylic、elevation 与动效（--ds-motion 0，
+ * 所有过渡时长归零）；关闭后恢复。这是"弱机优先"的硬承诺，必须有断言护着。
+ */
+const PERFORMANCE_MODE_CHECK = `
+  ${DS_HELPERS}
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await sleep(800);
+  const perfSwitch = [...document.querySelectorAll('[role="switch"]')]
+    .find((el) => (el.getAttribute('aria-label') ?? '').includes('性能模式'));
+  if (!perfSwitch) return { ok: false, detail: '找不到「性能模式」开关' };
+  perfSwitch.click();
+  await sleep(700);
+  const readVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const expected = [
+    ['--ds-mica-blur', '0px'],
+    ['--ds-glass-blur', '0px'],
+    ['--ds-acrylic-filter', 'none'],
+    ['--ds-elevation-1', 'none'],
+    ['--ds-elevation-2', 'none'],
+    ['--ds-elevation-3', 'none'],
+    ['--ds-motion', '0'],
+  ];
+  for (const [name, value] of expected) {
+    if (readVar(name) !== value) {
+      problems.push('性能模式下 ' + name + ' 应为 ' + value + '，实际 "' + readVar(name) + '"');
+    }
+  }
+  if (document.documentElement.dataset.performance !== 'true') {
+    problems.push('性能模式没有写 dataset.performance=true');
+  }
+  let nonzero = 0;
+  for (const el of document.querySelectorAll('*')) {
+    const style = getComputedStyle(el);
+    const durations = (style.transitionDuration || '0s').split(',').map((part) => part.trim());
+    if (durations.some((duration) => duration !== '0s' && duration !== '0ms')) nonzero += 1;
+  }
+  if (nonzero > 0) problems.push('性能模式下仍有 ' + nonzero + ' 个元素带过渡');
+
+  // 关闭性能模式：模糊与动效恢复
+  perfSwitch.click();
+  await sleep(700);
+  if (document.documentElement.dataset.performance !== 'false') {
+    problems.push('关闭性能模式后 dataset.performance 不是 false');
+  }
+  if (!(parseFloat(readVar('--ds-mica-blur')) > 0)) {
+    problems.push('关闭性能模式后 Mica 模糊没有恢复：' + readVar('--ds-mica-blur'));
+  }
+  if (readVar('--ds-motion') !== '1') {
+    problems.push('关闭性能模式后 --ds-motion 没有恢复为 1：' + readVar('--ds-motion'));
+  }
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      '性能模式：Mica/玻璃/壁纸模糊归零、Acrylic 关、elevation 全关、--ds-motion 0、无过渡；关闭后恢复',
+  };
+`;
+
+// ---------------------------------------------------------------------------
+//  M7 · 彩蛋（可关）+ 品牌母题 + 品牌 ARR 许可
+// ---------------------------------------------------------------------------
+
+/**
+ * 彩蛋开关：外观分区的「彩蛋与幽默效果」默认开、可关；
+ * **关掉后连点标题栏 Logo 5 次不触发**，重新打开后 DOM 契约恢复 on。
+ */
+const EASTER_EGG_SWITCH_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await sleep(900);
+  const switchEl = [...document.querySelectorAll('[role="switch"]')]
+    .find((el) => (el.getAttribute('aria-label') ?? '').includes('彩蛋与幽默效果'));
+  if (!switchEl) return { ok: false, detail: '外观分区缺少「彩蛋与幽默效果」开关' };
+  const section = switchEl.closest('[data-anchor="look"]');
+  if (!section) problems.push('彩蛋开关不在外观（look）分区里');
+  if (switchEl.getAttribute('aria-checked') !== 'true') problems.push('彩蛋开关默认不是开启');
+  if (document.documentElement.dataset.easterEggs !== 'on') {
+    problems.push('默认没有写 data-easter-eggs=on：' + document.documentElement.dataset.easterEggs);
+  }
+
+  // 关闭 → 连点 Logo 不应触发任何彩蛋面板
+  switchEl.click();
+  await sleep(500);
+  if (switchEl.getAttribute('aria-checked') !== 'false') problems.push('点关闭后开关状态不是 off');
+  if (document.documentElement.dataset.easterEggs !== 'off') {
+    problems.push('关闭后 data-easter-eggs 不是 off');
+  }
+  const brand = document.querySelector('.title-bar .brand');
+  if (!brand) return { ok: false, detail: '找不到标题栏品牌区' };
+  for (let index = 0; index < 5; index += 1) {
+    brand.click();
+    await sleep(70);
+  }
+  await sleep(500);
+  if (document.querySelector('[data-easter-egg]')) {
+    problems.push('彩蛋关闭后连点 Logo 仍弹出了面板');
+  }
+
+  // 重新打开：DOM 契约恢复
+  switchEl.click();
+  await sleep(500);
+  if (switchEl.getAttribute('aria-checked') !== 'true') problems.push('重新打开后开关状态不是 on');
+  if (document.documentElement.dataset.easterEggs !== 'on') {
+    problems.push('重新打开后 data-easter-eggs 不是 on');
+  }
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      '彩蛋开关在外观分区、默认开；关闭后连点 Logo 5 次不触发，重新打开后恢复',
+  };
+`;
+
+/**
+ * 连点标题栏 Logo 5 次 → 枝杈生长（2s）+ Dendrite 由来文案。
+ * 断言：面板存在、生长动画总时长约 2000ms、生长用 stroke-dashoffset 过渡、关闭后不留 DOM。
+ */
+const LOGO_EASTER_EGG_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const msOf = (value) => {
+    const text = String(value).trim();
+    if (!text || text === 'none') return 0;
+    return text.endsWith('ms') ? parseFloat(text) : parseFloat(text) * 1000;
+  };
+  await sleep(1000);
+  const brand = document.querySelector('.title-bar .brand');
+  if (!brand) return { ok: false, detail: '找不到标题栏品牌区' };
+  for (let index = 0; index < 5; index += 1) {
+    brand.click();
+    await sleep(70);
+  }
+  await sleep(300);
+  const panel = document.querySelector('[data-easter-egg="logo"]');
+  if (!panel) return { ok: false, detail: '连点 Logo 5 次后没有出现彩蛋面板' };
+  const dialog = panel.closest('.dialog');
+  if (!dialog) problems.push('彩蛋面板不在对话框内（自定义面板应复用 Dialog 体系）');
+  const dialogText = dialog ? (dialog.textContent ?? '') : '';
+  if (!dialogText.includes('树突')) problems.push('彩蛋面板缺少 Dendrite 名字由来的文案');
+  const growth = panel.querySelector('[data-brand-growth]');
+  if (!growth) {
+    problems.push('缺少枝杈生长动画 SVG');
+  } else {
+    const paths = [...growth.querySelectorAll('path')];
+    if (paths.length < 5) problems.push('生长动画的枝杈段数过少：' + paths.length);
+    let total = 0;
+    let dashTransitions = 0;
+    for (const path of paths) {
+      const style = getComputedStyle(path);
+      const duration = msOf(style.transitionDuration.split(',')[0]);
+      const delay = msOf(style.transitionDelay.split(',')[0]);
+      total = Math.max(total, duration + delay);
+      if (style.transitionProperty.includes('stroke-dashoffset')) dashTransitions += 1;
+    }
+    if (total < 1800 || total > 2200) problems.push('枝杈生长总时长不是约 2s：' + Math.round(total) + 'ms');
+    if (dashTransitions !== paths.length) {
+      problems.push('生长动画不是逐段 stroke-dashoffset 过渡：' + dashTransitions + '/' + paths.length);
+    }
+  }
+  // 关闭面板，确认不残留
+  const closeButton = dialog ? [...dialog.querySelectorAll('.dialog-actions button')][0] : null;
+  if (closeButton) closeButton.click();
+  await sleep(500);
+  if (document.querySelector('[data-easter-egg]')) problems.push('关闭后彩蛋面板仍有残留');
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      '连点 Logo 5 次出现彩蛋面板：2s 枝杈生长（stroke-dashoffset 逐段）+ Dendrite 名字由来的文案',
+  };
+`;
+
+/**
+ * M8 · 彩蛋面板的 EN 文案（M7 遗留）：英文模式下连点 Logo 5 次，
+ * 面板标题/说明/按钮必须全部为英文（无 CJK 残留），且保留 Dendrite 名字由来的文案。
+ */
+const LOGO_EASTER_EGG_EN_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await sleep(1000);
+  const brand = document.querySelector('.title-bar .brand');
+  if (!brand) return { ok: false, detail: '找不到标题栏品牌区' };
+  for (let index = 0; index < 5; index += 1) {
+    brand.click();
+    await sleep(70);
+  }
+  await sleep(400);
+  const panel = document.querySelector('[data-easter-egg="logo"]');
+  if (!panel) return { ok: false, detail: 'EN 模式连点 Logo 5 次没有出现彩蛋面板' };
+  const dialog = panel.closest('.dialog') || panel;
+  const text = dialog.textContent || '';
+  const cjk = text.match(/[\\u3400-\\u9fff]+/g) || [];
+  if (cjk.length) problems.push('彩蛋面板 EN 文案残留中文 ' + cjk.length + ' 处：' + cjk.slice(0, 5).join(' / '));
+  if (!/Dendrite/i.test(text)) problems.push('EN 彩蛋面板缺少 Dendrite 名字由来的英文文案');
+  const closeButton = dialog.querySelector
+    ? [...dialog.querySelectorAll('.dialog-actions button')][0]
+    : null;
+  if (closeButton) closeButton.click();
+  await sleep(400);
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') || 'EN 彩蛋面板：英文标题/说明/关闭按钮，无中文残留',
+  };
+`;
+
+/** 关于页 · 品牌 ARR 许可声明 + 品牌母题三态。 */
+const ABOUT_BRAND_LICENSE_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await sleep(700);
+  const page = document.querySelector('.about-page');
+  if (!page) return { ok: false, detail: '找不到 .about-page' };
+  const text = page.textContent ?? '';
+  if (!text.includes('All Rights Reserved')) problems.push('关于页缺少「品牌资产 All Rights Reserved」声明');
+  if (!text.includes('AGPL-3.0')) problems.push('关于页许可声明没有提到代码 AGPL-3.0');
+  if (!text.includes('BRAND.md')) problems.push('关于页许可声明没有指向 BRAND.md');
+  const brandLink = [...page.querySelectorAll('a')]
+    .find((link) => (link.textContent ?? '').includes('BRAND.md')
+      || (link.getAttribute('href') ?? '').toLowerCase().includes('brand'));
+  if (!brandLink) problems.push('缺少 BRAND.md 政策下载链接');
+  const showcase = page.querySelector('[data-brand-motif-showcase]');
+  if (!showcase) problems.push('关于页缺少品牌母题展示');
+  else {
+    const modes = [...showcase.querySelectorAll('[data-brand-motif]')]
+      .map((svg) => svg.getAttribute('data-brand-motif'));
+    for (const mode of ['connection', 'loading', 'empty']) {
+      if (!modes.includes(mode)) problems.push('品牌母题缺少「' + mode + '」状态');
+    }
+  }
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      '关于页可见「代码 AGPL-3.0；品牌资产 All Rights Reserved（见 BRAND.md）」+ 品牌母题三态（连接/加载/空态）',
+  };
+`;
+
+/**
+ * 关于页长按版本号 3 秒 → 构建彩蛋面板（构建信息 + "树突会记住每一次连接"）。
+ * 同样断言短按不触发（避免把普通点击误判成彩蛋）。
+ */
+const ABOUT_BUILD_EASTER_EGG_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await sleep(800);
+  const target = document.querySelector('[data-about-version]');
+  if (!target) return { ok: false, detail: '找不到关于页版本号的长按目标' };
+  const press = (type) => target.dispatchEvent(new PointerEvent(type, {
+    bubbles: true, cancelable: true, pointerType: 'mouse', button: 0, isPrimary: true,
+  }));
+
+  // 短按（600ms）不应触发
+  press('pointerdown');
+  await sleep(600);
+  press('pointerup');
+  await sleep(300);
+  if (document.querySelector('[data-easter-egg="build"]')) problems.push('短按版本号就触发了彩蛋面板');
+
+  // 长按 3 秒 → 面板
+  press('pointerdown');
+  await sleep(3300);
+  press('pointerup');
+  const panel = document.querySelector('[data-easter-egg="build"]');
+  if (!panel) return { ok: false, detail: '长按版本号 3 秒后没有出现构建彩蛋面板' };
+  const dialog = panel.closest('.dialog');
+  const dialogText = dialog ? (dialog.textContent ?? '') : '';
+  if (!dialogText.includes('树突会记住每一次连接')) {
+    problems.push('构建彩蛋面板缺少签名句「树突会记住每一次连接」');
+  }
+  for (const label of ['版本', '构建', '核心', '协议']) {
+    if (!dialogText.includes(label)) problems.push('构建彩蛋面板缺少「' + label + '」信息');
+  }
+  const closeButton = dialog ? [...dialog.querySelectorAll('.dialog-actions button')][0] : null;
+  if (closeButton) closeButton.click();
+  await sleep(500);
+  if (document.querySelector('[data-easter-egg="build"]')) problems.push('关闭后构建彩蛋面板仍有残留');
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      '长按版本号 3 秒出现构建彩蛋面板（版本/构建/核心/协议 +「树突会记住每一次连接」），短按不触发',
+  };
+`;
+
+/**
+ * 进度 100% → 分支闪一次（600ms，复用 M6a 的 DendriteSignal，不是第二套 Canvas）。
+ *
+ * 注入一条符合全站进度语言（`.progress > .progress-fill[style=width:N%]`）的进度条，
+ * 让真实的 useProgressSignal → DendriteSignal 链路跑完：先 92% 静置，再 100% 触发
+ * `data-signal-state="pulsing"`，600ms 后收束回 idle；全程只有一个品牌信号 Canvas。
+ */
+const PROGRESS_FLASH_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await sleep(800);
+  const signal = document.querySelector('.title-bar [data-dendrite-signal]');
+  if (!signal) return { ok: false, detail: '标题栏没有树突信号（品牌特效可能被关）' };
+  if (!signal.dataset.coreState) problems.push('树突信号缺少 Core 连接状态的 data-core-state');
+  const canvases = [...document.querySelectorAll('.dendrite-signal canvas')];
+  if (canvases.length !== 1) problems.push('品牌信号 Canvas 不唯一（应复用 M6a 的实现）：' + canvases.length);
+
+  const bar = document.createElement('div');
+  bar.className = 'progress';
+  bar.style.cssText = 'position:fixed;left:8px;top:64px;width:220px;height:4px;z-index:2147483000';
+  const fill = document.createElement('div');
+  fill.className = 'progress-fill';
+  fill.style.width = '92%';
+  bar.append(fill);
+  document.body.append(bar);
+
+  // 进度出现会先闪一次（状态变化）；等它收束后再验证「100% 完成闪」
+  await sleep(900);
+  if (signal.dataset.signalState !== 'idle') problems.push('进度 92% 静置后信号没有回到 idle');
+  fill.style.width = '100%';
+  let pulsed = false;
+  for (let index = 0; index < 40; index += 1) {
+    await sleep(50);
+    if (signal.dataset.signalState === 'pulsing') {
+      pulsed = true;
+      break;
+    }
+  }
+  if (!pulsed) problems.push('进度到 100% 后树突信号没有闪一次');
+  else {
+    if (signal.dataset.signalLevel !== '1.000') {
+      problems.push('100% 时 signal-level 不是 1.000：' + signal.dataset.signalLevel);
+    }
+    // 600ms（允许一帧误差）后必须收束回静帧，不能常驻动画
+    await sleep(1100);
+    if (signal.dataset.signalState !== 'idle') problems.push('完成闪没有在 600ms 后收束');
+  }
+  bar.remove();
+  await sleep(900);
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      '进度 100% 时沿分支闪一次（600ms）后收束：复用唯一一套 DendriteSignal Canvas，Core 状态语义同步',
+  };
+`;
+
 const CASES = [
+  // -------------------------------------------------------------------------
+  //  M6b · 首次引导（必须放最前：浏览器 profile 全新 → 首次启动必然出现引导；
+  //  走完三步后完成状态落盘，后续页面的功能断言不再被引导层挡住）
+  // -------------------------------------------------------------------------
+  {
+    page: "home",
+    name: "首次引导（欢迎 → 条款 → 自检）",
+    checks: [
+      { label: "引导欢迎步与主界面锁定", script: ONBOARDING_WELCOME_CHECK },
+      { label: "条款未滚动：禁用 + 原因 + 提示 + 进度条", script: ONBOARDING_TERMS_LOCKED_CHECK },
+      { label: "一键滚到底后可同意", script: ONBOARDING_SCROLL_ACCEPT_CHECK },
+      { label: "环境自检可达且完成落盘", script: ONBOARDING_SELFCHECK_FINISH_CHECK },
+    ],
+  },
   {
     page: "instances",
     name: "实例页",
     checks: [
       { label: "无横向溢出", script: COMMON },
       { label: "实例图标", script: INSTANCES_CHECK },
+      { label: "实例抽屉", script: INSTANCE_DRAWER_CHECK },
       { label: "模组检查", script: MOD_SCAN_CHECK },
       { label: "导出整合包", script: EXPORT_MODPACK_CHECK },
       { label: "页面骨架", script: SHELL_CHECK },
@@ -1987,20 +3677,27 @@ const CASES = [
       { label: "游戏目录", script: GAME_DIRS_CHECK },
       { label: "出站代理", script: PROXY_SETTINGS_CHECK },
       { label: "Java 运行时", script: JAVA_TAB_CHECK },
+      { label: "文案密度", script: COPY_DENSITY_CHECK },
       { label: "输入框可输入", script: INPUT_WORKING_CHECK },
       { label: "页面骨架", script: SHELL_CHECK },
       { label: "卡片规格", script: CARD_CHECK },
       { label: "圆角集合", script: RADIUS_CHECK },
       { label: "字号阶梯", script: FONT_STEPS_CHECK },
       { label: "图标尺寸", script: ICON_CHECK },
+      { label: "关于入口唯一", script: ABOUT_ENTRY_CHECK },
     ],
+  },
+  {
+    page: "settings",
+    query: "tab=java",
+    name: "设置深链",
+    checks: [{ label: "旧深链兼容", script: SETTINGS_DEEPLINK_CHECK }],
   },
   {
     page: "home",
     name: "主页布局",
     checks: [
       { label: "无横向溢出", script: COMMON },
-      { label: "首次启动条款门槛", script: TERMS_GATE_CHECK },
       { label: "伪 3D 头像", script: AVATAR_CHECK },
       { label: "账户入口唯一", script: ACCOUNT_CAPSULE_CHECK },
       { label: "皮肤渲染回归", script: SKIN_RENDER_CHECK },
@@ -2012,8 +3709,14 @@ const CASES = [
       { label: "间距 4 倍数", script: SPACING_CHECK },
       { label: "数字等宽", script: TABULAR_CHECK },
       { label: "图标尺寸", script: ICON_CHECK },
-      { label: "关于入口唯一", script: ABOUT_NAV_CHECK },
+      { label: "一级导航 4 项", script: NAV_IA_CHECK },
+      { label: "行内操作", script: HOME_ROW_ACTIONS_CHECK },
     ],
+  },
+  {
+    page: "home",
+    name: "代表性路径点击深度",
+    checks: [{ label: "代表性路径点击深度 ≤2", script: CLICK_DEPTH_CHECK }],
   },
   {
     page: "home",
@@ -2058,6 +3761,103 @@ const CASES = [
       { label: "图标尺寸", script: ICON_CHECK },
     ],
   },
+  {
+    page: "settings",
+    query: "anchor=about",
+    name: "重新查看引导入口",
+    checks: [{ label: "设置→关于可重新查看引导", script: ONBOARDING_REPLAY_CHECK }],
+  },
+  {
+    page: "settings",
+    name: "语言切换（中 → 英 → 中）",
+    checks: [{ label: "语言切换即时生效", script: LANGUAGE_SWITCH_CHECK }],
+  },
+  // -------------------------------------------------------------------------
+  //  EN 模式：同一套页面切到英文后，正文 + 可访问性属性里不得残留中文（M4）
+  // -------------------------------------------------------------------------
+  ...[
+    ["home", "主页"],
+    ["instances", "实例页"],
+    ["download", "下载页"],
+    ["install", "安装页"],
+    ["settings", "设置页"],
+    ["accounts", "账户页"],
+    ["crash", "崩溃诊断页"],
+    ["terms", "服务条款页"],
+    ["about", "关于页"],
+    ].map(([page, name]) => ({
+      page,
+      name: `${name} · EN`,
+      lang: EN_LANG,
+      checks: [
+        { label: "EN 无中文残留", script: enResidueCheck(name) },
+        { label: "无横向溢出", script: COMMON },
+      ],
+    })),
+  // M6b · 引导的英文文案（已完成状态下用 ?onboarding=1 打开 replay 欢迎步）
+  {
+    page: "home",
+    query: "onboarding=1",
+    lang: EN_LANG,
+    name: "首次引导 · EN",
+    checks: [{ label: "EN 引导文案无中文残留", script: ONBOARDING_EN_CHECK }],
+  },
+  {
+    page: "home",
+    lang: EN_LANG,
+    name: "连点 Logo 彩蛋 · EN",
+    checks: [{ label: "彩蛋面板 EN 文案无中文残留", script: LOGO_EASTER_EGG_EN_CHECK }],
+  },
+  // -------------------------------------------------------------------------
+  //  M5 · 个性化与外观资源包（放在最后：会改外观设置，且自己负责复位）
+  // -------------------------------------------------------------------------
+  {
+    page: "settings",
+    query: "anchor=look",
+    name: "外观个性化",
+    checks: [{ label: "外观设置项", script: APPEARANCE_CHECK }],
+  },
+  {
+    page: "settings",
+    query: "themePack=invalid",
+    name: "外观包非法导入",
+    checks: [{ label: "非法包被拒且提示具体原因", script: THEME_PACK_REJECT_CHECK }],
+  },
+  {
+    page: "settings",
+    query: "anchor=look",
+    name: "换背景换主题后的对比度",
+    checks: [{ label: "换背景/主题后对比度达标", script: THEME_CONTRAST_CHECK }],
+  },
+  {
+    page: "settings",
+    query: "anchor=look",
+    name: "性能模式",
+    checks: [{ label: "性能模式关闭模糊与动效", script: PERFORMANCE_MODE_CHECK }],
+  },
+  // -------------------------------------------------------------------------
+  //  M7 · 彩蛋（可关）与品牌许可（放在最后：会短暂改彩蛋开关，自己负责恢复）
+  // -------------------------------------------------------------------------
+  {
+    page: "settings",
+    query: "anchor=look",
+    name: "彩蛋开关",
+    checks: [{ label: "彩蛋开关存在且可关（关后连点 Logo 不触发）", script: EASTER_EGG_SWITCH_CHECK }],
+  },
+  {
+    page: "home",
+    name: "连点 Logo 彩蛋",
+    checks: [{ label: "连点 Logo 5 次出现枝杈生长彩蛋", script: LOGO_EASTER_EGG_CHECK }],
+  },
+  {
+    page: "about",
+    name: "品牌许可与彩蛋",
+    checks: [
+      { label: "关于页品牌 ARR 声明可见", script: ABOUT_BRAND_LICENSE_CHECK },
+      { label: "长按版本号 3 秒出现构建彩蛋", script: ABOUT_BUILD_EASTER_EGG_CHECK },
+      { label: "进度 100% 分支闪一次（复用 DendriteSignal）", script: PROGRESS_FLASH_CHECK },
+    ],
+  },
 ];
 
 async function main() {
@@ -2094,6 +3894,23 @@ async function main() {
   report("旧令牌零残留", legacyProblems.length === 0,
     legacyProblems.join("；") || "index.css 与 styles/** 中 --md-* / --ui-* / --gap-* / --shape-* 引用为 0（全站只认 --ds-*）");
 
+  // M5：外观包 schema（前端规则）与内置背景预算 —— 静态可复现，不依赖浏览器
+  const themeManifestIssues = await themeManifestProblems();
+  report("外观包 schema 校验（静态）", themeManifestIssues.length === 0,
+    themeManifestIssues.join("；") ||
+    "theme.json 校验：合法清单通过；缺字段/schemaVersion/变量白名单/颜色值/路径穿越/资源类型/资源缺失/超长 name 各自给出具体 code 与原因");
+
+  const themeBackgroundIssues = await themeBackgroundProblems();
+  report("内置背景 CSS/SVG 生成（静态）", themeBackgroundIssues.length === 0,
+    themeBackgroundIssues.join("；") ||
+    "6 张内置背景全部由 CSS/SVG 生成：深浅两套均可渲染、单张 < 2 KB、无外部图片 URL");
+
+  // M7：品牌 ARR 许可三处一致 + LICENSE 本体未被改动 + 应用内政策副本无漂移
+  const brandLicenseIssues = await brandLicenseProblems();
+  report("品牌许可落地（静态）", brandLicenseIssues.length === 0,
+    brandLicenseIssues.join("；") ||
+    "BRAND.md / TRADEMARKS.md / README 一致声明「代码 AGPL-3.0；品牌资产 All Rights Reserved」；LICENSE 仍是 AGPL-3.0 全文；ui/src/assets/brand 内副本无漂移");
+
   // ---------------------------------------------------------------------------
   //  浏览器断言：11 个页面状态 × 功能断言 + 新设计系统断言
   // ---------------------------------------------------------------------------
@@ -2116,8 +3933,7 @@ async function main() {
 
   try {
     await waitForDevTools();
-    const list = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json();
-    const target = list.find((item) => item.type === "page");
+    const target = await waitForPageTarget();
     const session = await Session.open(target.webSocketDebuggerUrl);
     await session.send("Page.enable");
     await session.send("Runtime.enable");
@@ -2131,10 +3947,11 @@ async function main() {
 
     for (const item of CASES) {
       const consoleBase = session.consoleErrors.length;
+      const lang = item.lang ?? DEFAULT_LANG;
       const query = item.query ? `&${item.query}` : "";
-      await session.send("Page.navigate", { url: `${BASE}/?page=${item.page}${query}` });
-      await sleep(1100);
-      console.log(`\n[${item.name}] ?page=${item.page}${query}`);
+      await session.send("Page.navigate", { url: `${BASE}/?page=${item.page}${query}&lang=${lang}` });
+      await sleep(1500);
+      console.log(`\n[${item.name}] ?page=${item.page}${query}&lang=${lang}`);
       for (const check of item.checks) await runCheck(session, check.label, check.script);
 
       // 每页单独看控制台：新页面加载 + 交互过程中不得出现 console.error / 未捕获异常
@@ -2152,8 +3969,8 @@ async function main() {
     //  动效：默认时长集合 + prefers-reduced-motion 归零
     // -------------------------------------------------------------------------
     console.log("\n[动效] ?page=home");
-    await session.send("Page.navigate", { url: `${BASE}/?page=home` });
-    await sleep(1100);
+    await session.send("Page.navigate", { url: `${BASE}/?page=home&lang=${DEFAULT_LANG}` });
+    await sleep(1500);
     await runCheck(session, "动效时长集合", MOTION_CHECK);
     await session.send("Emulation.setEmulatedMedia", {
       features: [{ name: "prefers-reduced-motion", value: "reduce" }],
@@ -2183,6 +4000,13 @@ async function main() {
         ? "全部脚本/样式/图片/字体请求均 2xx（Network.responseReceived 无 >=400）"
         : httpErrors.slice(0, 5).map((item) => `${item.status} ${item.type} ${item.url}`).join("；"));
 
+    // 先请浏览器自己退出：Windows 上 child.kill() 杀不掉 Edge 的整棵进程树，
+    // 残留的 headless 浏览器会继续占着调试端口，下一轮可能误连到**旧 profile**。
+    try {
+      await session.send("Browser.close");
+    } catch {
+      /* 浏览器可能已退出 */
+    }
     session.socket.close();
   } finally {
     child.kill();

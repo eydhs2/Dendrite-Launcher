@@ -1,0 +1,1236 @@
+# i18n 抽取清单（M4）
+
+共 1037 条唯一文案，1117 处出现。
+
+## common
+
+- `u0001` 加载失败  — design/ErrorState.tsx:27
+- `u0002` 重试  — design/ErrorState.tsx:31
+- `u0003` 玩家头像  — PlayerHead.tsx:180
+- `u0004` 取消  — ui.tsx:452
+- `u0005` 确定  — ui.tsx:457
+- `u0006` 关闭  — ui.tsx:512
+## app
+
+- `u0007` Core 已连接  — App.tsx:228
+- `u0008` Core 未连接  — App.tsx:228
+- `u0009` 连接中…  — App.tsx:228
+- `u0010` Core 连接失败：{coreError}（点击重试）  (params: coreError)  — App.tsx:250
+- `u0011` Core {coreVersion} 已连接 · PID {pid}  (params: coreVersion, pid)  — App.tsx:252
+- `u0012` 正在连接 Core…  — App.tsx:253
+- `u0013` 已尝试重新连接 Core  — App.tsx:255
+- `u0014` 最小化  — App.tsx:264, App.tsx:265
+- `u0015` 最大化  — App.tsx:273, App.tsx:274
+- `u0016` 关闭  — App.tsx:282, App.tsx:283
+- `u0017` 当前账户：{username}（{value}）· 点击管理  (params: username, value)  — App.tsx:310
+- `u0018` 尚未登录，点击添加账户  — App.tsx:311
+- `u0019` 已打开账户管理  — App.tsx:315
+- `u0020` 去添加一个账户  — App.tsx:315
+- `u0021` 未登录  — App.tsx:327
+- `u0022` 主导航  — App.tsx:362
+- `u0023` 一级导航  — App.tsx:363
+- `u0024` 离线账户  — App.tsx:373
+- `u0025` 微软账户  — App.tsx:375
+- `u0026` 外置账户  — App.tsx:377
+- `u0027` 点击添加  — App.tsx:379
+## api
+
+- `u0028` 致命  — api.ts:1013
+- `u0029` 错误  — api.ts:1013
+- `u0030` 警告  — api.ts:1013
+- `u0031` 提示  — api.ts:1013
+- `u0032` {minutes} 分钟  (params: minutes)  — api.ts:1047
+- `u0033` {hours} 小时 {value} 分  (params: hours, value)  — api.ts:1049
+- `u0034` {value} 天 {value2} 小时  (params: value, value2)  — api.ts:1050
+- `u0035` 从未游玩  — api.ts:1054
+- `u0036` 刚刚  — api.ts:1056
+- `u0037` {value} 分钟前  (params: value)  — api.ts:1057
+- `u0038` {value} 小时前  (params: value)  — api.ts:1058
+- `u0039` {value} 天前  (params: value)  — api.ts:1059
+- `u0040` {value} 秒  (params: value)  — api.ts:1067
+- `u0041` {minutes} 分 {value} 秒  (params: minutes, value)  — api.ts:1069
+- `u0042` {value} 时 {value2} 分  (params: value, value2)  — api.ts:1070
+## loader
+
+- `u0043` 已收录，暂不支持自动安装  — LoaderPicker.tsx:92
+- `u0044` 探测失败：{error}  (params: error)  — LoaderPicker.tsx:94
+- `u0045` 该版本没有 {displayName}  (params: displayName)  — LoaderPicker.tsx:96
+- `u0046` 游戏加载器  — LoaderPicker.tsx:140
+- `u0047` 收起已收录清单  — LoaderPicker.tsx:147
+- `u0048` 已收录 {length} 个加载器  (params: length)  — LoaderPicker.tsx:147
+- `u0049` 重新探测可用版本（绕过缓存）  — LoaderPicker.tsx:149
+- `u0050` 重新检测  — LoaderPicker.tsx:150
+- `u0051` {length} 个版本  (params: length)  — LoaderPicker.tsx:177
+- `u0052` 检测中…  — LoaderPicker.tsx:178
+- `u0053` {displayName} 版本  (params: displayName)  — LoaderPicker.tsx:202
+- `u0054` （推荐）  — LoaderPicker.tsx:209
+## launch
+
+- `u0055` 启动失败  — state/launch.tsx:176
+- `u0056` 正在准备启动环境…  — state/launch.tsx:195
+## home
+
+- `u0057` 主页  — pages/Home.tsx:112
+- `u0058` 当前实例、最近游玩与游戏日志。  — pages/Home.tsx:113
+- `u0059` 收起日志  — pages/Home.tsx:122, pages/Home.tsx:742
+- `u0060` 游戏日志  — pages/Home.tsx:122, pages/Home.tsx:715, pages/Home.tsx:719
+- `u0061` 刷新实例列表  — pages/Home.tsx:126
+- `u0062` Core 未连接：实例与启动数据暂不可用。  — pages/Home.tsx:136
+- `u0063` 连接恢复后本页会自动刷新。  — pages/Home.tsx:137
+- `u0064` 重新连接  — pages/Home.tsx:140
+- `u0065` 正在读取实例…  — pages/Home.tsx:146
+- `u0066` 还没有可启动的实例  — pages/Home.tsx:149
+- `u0067` 先安装一个游戏版本；装好后会出现在这里。  — pages/Home.tsx:150
+- `u0068` 安装第一个版本  — pages/Home.tsx:153
+- `u0069` 新建实例  — pages/Home.tsx:158
+- `u0070` 正在选择实例…  — pages/Home.tsx:163
+- `u0071` 启动失败，详情见游戏日志  — pages/Home.tsx:192, pages/Home.tsx:249
+- `u0072` 原版  — pages/Home.tsx:242
+- `u0073` {maxMemoryMb} MB 内存  (params: maxMemoryMb)  — pages/Home.tsx:273
+- `u0074` {modCount} 个模组  (params: modCount)  — pages/Home.tsx:277
+- `u0075` 版本隔离  — pages/Home.tsx:281
+- `u0076` 共享目录  — pages/Home.tsx:281
+- `u0077` 运行中  — pages/Home.tsx:287, pages/Home.tsx:609, pages/Home.tsx:705
+- `u0078` 版本缺失  — pages/Home.tsx:287
+- `u0079` 已停止  — pages/Home.tsx:287
+- `u0080` 停止游戏  — pages/Home.tsx:298
+- `u0081` 启动游戏  — pages/Home.tsx:302
+- `u0082` 收起游戏日志  — pages/Home.tsx:307
+- `u0083` 打开游戏日志  — pages/Home.tsx:307
+- `u0084` 版本  — pages/Home.tsx:316
+- `u0085` 加载器  — pages/Home.tsx:322
+- `u0086` Java 运行时  — pages/Home.tsx:326, pages/Home.tsx:503
+- `u0087` 上次游玩  — pages/Home.tsx:335
+- `u0088` 从未游玩  — pages/Home.tsx:338
+- `u0089` 总时长  — pages/Home.tsx:344
+- `u0090` 实例指定  — pages/Home.tsx:404
+- `u0091` 扫描中…  — pages/Home.tsx:407
+- `u0092` 未知  — pages/Home.tsx:409
+- `u0093` Java 运行时扫描失败；可在「设置 → Java」重试  — pages/Home.tsx:409
+- `u0094` 未找到  — pages/Home.tsx:418
+- `u0095` 没有可用于该版本的 Java；请到「设置 → Java」安装  — pages/Home.tsx:418
+- `u0096` 自动选择 · {vendor} {versionString}
+{path}  (params: vendor, versionString, path)  — pages/Home.tsx:423
+- `u0097` 启动阶段  — pages/Home.tsx:441, pages/Home.tsx:528
+- `u0098` 启动失败：卡在「{phaseLabel}」，退出码  (params: phaseLabel)  — pages/Home.tsx:449
+- `u0099` 看日志  — pages/Home.tsx:453
+- `u0100` 检查 Java  — pages/Home.tsx:460
+- `u0101` 游戏异常退出：已识别崩溃模式  — pages/Home.tsx:470
+- `u0102` 去崩溃诊断  — pages/Home.tsx:484
+- `u0103` 实例  — pages/Home.tsx:499
+- `u0104` 下载  — pages/Home.tsx:500
+- `u0105` 崩溃诊断  — pages/Home.tsx:506
+- `u0106` 快捷入口  — pages/Home.tsx:510
+- `u0107` 最近实例  — pages/Home.tsx:566
+- `u0108` 点击行切换当前实例；行内直接启动、看日志或改设置。  — pages/Home.tsx:568
+- `u0109` 全部实例  — pages/Home.tsx:571
+- `u0110` 当前  — pages/Home.tsx:613
+- `u0111` 停止「{name}」  (params: name)  — pages/Home.tsx:620
+- `u0112` 启动「{name}」  (params: name)  — pages/Home.tsx:630
+- `u0113` 打开「{name}」的日志  (params: name)  — pages/Home.tsx:640
+- `u0114` 实例设置「{name}」  (params: name)  — pages/Home.tsx:649
+- `u0115` 崩溃退出 · code {exitCode}  (params: exitCode)  — pages/Home.tsx:708
+- `u0116` 启动失败 · code {exitCode}  (params: exitCode)  — pages/Home.tsx:710
+- `u0117` 已退出 · code {exitCode}  (params: exitCode)  — pages/Home.tsx:711
+- `u0118` 日志级别  — pages/Home.tsx:727
+- `u0119` 全部  — pages/Home.tsx:729
+- `u0120` 警告+错误  — pages/Home.tsx:731
+- `u0121` 错误  — pages/Home.tsx:732
+- `u0122` 调试  — pages/Home.tsx:733
+- `u0123` 自动滚动  — pages/Home.tsx:737
+- `u0124` 清空日志  — pages/Home.tsx:741
+- `u0125` 暂无日志 —— 启动游戏后这里会实时输出。  — pages/Home.tsx:747
+## instances
+
+- `u0126` 模组检查失败：{value}  (params: value)  — pages/Instances.tsx:120
+- `u0127` 模组检查 · {name}  (params: name)  — pages/Instances.tsx:124
+- `u0128` {jarCount} 个 jar · {recognisedMods} 个可识别 · 用时 {elapsedMs} ms  (params: jarCount, recognisedMods, elapsedMs)  — pages/Instances.tsx:125
+- `u0129` 复制报告  — pages/Instances.tsx:130
+- `u0130` 检查报告已复制  — pages/Instances.tsx:136
+- `u0131` 复制失败，请手动选择文本  — pages/Instances.tsx:137
+- `u0132` 关闭  — pages/Instances.tsx:140, pages/Instances.tsx:732, pages/Instances.tsx:1310
+- `u0133` 选择整合包  — pages/Instances.tsx:147
+- `u0134` 导入整合包  — pages/Instances.tsx:150, pages/Instances.tsx:209
+- `u0135` 启动失败：{value}  (params: value)  — pages/Instances.tsx:159
+- `u0136` 删除实例「{name}」  (params: name)  — pages/Instances.tsx:173
+- `u0137` 删除  — pages/Instances.tsx:175, pages/Instances.tsx:758
+- `u0138` 实例已删除  — pages/Instances.tsx:182
+- `u0139` 未能删除：{reason}  (params: reason)  — pages/Instances.tsx:186
+- `u0140` 删除失败：{value}  (params: value)  — pages/Instances.tsx:189
+- `u0141` 实例管理  — pages/Instances.tsx:197
+- `u0142` 每个实例是一份独立的版本 + 加载器 + 模组组合。  — pages/Instances.tsx:198
+- `u0143` 新建实例  — pages/Instances.tsx:206, pages/Instances.tsx:1297, pages/Instances.tsx:1300
+- `u0144` 刷新实例列表  — pages/Instances.tsx:213
+- `u0145` 搜索实例  — pages/Instances.tsx:225
+- `u0146` 搜索实例、版本或加载器  — pages/Instances.tsx:226
+- `u0147` 全部 {length}  (params: length)  — pages/Instances.tsx:235
+- `u0148` 运行中 {runningCount}  (params: runningCount)  — pages/Instances.tsx:236
+- `u0149` 版本缺失 {missingCount}  (params: missingCount)  — pages/Instances.tsx:237
+- `u0150` 按上次游玩排序  — pages/Instances.tsx:240
+- `u0151` Core 未连接：下面的实例是上次读取的结果，启动与编辑暂不可用。  — pages/Instances.tsx:248
+- `u0152` 重新连接  — pages/Instances.tsx:250
+- `u0153` 正在读取实例…  — pages/Instances.tsx:256
+- `u0154` 无法读取实例列表  — pages/Instances.tsx:259
+- `u0155` Core 断开时启动器只保留界面；连接恢复后列表会自动出现。  — pages/Instances.tsx:260
+- `u0156` 还没有实例  — pages/Instances.tsx:265
+- `u0157` 实例 = 版本 + 加载器 + 模组目录；先安装一个版本，或手动新建。  — pages/Instances.tsx:266
+- `u0158` 安装第一个版本  — pages/Instances.tsx:269
+- `u0159` 手动新建  — pages/Instances.tsx:274
+- `u0160` 全部实例  — pages/Instances.tsx:281
+- `u0161` 行内动作直接可用；点名称打开设置抽屉。  — pages/Instances.tsx:285
+- `u0162` 筛选结果：{length} / {length2} 个实例。  (params: length, length2)  — pages/Instances.tsx:286
+- `u0163` 没有匹配的实例：换个关键词，或清除筛选条件。  — pages/Instances.tsx:293
+- `u0164` 清除筛选  — pages/Instances.tsx:301
+- `u0165` 名称  — pages/Instances.tsx:308
+- `u0166` 版本  — pages/Instances.tsx:309
+- `u0167` 加载器  — pages/Instances.tsx:310
+- `u0168` 上次游玩  — pages/Instances.tsx:311
+- `u0169` 状态  — pages/Instances.tsx:312
+- `u0170` 操作  — pages/Instances.tsx:314
+- `u0171` 运行中  — pages/Instances.tsx:384, pages/Instances.tsx:727
+- `u0172` 版本缺失  — pages/Instances.tsx:386
+- `u0173` 已停止  — pages/Instances.tsx:387
+- `u0174` 原版  — pages/Instances.tsx:391, pages/Instances.tsx:1393
+- `u0175` 打开实例「{name}」的设置  (params: name)  — pages/Instances.tsx:402
+- `u0176` 游戏版本 {gameVersion}  (params: gameVersion)  — pages/Instances.tsx:422
+- `u0177` 从未游玩  — pages/Instances.tsx:429
+- `u0178` 停止游戏  — pages/Instances.tsx:439
+- `u0179` 启动  — pages/Instances.tsx:441, pages/Instances.tsx:526, pages/Instances.tsx:744
+- `u0180` 打开日志  — pages/Instances.tsx:443, pages/Instances.tsx:530
+- `u0181` 检查模组  — pages/Instances.tsx:444, pages/Instances.tsx:534
+- `u0182` 更多操作  — pages/Instances.tsx:447
+- `u0183` 实例操作  — pages/Instances.tsx:523
+- `u0184` 编辑实例  — pages/Instances.tsx:538
+- `u0185` 删除实例  — pages/Instances.tsx:548
+- `u0186` 实例设置已保存  — pages/Instances.tsx:597
+- `u0187` 保存失败：{value}  (params: value)  — pages/Instances.tsx:601
+- `u0188` {name} 副本  (params: name)  — pages/Instances.tsx:608
+- `u0189` 克隆实例  — pages/Instances.tsx:610
+- `u0190` 取消  — pages/Instances.tsx:620, pages/Instances.tsx:699, pages/Instances.tsx:925, pages/Instances.tsx:1457
+- `u0191` 克隆  — pages/Instances.tsx:622, pages/Instances.tsx:747
+- `u0192` 克隆完成  — pages/Instances.tsx:628
+- `u0193` 克隆失败：{value}  (params: value)  — pages/Instances.tsx:631
+- `u0194` 下载游戏文件 · {gameVersion}  (params: gameVersion)  — pages/Instances.tsx:640
+- `u0195` 导出失败：{value}  (params: value)  — pages/Instances.tsx:660
+- `u0196` 已导出 {fileCount} 个文件（{size}）到 {path}  (params: fileCount, size, path)  — pages/Instances.tsx:668
+- `u0197` 导出完成，但有几点需要知道  — pages/Instances.tsx:671
+- `u0198` 提示  — pages/Instances.tsx:679, pages/Instances.tsx:1519
+- `u0199` 知道了  — pages/Instances.tsx:686
+- `u0200` 导出为整合包 · {name}  (params: name)  — pages/Instances.tsx:694
+- `u0201` Modrinth .mrpack：模组与配置进 overrides/，不伪造下载地址  — pages/Instances.tsx:695
+- `u0202` 另存为…  — pages/Instances.tsx:700
+- `u0203` 实例设置 · {name}  (params: name)  — pages/Instances.tsx:708
+- `u0204` 导出整合包  — pages/Instances.tsx:750
+- `u0205` 游戏与性能  — pages/Instances.tsx:764, pages/Instances.tsx:765
+- `u0206` 版本与加载器  — pages/Instances.tsx:768
+- `u0207`  · 原版  — pages/Instances.tsx:775
+- `u0208` 重新下载文件  — pages/Instances.tsx:780
+- `u0209` 实例图标  — pages/Instances.tsx:786
+- `u0210` 不设图标时，按加载器与版本号自动生成辨识图标。  — pages/Instances.tsx:788
+- `u0211` 选择实例图标  — pages/Instances.tsx:803
+- `u0212` 选择  — pages/Instances.tsx:807
+- `u0213` 重置  — pages/Instances.tsx:811
+- `u0214` 实例名称  — pages/Instances.tsx:817, pages/Instances.tsx:1379
+- `u0215` 最大内存 (MB)  — pages/Instances.tsx:822, pages/Instances.tsx:1426
+- `u0216` 最小内存 (MB)  — pages/Instances.tsx:830
+- `u0217` 窗口宽度  — pages/Instances.tsx:839
+- `u0218` 窗口高度  — pages/Instances.tsx:845
+- `u0219` 版本隔离  — pages/Instances.tsx:852, pages/Instances.tsx:1436
+- `u0220` 隔离后 mods / saves / config 位于本实例目录内（推荐）  — pages/Instances.tsx:853
+- `u0221` 游戏目录  — pages/Instances.tsx:859
+- `u0222` 游玩记录  — pages/Instances.tsx:865
+- `u0223` 上次游玩 {value} · 累计{value2}  (params: value, value2)  — pages/Instances.tsx:867
+- `u0224` 启动账户  — pages/Instances.tsx:874
+- `u0225` {username}（账户全站唯一，在标题栏胶囊切换）  (params: username)  — pages/Instances.tsx:877
+- `u0226` 未登录：启动前需要在标题栏添加账户  — pages/Instances.tsx:878
+- `u0227` 管理账户  — pages/Instances.tsx:883
+- `u0228` Java 运行时  — pages/Instances.tsx:889, pages/Instances.tsx:890, pages/Instances.tsx:1110
+- `u0229` 高级参数  — pages/Instances.tsx:898, pages/Instances.tsx:899
+- `u0230` 备注  — pages/Instances.tsx:901
+- `u0231` 给这个实例写点什么…  — pages/Instances.tsx:904
+- `u0232` 额外 JVM 参数（每行一条）  — pages/Instances.tsx:907
+- `u0233` 额外游戏参数（每行一条）  — pages/Instances.tsx:913
+- `u0234` 有未保存的修改  — pages/Instances.tsx:922
+- `u0235` 保存  — pages/Instances.tsx:928
+- `u0236` 决定如何处理磁盘上的游戏文件：  — pages/Instances.tsx:980
+- `u0237` 仅从列表移除（保留文件，之后可重新扫描）  — pages/Instances.tsx:991
+- `u0238` 同时删除版本目录（版本 JSON / 模组 / 存档）  — pages/Instances.tsx:1003
+- `u0239` 整合包名称  — pages/Instances.tsx:1023
+- `u0240` 整合包版本号  — pages/Instances.tsx:1032
+- `u0241` 包含存档  — pages/Instances.tsx:1045
+- `u0242` 默认不含：存档属于私人内容。  — pages/Instances.tsx:1046
+- `u0243` 打包 mods / config / 资源包与 options.txt；日志和崩溃报告不进包。  — pages/Instances.tsx:1048
+- `u0244` 新实例名称  — pages/Instances.tsx:1064
+- `u0245` 复制版本目录；模组与存档一并复制。  — pages/Instances.tsx:1072
+- `u0246` 自动选择（按目标游戏版本匹配）  — pages/Instances.tsx:1114
+- `u0247` （推荐）  — pages/Instances.tsx:1118, pages/Instances.tsx:1418
+- `u0248` 没有扫描到 Java；先到「设置 → Java」下载。  — pages/Instances.tsx:1126
+- `u0249` 推荐  — pages/Instances.tsx:1150
+- `u0250` {suitabilityScore} 分  (params: suitabilityScore)  — pages/Instances.tsx:1156
+- `u0251` 自定义 Java 路径  — pages/Instances.tsx:1162
+- `u0252` 留空使用上面的选择  — pages/Instances.tsx:1163
+- `u0253` 获取版本清单失败：{value}  (params: value)  — pages/Instances.tsx:1225
+- `u0254` 请先选择游戏版本  — pages/Instances.tsx:1254
+- `u0255` 安装 {label} · {id}  (params: label, id)  — pages/Instances.tsx:1269
+- `u0256` 下载游戏文件 · {id}  (params: id)  — pages/Instances.tsx:1279
+- `u0257` 创建失败：{value}  (params: value)  — pages/Instances.tsx:1285
+- `u0258` 选择游戏版本与加载器；文件可以在创建后立即下载。  — pages/Instances.tsx:1302
+- `u0259` （清单来源：  — pages/Instances.tsx:1305
+- `u0260` BMCLAPI 镜像  — pages/Instances.tsx:1305
+- `u0261` Mojang 官方  — pages/Instances.tsx:1305
+- `u0262` 正式版  — pages/Instances.tsx:1321, pages/Instances.tsx:1369
+- `u0263` 含快照  — pages/Instances.tsx:1322
+- `u0264` 搜索版本…  — pages/Instances.tsx:1328
+- `u0265` 搜索版本  — pages/Instances.tsx:1329
+- `u0266` 没有匹配的版本  — pages/Instances.tsx:1338
+- `u0267` 正式  — pages/Instances.tsx:1350
+- `u0268` 快照  — pages/Instances.tsx:1352, pages/Instances.tsx:1369
+- `u0269` 旧版  — pages/Instances.tsx:1353
+- `u0270` 在左侧选择一个游戏版本  — pages/Instances.tsx:1374
+- `u0271` 先选择版本  — pages/Instances.tsx:1383
+- `u0272` Fabric Loader 版本  — pages/Instances.tsx:1405
+- `u0273` Quilt Loader 版本  — pages/Instances.tsx:1407
+- `u0274` Forge 版本  — pages/Instances.tsx:1408
+- `u0275` 加载中…  — pages/Instances.tsx:1414
+- `u0276`  · 最新  — pages/Instances.tsx:1419
+- `u0277` 推荐开启：每个实例独立 mods / saves / config  — pages/Instances.tsx:1437
+- `u0278` 立即下载游戏文件  — pages/Instances.tsx:1442
+- `u0279` 原版与 Fabric 将依次下载安装  — pages/Instances.tsx:1445
+- `u0280` 创建后立即开始下载（可跳过，稍后在实例里下载）  — pages/Instances.tsx:1446
+- `u0281` 创建实例  — pages/Instances.tsx:1460
+- `u0282` 没发现问题：{recognisedMods} 个模组的必需前置都在，也没有重复或跨加载器。  (params: recognisedMods)  — pages/Instances.tsx:1493
+- `u0283` 检查缺前置、重复、加载器类型与无法识别的 jar；版本兼容由加载器判断。  — pages/Instances.tsx:1495
+- `u0284` 致命  — pages/Instances.tsx:1519
+- `u0285` 警告  — pages/Instances.tsx:1519
+- `u0286` 模组检查 · {instanceName}  (params: instanceName)  — pages/Instances.tsx:1541
+- `u0287` jar {jarCount} 个，可识别 {recognisedMods} 个，用时 {elapsedMs} ms  (params: jarCount, recognisedMods, elapsedMs)  — pages/Instances.tsx:1542
+- `u0288` 结果：没发现问题  — pages/Instances.tsx:1545
+- `u0289` 文件：{value}  (params: value)  — pages/Instances.tsx:1556
+## download
+
+- `u0290` 资源下载  — pages/Download.tsx:66
+- `u0291` 游戏版本走官方镜像；模组与整合包来自 Modrinth / CurseForge。  — pages/Download.tsx:67
+- `u0292` BMCLAPI 镜像  — pages/Download.tsx:166
+- `u0293` 官方清单  — pages/Download.tsx:166
+- `u0294` 版本清单  — pages/Download.tsx:176
+- `u0295` 按年代展示；已失传条目只保留介绍。  — pages/Download.tsx:180
+- `u0296` 按发布日期排列；点「安装」进入安装页。  — pages/Download.tsx:181
+- `u0297` 正式版  — pages/Download.tsx:190, pages/Download.tsx:320
+- `u0298` 含快照  — pages/Download.tsx:191
+- `u0299` 考古版本  — pages/Download.tsx:192
+- `u0300` 搜索版本号…  — pages/Download.tsx:198
+- `u0301` 搜索游戏版本  — pages/Download.tsx:201
+- `u0302` 正在读取清单…  — pages/Download.tsx:205
+- `u0303` 清单来源：{sourceLabel}  (params: sourceLabel)  — pages/Download.tsx:205
+- `u0304` 版本清单读取失败  — pages/Download.tsx:211
+- `u0305` 没能从镜像或官方清单拿到版本数据。先重试一次；仍失败时检查网络与代理设置。  — pages/Download.tsx:212
+- `u0306` 重新读取  — pages/Download.tsx:215
+- `u0307` 正在读取版本清单…  — pages/Download.tsx:218
+- `u0308` 没有匹配的版本  — pages/Download.tsx:221, pages/Download.tsx:1095
+- `u0309` 没有版本号包含「{query}」的条目；换个关键词，或放宽到其它视图。  (params: query)  — pages/Download.tsx:224
+- `u0310` 当前视图下没有可展示的版本。  — pages/Download.tsx:225
+- `u0311` 换一个视图  — pages/Download.tsx:229
+- `u0312` 游戏版本清单  — pages/Download.tsx:234
+- `u0313` 版本  — pages/Download.tsx:236
+- `u0314` 分级  — pages/Download.tsx:237
+- `u0315` 发布日期  — pages/Download.tsx:239
+- `u0316` 操作  — pages/Download.tsx:240
+- `u0317` 考古分级  — pages/Download.tsx:245
+- `u0318` 先经典版  — pages/Download.tsx:246
+- `u0319` 经典版  — pages/Download.tsx:246
+- `u0320` 已失传：官方清单没有元数据，无法安装。  — pages/Download.tsx:252
+- `u0321` 已有实例  — pages/Download.tsx:283
+- `u0322` 安装  — pages/Download.tsx:291
+- `u0323` 清单来源：{sourceLabel} · 共 {length} 个版本  (params: sourceLabel, length)  — pages/Download.tsx:299
+- `u0324`  · 只显示前 160 条，用搜索缩小范围  — pages/Download.tsx:300
+- `u0325` 已失传  — pages/Download.tsx:318
+- `u0326` 快照  — pages/Download.tsx:321
+- `u0327` 旧版  — pages/Download.tsx:322
+- `u0328` 导入整合包 {title} · {versionNumber}  (params: title, versionNumber)  — pages/Download.tsx:496
+- `u0329` 先在详情里选择一个目标实例  — pages/Download.tsx:509
+- `u0330` 安装 {title} · {versionNumber}  (params: title, versionNumber)  — pages/Download.tsx:513
+- `u0331` 该版本没有可用的文件链接  — pages/Download.tsx:551
+- `u0332` 下载链接已复制  — pages/Download.tsx:556
+- `u0333` 复制失败（浏览器权限）  — pages/Download.tsx:558
+- `u0334` 关闭  — pages/Download.tsx:564
+- `u0335` 安装所选版本  — pages/Download.tsx:566
+- `u0336` 先选择一个版本  — pages/Download.tsx:571
+- `u0337` 内容  — pages/Download.tsx:582
+- `u0338` {tabLabel}浏览  (params: tabLabel)  — pages/Download.tsx:587
+- `u0339` 整合包自带实例与加载器；点卡片选版本并安装。  — pages/Download.tsx:591
+- `u0340` 点卡片选版本，再安装到目标实例。  — pages/Download.tsx:592
+- `u0341` 内容筛选  — pages/Download.tsx:598
+- `u0342` 内容源  — pages/Download.tsx:600
+- `u0343` 游戏版本  — pages/Download.tsx:619
+- `u0344` 全部  — pages/Download.tsx:625, pages/Download.tsx:655, pages/Download.tsx:681
+- `u0345` {defaultGameVersion}（当前实例）  (params: defaultGameVersion)  — pages/Download.tsx:635
+- `u0346` 加载器  — pages/Download.tsx:653
+- `u0347` 分类  — pages/Download.tsx:675
+- `u0348` 排序  — pages/Download.tsx:696
+- `u0349` 相关度  — pages/Download.tsx:698
+- `u0350` 下载量  — pages/Download.tsx:699, pages/Download.tsx:883
+- `u0351` 关注数  — pages/Download.tsx:700, pages/Download.tsx:887
+- `u0352` 最近更新  — pages/Download.tsx:701
+- `u0353` 最新发布  — pages/Download.tsx:702
+- `u0354` 内容列表  — pages/Download.tsx:718
+- `u0355` 搜索  — pages/Download.tsx:738
+- `u0356` 搜索失败  — pages/Download.tsx:758
+- `u0357` 内容平台没有返回结果；检查网络后重试。  — pages/Download.tsx:759
+- `u0358` 正在搜索内容…  — pages/Download.tsx:764
+- `u0359` 没有找到相关内容  — pages/Download.tsx:767
+- `u0360` 当前分类「{category}」下没有结果。  (params: category)  — pages/Download.tsx:770
+- `u0361` 换个关键词，或放宽游戏版本 / 加载器筛选。  — pages/Download.tsx:771
+- `u0362` 重置筛选  — pages/Download.tsx:782
+- `u0363` 第 {pageNumber} / {pageCount} 页 · 本页 {length} 项 · 共 {value} 个  (params: pageNumber, pageCount, length, value)  — pages/Download.tsx:801
+- `u0364` 上一页  — pages/Download.tsx:810
+- `u0365` 下一页  — pages/Download.tsx:818
+- `u0366` 兼容  — pages/Download.tsx:861
+- `u0367` 未验证  — pages/Download.tsx:863
+- `u0368` 搜索整合包…  — pages/Download.tsx:937
+- `u0369` 搜索材质包…  — pages/Download.tsx:939
+- `u0370` 搜索光影…  — pages/Download.tsx:941
+- `u0371` 搜索模组…  — pages/Download.tsx:943
+- `u0372` 与当前实例兼容  — pages/Download.tsx:1026
+- `u0373` 版本未验证  — pages/Download.tsx:1028
+- `u0374` {value} 次下载  (params: value)  — pages/Download.tsx:1035
+- `u0375` {value} 关注  (params: value)  — pages/Download.tsx:1039
+- `u0376` 安装到  — pages/Download.tsx:1060
+- `u0377` 还没有实例；先安装一个游戏版本。  — pages/Download.tsx:1063
+- `u0378` 可用版本  — pages/Download.tsx:1081, pages/Download.tsx:1083
+- `u0379` 版本列表读取失败  — pages/Download.tsx:1087
+- `u0380` 没有拿到文件清单；检查网络或换一个内容源后重试。  — pages/Download.tsx:1088
+- `u0381` 关闭弹窗，放宽筛选  — pages/Download.tsx:1101
+- `u0382` 有前置  — pages/Download.tsx:1129
+- `u0383` 复制下载链接  — pages/Download.tsx:1146
+## install
+
+- `u0384` 取消  — pages/InstallDialog.tsx:56
+- `u0385` 安装失败：  — pages/InstallDialog.tsx:132
+- `u0386` 未知错误  — pages/InstallDialog.tsx:132
+- `u0387` 安装完成 · {value} ·{value2} {value3} 秒  (params: value, value2, value3)  — pages/InstallDialog.tsx:139
+- `u0388`  · {length} 条警告  (params: length)  — pages/InstallDialog.tsx:141, pages/InstallGame.tsx:429
+- `u0389` 安装未完成，已保留断点可续传。  — pages/InstallDialog.tsx:147
+- `u0390` 准备中…  — pages/InstallDialog.tsx:153, pages/InstallGame.tsx:197
+- `u0391` {filesCompleted}/{filesTotal} 个文件 ·{value} {value2}/{value3} ·{value4} {value5} · 剩余 {value6}  (params: filesCompleted, filesTotal, value, value2, value3, value4, value5, value6)  — pages/InstallDialog.tsx:163
+- `u0392` 先选一个游戏版本  — pages/InstallGame.tsx:128
+- `u0393` 正在准备…  — pages/InstallGame.tsx:137
+- `u0394` 先选一个目标实例  — pages/InstallGame.tsx:147
+- `u0395` 安装失败  — pages/InstallGame.tsx:154
+- `u0396` 安装完成  — pages/InstallGame.tsx:165
+- `u0397` 安装未完成  — pages/InstallGame.tsx:168
+- `u0398` 没能启动安装任务  — pages/InstallGame.tsx:186
+- `u0399` 准备中  — pages/InstallGame.tsx:196
+- `u0400` 未选目标实例  — pages/InstallGame.tsx:201
+- `u0401` 安装游戏  — pages/InstallGame.tsx:206
+- `u0402` 选版本与加载器，然后开始；原版会随加载器一起装好。  — pages/InstallGame.tsx:207
+- `u0403` 返回资源下载  — pages/InstallGame.tsx:210
+- `u0404` 游戏版本  — pages/InstallGame.tsx:216, pages/InstallGame.tsx:218
+- `u0405` 正式版  — pages/InstallGame.tsx:232, pages/InstallGame.tsx:515
+- `u0406` 含快照  — pages/InstallGame.tsx:233
+- `u0407` 考古版本  — pages/InstallGame.tsx:234
+- `u0408` 搜索版本号…  — pages/InstallGame.tsx:240
+- `u0409` 搜索游戏版本  — pages/InstallGame.tsx:243
+- `u0410` 版本清单读取失败  — pages/InstallGame.tsx:251
+- `u0411` 没能拿到版本清单；检查网络与代理后重试。  — pages/InstallGame.tsx:252
+- `u0412` 重新读取  — pages/InstallGame.tsx:255
+- `u0413` 正在读取版本清单…  — pages/InstallGame.tsx:258
+- `u0414` 没有匹配的版本  — pages/InstallGame.tsx:261
+- `u0415` 没有版本号包含「{query}」的条目；换个关键词，或放宽到其它视图。  (params: query)  — pages/InstallGame.tsx:264
+- `u0416` 当前视图下没有可展示的版本。  — pages/InstallGame.tsx:265
+- `u0417` 换一个视图  — pages/InstallGame.tsx:275
+- `u0418` 安装配置  — pages/InstallGame.tsx:321
+- `u0419` 安装目标  — pages/InstallGame.tsx:323
+- `u0420` 新建实例  — pages/InstallGame.tsx:329
+- `u0421` 装入现有实例  — pages/InstallGame.tsx:330
+- `u0422` 实例名称  — pages/InstallGame.tsx:336
+- `u0423` 例如：1.20.1 生存  — pages/InstallGame.tsx:338
+- `u0424` 最大内存（MB）  — pages/InstallGame.tsx:342
+- `u0425` 装完可以在实例设置里再改  — pages/InstallGame.tsx:348
+- `u0426` 目标实例  — pages/InstallGame.tsx:353
+- `u0427` 加载器与版本  — pages/InstallGame.tsx:368
+- `u0428` 先在左侧选一个游戏版本。  — pages/InstallGame.tsx:382
+- `u0429` 剩余 {value}  (params: value)  — pages/InstallGame.tsx:398
+- `u0430` 等待进度数据  — pages/InstallGame.tsx:402
+- `u0431` {filesCompleted}/{filesTotal} 个文件  (params: filesCompleted, filesTotal)  — pages/InstallGame.tsx:407
+- `u0432` 安装失败：{failure}。已下载的文件会保留，检查网络或镜像后重试。  (params: failure)  — pages/InstallGame.tsx:419
+- `u0433` 安装完成 · {value} · {value2} 秒  (params: value, value2)  — pages/InstallGame.tsx:426
+- `u0434` 将安装   — pages/InstallGame.tsx:438
+- `u0435` 先在左侧选择一个游戏版本  — pages/InstallGame.tsx:451
+- `u0436` 选好后这里显示安装摘要。  — pages/InstallGame.tsx:457
+- `u0437` 安装过程中可以切到别的页面，回来还能看到进度。  — pages/InstallGame.tsx:466
+- `u0438` 文件全部来自官方源与镜像，逐个校验。  — pages/InstallGame.tsx:467
+- `u0439` 安装中…  — pages/InstallGame.tsx:471
+- `u0440` 重试安装  — pages/InstallGame.tsx:475
+- `u0441` 查看实例  — pages/InstallGame.tsx:483
+- `u0442` 开始安装  — pages/InstallGame.tsx:492
+- `u0443` 已失传  — pages/InstallGame.tsx:513
+- `u0444` 快照  — pages/InstallGame.tsx:516
+- `u0445` 旧版  — pages/InstallGame.tsx:517
+## settings
+
+- `u0446` 设置  — pages/Settings.tsx:249
+- `u0447` 改动即时生效并保存在本机；左侧分区可直达。  — pages/Settings.tsx:250
+- `u0448` 设置分区  — pages/Settings.tsx:253
+- `u0449` 恢复默认外观？  — pages/Settings.tsx:327
+- `u0450` 主题色、背景、字体、圆角、密度与动效回到出厂值；不影响实例与账户，且无法撤销。  — pages/Settings.tsx:329
+- `u0451` 恢复默认外观  — pages/Settings.tsx:330, pages/Settings.tsx:612
+- `u0452` 主题色  — pages/Settings.tsx:341
+- `u0453` 只影响强调色（主按钮、焦点环、选中条与进度条）。  — pages/Settings.tsx:342
+- `u0454` 取色方式  — pages/Settings.tsx:343
+- `u0455` 预设或自定义取色  — pages/Settings.tsx:343
+- `u0456` 预设  — pages/Settings.tsx:348
+- `u0457` 自定义  — pages/Settings.tsx:349
+- `u0458` 跟随系统  — pages/Settings.tsx:350
+- `u0459` 自定义主题色  — pages/Settings.tsx:381
+- `u0460` HEX 颜色值  — pages/Settings.tsx:384
+- `u0461` 正在使用系统强调色  — pages/Settings.tsx:402
+- `u0462` （仅 Windows；其它平台回退默认色）  — pages/Settings.tsx:404
+- `u0463` 明暗模式  — pages/Settings.tsx:410
+- `u0464` 界面配色  — pages/Settings.tsx:411
+- `u0465` 跟随系统外观实时切换  — pages/Settings.tsx:411
+- `u0466` 浅色  — pages/Settings.tsx:416
+- `u0467` 深色  — pages/Settings.tsx:417
+- `u0468` 跟随  — pages/Settings.tsx:418
+- `u0469` 信息密度与动效  — pages/Settings.tsx:425
+- `u0470` 列表与卡片间距  — pages/Settings.tsx:426
+- `u0471` 紧凑模式一屏多看几行  — pages/Settings.tsx:426
+- `u0472` 宽松  — pages/Settings.tsx:431
+- `u0473` 紧凑  — pages/Settings.tsx:432
+- `u0474` 启用动效  — pages/Settings.tsx:437
+- `u0475` 页面切换与元素过渡；关闭后零动画  — pages/Settings.tsx:438
+- `u0476` 背景壁纸  — pages/Settings.tsx:445
+- `u0477` 背景来源  — pages/Settings.tsx:446
+- `u0478` 只在内容区空隙可见  — pages/Settings.tsx:446
+- `u0479` 无  — pages/Settings.tsx:451
+- `u0480` 内置  — pages/Settings.tsx:452
+- `u0481` 本地图片  — pages/Settings.tsx:453
+- `u0482` 网络图片  — pages/Settings.tsx:454
+- `u0483` 图片路径  — pages/Settings.tsx:484
+- `u0484` 点击右侧按钮选择图片…  — pages/Settings.tsx:486
+- `u0485` 选择背景图片  — pages/Settings.tsx:495
+- `u0486` 选择图片  — pages/Settings.tsx:499
+- `u0487` 图片 URL  — pages/Settings.tsx:513
+- `u0488` 背景遮暗  — pages/Settings.tsx:532
+- `u0489` 背景模糊  — pages/Settings.tsx:541
+- `u0490` 字体  — pages/Settings.tsx:554
+- `u0491` 界面字体  — pages/Settings.tsx:556
+- `u0492` 字号缩放  — pages/Settings.tsx:567
+- `u0493` 形状与导航  — pages/Settings.tsx:578
+- `u0494` 圆角缩放  — pages/Settings.tsx:580
+- `u0495` 侧栏样式  — pages/Settings.tsx:588
+- `u0496` 紧凑模式只留图标  — pages/Settings.tsx:588
+- `u0497` 带文字  — pages/Settings.tsx:593
+- `u0498` 纯图标  — pages/Settings.tsx:594
+- `u0499` 危险操作  — pages/Settings.tsx:603
+- `u0500` 会覆盖当前外观，无法撤销；实例与账户不受影响。  — pages/Settings.tsx:604
+- `u0501` 重置全部外观项  — pages/Settings.tsx:608
+- `u0502` 主题色、背景、字体、圆角、密度与动效回到出厂值。  — pages/Settings.tsx:609
+- `u0503` 新实例默认值已保存  — pages/Settings.tsx:684
+- `u0504` 新实例默认值  — pages/Settings.tsx:695
+- `u0505` 只在创建实例时应用，不会改动已有实例。  — pages/Settings.tsx:696
+- `u0506` 默认内存 (MB)  — pages/Settings.tsx:698
+- `u0507` 隔离策略  — pages/Settings.tsx:706
+- `u0508` 独立目录让多实例互不干扰；共享则共用游戏根目录  — pages/Settings.tsx:706
+- `u0509` 独立  — pages/Settings.tsx:711, pages/Settings.tsx:756
+- `u0510` 共享  — pages/Settings.tsx:712, pages/Settings.tsx:756
+- `u0511` 默认窗口宽  — pages/Settings.tsx:718
+- `u0512` 默认窗口高  — pages/Settings.tsx:724
+- `u0513` 默认额外 JVM 参数（每行一条）  — pages/Settings.tsx:731
+- `u0514` 默认额外游戏参数（每行一条）  — pages/Settings.tsx:738
+- `u0515` 保存默认值  — pages/Settings.tsx:751
+- `u0516` 当前生效：  — pages/Settings.tsx:755
+- `u0517` 选择游戏目录（.minecraft）  — pages/Settings.tsx:801
+- `u0518` 已加入游戏目录清单  — pages/Settings.tsx:807, pages/Settings.tsx:904
+- `u0519` 已从清单移除  — pages/Settings.tsx:820
+- `u0520` 已切换游戏目录，Core 已重启  — pages/Settings.tsx:833
+- `u0521` 同时只有一个目录生效；切换会  — pages/Settings.tsx:846
+- `u0522` 重启 Core  — pages/Settings.tsx:846
+- `u0523` （游戏在跑时不允许）。  — pages/Settings.tsx:846
+- `u0524` 读取中…  — pages/Settings.tsx:849, pages/Settings.tsx:1146, pages/Settings.tsx:1278
+- `u0525` 生效  — pages/Settings.tsx:857
+- `u0526` 平台默认  — pages/Settings.tsx:858
+- `u0527` {versionCount} 个版本  (params: versionCount)  — pages/Settings.tsx:859
+- `u0528` 目录不存在  — pages/Settings.tsx:860
+- `u0529` 切换  — pages/Settings.tsx:872
+- `u0530` 移除  — pages/Settings.tsx:882
+- `u0531` 添加目录…  — pages/Settings.tsx:898
+- `u0532` 官方启动器  — pages/Settings.tsx:955
+- `u0533` 从其它启动器导入  — pages/Settings.tsx:961
+- `u0534` 只读取目录结构，  — pages/Settings.tsx:963
+- `u0535` 不会读取或导入账号与令牌  — pages/Settings.tsx:963
+- `u0536` 扫描中…  — pages/Settings.tsx:966
+- `u0537` 这台机器上没找到其它启动器的数据目录。  — pages/Settings.tsx:968
+- `u0538` {instanceCount} 个实例  (params: instanceCount)  — pages/Settings.tsx:976
+- `u0539` 没找到可用游戏目录  — pages/Settings.tsx:981
+- `u0540` 加入清单：{dir}  (params: dir)  — pages/Settings.tsx:991
+- `u0541` 核心进程  — pages/Settings.tsx:1017
+- `u0542` 运行状态  — pages/Settings.tsx:1020
+- `u0543` Core {coreVersion} · 协议 {protocol}  (params: coreVersion, protocol)  — pages/Settings.tsx:1020
+- `u0544` 已连接 · PID {pid} · :{port}  (params: pid, port)  — pages/Settings.tsx:1022
+- `u0545` 数据锁  — pages/Settings.tsx:1025
+- `u0546` 同一配置目录同时只允许一个 Core 运行  — pages/Settings.tsx:1025
+- `u0547` 已持有  — pages/Settings.tsx:1026
+- `u0548` 未持有  — pages/Settings.tsx:1026
+- `u0549` 能力  — pages/Settings.tsx:1028
+- `u0550` Core 自报的功能标签  — pages/Settings.tsx:1028
+- `u0551` Core 未连接  — pages/Settings.tsx:1040
+- `u0552` 设置暂时不可用；启动器会自动重连。  — pages/Settings.tsx:1041
+- `u0553` 正在连接 Core…  — pages/Settings.tsx:1046
+- `u0554` 游戏目录  — pages/Settings.tsx:1051
+- `u0555` 配置目录  — pages/Settings.tsx:1056
+- `u0556` 位置  — pages/Settings.tsx:1058
+- `u0557` 便携模式  — pages/Settings.tsx:1059
+- `u0558` 在程序目录放 portable.txt 即启用  — pages/Settings.tsx:1059
+- `u0559` 账号、实例、日志与数据锁都在这里，与游戏文件完全分离。  — pages/Settings.tsx:1061
+- `u0560` 游戏意外退出  — pages/Settings.tsx:1080
+- `u0561` 退出时自动弹出排查面板  — pages/Settings.tsx:1084
+- `u0562` 识别到异常退出后，把崩溃报告、日志、Java、内存与模组检查一次给全  — pages/Settings.tsx:1085
+- `u0563` 正常退出与手动停止不会弹出；关掉不影响崩溃诊断。  — pages/Settings.tsx:1087
+- `u0564` 下载源策略  — pages/Settings.tsx:1114
+- `u0565` 收起镜像映射明细  — pages/Settings.tsx:1132
+- `u0566` 展开镜像映射明细（{length} 条）  (params: length)  — pages/Settings.tsx:1133
+- `u0567` 下载引擎  — pages/Settings.tsx:1148
+- `u0568` 每个文件独立校验，失败可续传  — pages/Settings.tsx:1148
+- `u0569` 多线程 · 断点续传 · SHA1  — pages/Settings.tsx:1149
+- `u0570` 镜像顺序由候选回退决定，本页只读。用 CurseForge 官方接口需提供 API Key：环境变量{value}  (params: value)  — pages/Settings.tsx:1152
+- `u0571` 或配置项{value}  (params: value)  — pages/Settings.tsx:1153
+- `u0572` ，重启生效。  — pages/Settings.tsx:1154
+- `u0573` 运行时能力  — pages/Settings.tsx:1160
+- `u0574` （显式关闭代理）  — pages/Settings.tsx:1176
+- `u0575` 启动参数 -Ddendrite.httpProxy{suffix}  (params: suffix)  — pages/Settings.tsx:1179
+- `u0576` 本页配置{suffix}  (params: suffix)  — pages/Settings.tsx:1181
+- `u0577` 未配置  — pages/Settings.tsx:1183, pages/Settings.tsx:1496
+- `u0578` 环境变量 {value}{suffix}  (params: value, suffix)  — pages/Settings.tsx:1186
+- `u0579` 已清除代理配置  — pages/Settings.tsx:1231
+- `u0580` 代理设置已保存  — pages/Settings.tsx:1231
+- `u0581` 出站代理  — pages/Settings.tsx:1242
+- `u0582` 代理地址  — pages/Settings.tsx:1244
+- `u0583` host:port · http://host:port · socks5://host:port；留空 = 直连，none = 显式关闭  — pages/Settings.tsx:1245
+- `u0584` 保存  — pages/Settings.tsx:1260, pages/Settings.tsx:1488
+- `u0585` 清除  — pages/Settings.tsx:1268
+- `u0586` 实际生效  — pages/Settings.tsx:1273
+- `u0587` Core 当前实际使用  — pages/Settings.tsx:1273
+- `u0588` 读取失败  — pages/Settings.tsx:1277
+- `u0589` 直连  — pages/Settings.tsx:1280
+- `u0590` 来源  — pages/Settings.tsx:1285
+- `u0591` 优先级：启动参数 > 环境变量 > 本页配置  — pages/Settings.tsx:1285
+- `u0592` 新建连接立即生效，已有连接重启后生效；回环地址永远直连，不支持用户名密码。  — pages/Settings.tsx:1298
+- `u0593` 诊断  — pages/Settings.tsx:1322
+- `u0594` 崩溃诊断  — pages/Settings.tsx:1324
+- `u0595` 用日志或示例样本诊断崩溃原因。  — pages/Settings.tsx:1325
+- `u0596` 打开崩溃诊断  — pages/Settings.tsx:1328
+- `u0597` 账户  — pages/Settings.tsx:1346
+- `u0598` 当前账户  — pages/Settings.tsx:1348
+- `u0599` 共 {length} 个账户；令牌由 Core 保管。  (params: length)  — pages/Settings.tsx:1351
+- `u0600` 还没有账户；在账户页添加离线、微软或外置认证账户。  — pages/Settings.tsx:1352
+- `u0601` 未登录  — pages/Settings.tsx:1357
+- `u0602` 管理账户  — pages/Settings.tsx:1360
+- `u0603` 版本与许可  — pages/Settings.tsx:1379
+- `u0604` 启动器版本  — pages/Settings.tsx:1381
+- `u0605` {coreVersion} · 协议 {protocol} · PID {pid}  (params: coreVersion, protocol, pid)  — pages/Settings.tsx:1386
+- `u0606` 未连接（标题栏状态胶囊可重试）  — pages/Settings.tsx:1387
+- `u0607` 应用许可  — pages/Settings.tsx:1391
+- `u0608` AGPL-3.0-only · 非官方启动器，与 Mojang / Microsoft 无隶属关系  — pages/Settings.tsx:1391
+- `u0609` 第三方素材  — pages/Settings.tsx:1393
+- `u0610` 加载器图标与默认皮肤来自 HMCL（GPLv3 · Copyright (C) huangyuhui and contributors）  — pages/Settings.tsx:1394
+- `u0611` 完整关于与许可  — pages/Settings.tsx:1399
+- `u0612` 服务条款  — pages/Settings.tsx:1402
+- `u0613` Azure 应用 ID 已保存  — pages/Settings.tsx:1459
+- `u0614` 已清除 Azure 应用 ID  — pages/Settings.tsx:1460
+- `u0615` 微软正版登录（Azure 应用 ID）  — pages/Settings.tsx:1474
+- `u0616` 应用程序(客户端) ID  — pages/Settings.tsx:1476
+- `u0617` Azure 门户注册的公共客户端应用（GUID）  — pages/Settings.tsx:1477
+- `u0618` 状态  — pages/Settings.tsx:1495
+- `u0619` 已配置（来源 {value}）  (params: value)  — pages/Settings.tsx:1496
+- `u0620` 收起注册步骤  — pages/Settings.tsx:1513
+- `u0621` 如何注册？  — pages/Settings.tsx:1513
+- `u0622` 第二条前提很难满足  — pages/Settings.tsx:1521
+- `u0623` ：Minecraft 服务只承认在  — pages/Settings.tsx:1521
+- `u0624` Xbox 开发者计划（ID@Xbox）  — pages/Settings.tsx:1522
+- `u0625` 里获批的应用；自己注册的应用即使配置全对， 登录最后一步也会被拒（  — pages/Settings.tsx:1522
+- `u0626` 打开  — pages/Settings.tsx:1528
+- `u0627` ，进 「Microsoft Entra ID」→「应用注册」→「新注册」。  — pages/Settings.tsx:1528
+- `u0628` 支持的账户类型选最后一个：  — pages/Settings.tsx:1532
+- `u0629` 「仅个人 Microsoft 账户」  — pages/Settings.tsx:1532
+- `u0630` （选成"组织目录"会拿不到 Xbox 身份）。  — pages/Settings.tsx:1533
+- `u0631` 重定向 URI 平台选  — pages/Settings.tsx:1536
+- `u0632` 「移动和桌面应用程序」  — pages/Settings.tsx:1536
+- `u0633` ，值填  — pages/Settings.tsx:1536
+- `u0634` 「身份验证」页勾上  — pages/Settings.tsx:1540
+- `u0635` 「允许公共客户端流」  — pages/Settings.tsx:1540
+- `u0636` ，否则会回 AADSTS7000218。  — pages/Settings.tsx:1540
+- `u0637` 复制「应用程序(客户端) ID」填到上面的输入框。  — pages/Settings.tsx:1544
+- `u0638` 申请 Xbox 开发者计划并通过  — pages/Settings.tsx:1547
+- `u0639` （这一步才是真正的门槛）：到 「Xbox 开发者计划」注册，签署 NDA、准备一个可用于提交的游戏条目，获批后  — pages/Settings.tsx:1547
+- `u0640` 才会对你的应用生效。  — pages/Settings.tsx:1549
+- `u0641` Xbox 开发者计划  — pages/Settings.tsx:1558
+- `u0642` 应用注册说明（AppRegInfo）  — pages/Settings.tsx:1565
+- `u0643` Azure 门户  — pages/Settings.tsx:1572
+- `u0644` 旧方案已被微软拦停，只支持自建应用；也可用环境变量{value}  (params: value)  — pages/Settings.tsx:1579
+## settingsJava
+
+- `u0645` 已找到 {length} 个 Java 运行时  (params: length)  — pages/JavaSettings.tsx:86
+- `u0646` 未找到 Java 运行时  — pages/JavaSettings.tsx:87
+- `u0647` 默认 Java 已切换  — pages/JavaSettings.tsx:131
+- `u0648` 已恢复自动选择  — pages/JavaSettings.tsx:131
+- `u0649` 切换默认 Java 失败：{value}  (params: value)  — pages/JavaSettings.tsx:133
+- `u0650` Java 运行环境  — pages/JavaSettings.tsx:144
+- `u0651` 重新扫描 Java  — pages/JavaSettings.tsx:147
+- `u0652` 正在检测本机 Java…  — pages/JavaSettings.tsx:155
+- `u0653` 无法读取本机 Java  — pages/JavaSettings.tsx:160
+- `u0654` 扫描 JAVA_HOME、PATH 与注册表时出错；重试会重新检测。  — pages/JavaSettings.tsx:161
+- `u0655` 未找到 Java  — pages/JavaSettings.tsx:168
+- `u0656` 游戏启动前需要一个 Java 运行时。  — pages/JavaSettings.tsx:169
+- `u0657` 下载 Java  — pages/JavaSettings.tsx:172, pages/JavaSettings.tsx:455, pages/JavaSettings.tsx:461
+- `u0658` 默认 Java  — pages/JavaSettings.tsx:181, pages/JavaSettings.tsx:282
+- `u0659` 读取中…  — pages/JavaSettings.tsx:183
+- `u0660` 自动选择 = 按目标游戏版本匹配；实例单独指定时以实例为准。  — pages/JavaSettings.tsx:196
+- `u0661` 已安装  — pages/JavaSettings.tsx:209
+- `u0662` 个  — pages/JavaSettings.tsx:209
+- `u0663` 下载 Java…  — pages/JavaSettings.tsx:216
+- `u0664` 已安装的 Java 运行时  — pages/JavaSettings.tsx:221
+- `u0665` 已删除 Java {majorVersion}  (params: majorVersion)  — pages/JavaSettings.tsx:231
+- `u0666` 这个 Java 不是启动器安装的，不能删除  — pages/JavaSettings.tsx:234
+- `u0667` 删除失败：{value}  (params: value)  — pages/JavaSettings.tsx:237
+- `u0668` 自动选择（推荐）  — pages/JavaSettings.tsx:291
+- `u0669` 已失效的 Java（不在已安装列表）  — pages/JavaSettings.tsx:293
+- `u0670` 启动器安装  — pages/JavaSettings.tsx:335
+- `u0671` 32 位  — pages/JavaSettings.tsx:337
+- `u0672` 删除 Java {majorVersion}  (params: majorVersion)  — pages/JavaSettings.tsx:345
+- `u0673` 系统安装的 Java 不会被启动器删除  — pages/JavaSettings.tsx:347
+- `u0674` 准备安装…  — pages/JavaSettings.tsx:406
+- `u0675` Java {majorVersion} 安装完成  (params: majorVersion)  — pages/JavaSettings.tsx:422
+- `u0676` 安装失败  — pages/JavaSettings.tsx:427
+- `u0677` 已取消下载  — pages/JavaSettings.tsx:430
+- `u0678` 安装失败：{value}  (params: value)  — pages/JavaSettings.tsx:443
+- `u0679` 官方 Eclipse Temurin（Adoptium）  — pages/JavaSettings.tsx:462
+- `u0680` 关闭  — pages/JavaSettings.tsx:464
+- `u0681` 正在读取官方版本清单…  — pages/JavaSettings.tsx:468
+- `u0682` 取不到 Java 下载清单  — pages/JavaSettings.tsx:472
+- `u0683` 官方接口没有返回可用版本；检查网络或「下载与网络」里的出站代理后重试。  — pages/JavaSettings.tsx:473
+- `u0684` 取消  — pages/JavaSettings.tsx:510
+- `u0685` 已就绪  — pages/JavaSettings.tsx:515
+- `u0686` 安装  — pages/JavaSettings.tsx:524
+- `u0687` 装到启动器目录，装完立即可用  — pages/JavaSettings.tsx:533
+- `u0688` 刷新清单  — pages/JavaSettings.tsx:541
+## accounts
+
+- `u0689` 添加离线账户  — pages/Accounts.tsx:63, pages/Accounts.tsx:240, pages/Accounts.tsx:267
+- `u0690` UUID 由用户名派生，与官方启动器规则一致。  — pages/Accounts.tsx:64
+- `u0691` 用户名  — pages/Accounts.tsx:69
+- `u0692` 取消  — pages/Accounts.tsx:78, pages/Accounts.tsx:127, pages/Accounts.tsx:208
+- `u0693` 添加  — pages/Accounts.tsx:80
+- `u0694` 用户名不能为空  — pages/Accounts.tsx:86
+- `u0695` 已添加 {name}  (params: name)  — pages/Accounts.tsx:91
+- `u0696` 添加失败：{value}  (params: value)  — pages/Accounts.tsx:94
+- `u0697` 添加外置认证服务器  — pages/Accounts.tsx:104
+- `u0698` Yggdrasil API Root（authlib-injector 接口地址）。  — pages/Accounts.tsx:105
+- `u0699` 显示名（可选）  — pages/Accounts.tsx:118
+- `u0700` 留空自动读取服务器名称  — pages/Accounts.tsx:119
+- `u0701` 登记时会联网探测服务器元数据。  — pages/Accounts.tsx:123
+- `u0702` 登记服务器  — pages/Accounts.tsx:129
+- `u0703` 请输入以 http(s):// 开头的 API Root  — pages/Accounts.tsx:135
+- `u0704` 已登记 {name}  (params: name)  — pages/Accounts.tsx:140
+- `u0705` 登记失败：{value}  (params: value)  — pages/Accounts.tsx:143
+- `u0706` 微软正版登录  — pages/Accounts.tsx:161, pages/Accounts.tsx:243, pages/Accounts.tsx:262
+- `u0707` 标准 OAuth 两种流程：浏览器登录完成后自动回到启动器，不用复制任何东西。  — pages/Accounts.tsx:162
+- `u0708` 欢迎，{username}  (params: username)  — pages/Accounts.tsx:167, pages/Accounts.tsx:220
+- `u0709` 关闭  — pages/Accounts.tsx:173
+- `u0710` 登录 {name}  (params: name)  — pages/Accounts.tsx:180
+- `u0711` 用户名 / 邮箱  — pages/Accounts.tsx:186
+- `u0712` 密码  — pages/Accounts.tsx:193
+- `u0713` 密码只发送给该服务器；令牌由 Core 保管，界面不会显示。没有账号？  — pages/Accounts.tsx:200
+- `u0714` 前往注册  — pages/Accounts.tsx:202
+- `u0715` 登录  — pages/Accounts.tsx:210, pages/Accounts.tsx:333
+- `u0716` 请填写用户名与密码  — pages/Accounts.tsx:215
+- `u0717` 登录失败：{value}  (params: value)  — pages/Accounts.tsx:223
+- `u0718` 账户  — pages/Accounts.tsx:232
+- `u0719` 微软正版、离线账户与外置认证；令牌只在 Core 内。  — pages/Accounts.tsx:233
+- `u0720` 添加认证服务器  — pages/Accounts.tsx:237, pages/Accounts.tsx:308
+- `u0721` 账户列表  — pages/Accounts.tsx:251
+- `u0722` 当前使用的账户决定启动游戏时的身份与皮肤。  — pages/Accounts.tsx:253
+- `u0723` 还没有账户  — pages/Accounts.tsx:258
+- `u0724` 微软账号可用正版皮肤与联机；离线账户也能存档与联机。  — pages/Accounts.tsx:259
+- `u0725` 已刷新 {username} 的令牌  (params: username)  — pages/Accounts.tsx:281
+- `u0726` 刷新失败：{value}  (params: value)  — pages/Accounts.tsx:284
+- `u0727` 外置认证服务器  — pages/Accounts.tsx:296
+- `u0728` authlib-injector 站点（如 LittleSkin）：登记后可用该站账号登录。  — pages/Accounts.tsx:298
+- `u0729` 正在读取已登记的认证服务器…  — pages/Accounts.tsx:301
+- `u0730` 尚未登记服务器  — pages/Accounts.tsx:304
+- `u0731` 登记 LittleSkin 等站点的 API Root，即可用该站账号登录。  — pages/Accounts.tsx:305
+- `u0732` 可达  — pages/Accounts.tsx:323
+- `u0733` 不可达  — pages/Accounts.tsx:325
+- `u0734` 移除服务器  — pages/Accounts.tsx:337
+- `u0735` 移除 {name}  (params: name)  — pages/Accounts.tsx:341
+- `u0736` 只移除登记信息，不影响已登录的账户。  — pages/Accounts.tsx:342
+- `u0737` 移除  — pages/Accounts.tsx:343, pages/Accounts.tsx:724, pages/Accounts.tsx:730
+- `u0738` 准备就绪，点「开始登录」会打开浏览器。  — pages/Accounts.tsx:378
+- `u0739` 已在浏览器打开微软登录页：登录完成后会自动回到启动器，不用复制任何东西。  — pages/Accounts.tsx:408
+- `u0740` 没能自动打开浏览器，请手动点「重新打开」  — pages/Accounts.tsx:411
+- `u0741` 在浏览器里打开下面的地址，输入代码 {value}。  (params: value)  — pages/Accounts.tsx:418
+- `u0742` 正在登录…  — pages/Accounts.tsx:424
+- `u0743` 登录成功。  — pages/Accounts.tsx:429
+- `u0744` 登录失败  — pages/Accounts.tsx:435
+- `u0745` 正在获取设备码…  — pages/Accounts.tsx:449
+- `u0746` 正在启动本机回调端口…  — pages/Accounts.tsx:449
+- `u0747` 正在读取登录配置…  — pages/Accounts.tsx:460
+- `u0748` 还没有配置 Azure 应用 ID；微软已拦停旧做法，必须用自建应用，且需 Xbox 开发者计划获批。  — pages/Accounts.tsx:471
+- `u0749` 注册一个 Azure 应用（6 步）  — pages/Accounts.tsx:474
+- `u0750` 打开  — pages/Accounts.tsx:477
+- `u0751` → 「Microsoft Entra ID」→ 「应用注册」→「新注册」。  — pages/Accounts.tsx:477
+- `u0752` 支持的账户类型选最后一个：  — pages/Accounts.tsx:481
+- `u0753` 仅个人 Microsoft 账户  — pages/Accounts.tsx:481
+- `u0754` （选错会拿不到 Xbox 身份）。  — pages/Accounts.tsx:482
+- `u0755` 重定向 URI 平台选  — pages/Accounts.tsx:485
+- `u0756` 「移动和桌面应用程序」  — pages/Accounts.tsx:485
+- `u0757` ，填  — pages/Accounts.tsx:485
+- `u0758` 「身份验证」页把  — pages/Accounts.tsx:489
+- `u0759` 「允许公共客户端流」  — pages/Accounts.tsx:489
+- `u0760` 勾上（不勾会回 AADSTS7000218）。  — pages/Accounts.tsx:489
+- `u0761` 申请 Xbox 开发者计划（ID@Xbox）并通过  — pages/Accounts.tsx:493
+- `u0762` —— 这一步才决定  — pages/Accounts.tsx:493
+- `u0763` 能不能用；没获批时登录会止步于  — pages/Accounts.tsx:494
+- `u0764` 把「应用程序(客户端) ID」这串 GUID 填到 设置 → 账户。  — pages/Accounts.tsx:497
+- `u0765` Xbox 开发者计划  — pages/Accounts.tsx:507
+- `u0766` 应用注册说明  — pages/Accounts.tsx:514, pages/Accounts.tsx:641
+- `u0767` Azure 门户  — pages/Accounts.tsx:521
+- `u0768` 未获批前，离线账户与外置认证照常可用（只是没有正版皮肤）。  — pages/Accounts.tsx:526
+- `u0769` 去设置里填写  — pages/Accounts.tsx:529
+- `u0770` 本机自动回调（推荐）  — pages/Accounts.tsx:547
+- `u0771` 浏览器登录完自动回来，不用抄任何东西  — pages/Accounts.tsx:549
+- `u0772` 设备码  — pages/Accounts.tsx:559
+- `u0773` 浏览器里输入短码；本机回调被拦时用这个  — pages/Accounts.tsx:561
+- `u0774` 在浏览器里输入这个代码  — pages/Accounts.tsx:574
+- `u0775` 设备码已复制  — pages/Accounts.tsx:583
+- `u0776` 复制失败，请手动选择文本  — pages/Accounts.tsx:584
+- `u0777` 复制代码  — pages/Accounts.tsx:587
+- `u0778` 打开 {value}  (params: value)  — pages/Accounts.tsx:595
+- `u0779` 登录页地址（没自动打开就点右边）  — pages/Accounts.tsx:604
+- `u0780` 重新打开  — pages/Accounts.tsx:612
+- `u0781` 去看 Xbox 开发者计划  — pages/Accounts.tsx:634
+- `u0782` 等待浏览器完成授权…（最多等 5 分钟）  — pages/Accounts.tsx:649
+- `u0783` 令牌只保存在本机 Core 内；登录状态到期会自动续期。  — pages/Accounts.tsx:650
+- `u0784` 重试  — pages/Accounts.tsx:662
+- `u0785` 开始登录  — pages/Accounts.tsx:662
+- `u0786` 当前使用  — pages/Accounts.tsx:695
+- `u0787` 令牌失效  — pages/Accounts.tsx:696
+- `u0788` 已切换到 {username}  (params: username)  — pages/Accounts.tsx:712
+- `u0789` 切换失败：{value}  (params: value)  — pages/Accounts.tsx:713
+- `u0790` 设为主用  — pages/Accounts.tsx:716
+- `u0791` 刷新令牌  — pages/Accounts.tsx:720
+- `u0792` 移除账户 {username}  (params: username)  — pages/Accounts.tsx:728
+- `u0793` 只移除启动器里的登录信息，不影响服务器上的账号。  — pages/Accounts.tsx:729
+- `u0794` 移除失败：{value}  (params: value)  — pages/Accounts.tsx:737
+## crash
+
+- `u0795` 分析失败：{value}  (params: value)  — pages/Crash.tsx:78
+- `u0796` 崩溃诊断  — pages/Crash.tsx:86
+- `u0797` 把日志交给决策树，得到原因与可执行动作。  — pages/Crash.tsx:87
+- `u0798` 崩溃日志  — pages/Crash.tsx:91, pages/Crash.tsx:111
+- `u0799` 示例崩溃样本  — pages/Crash.tsx:92
+- `u0800` 把游戏日志或崩溃报告的最后一段粘贴到这里…  — pages/Crash.tsx:112
+- `u0801` {value} 字符  (params: value)  — pages/Crash.tsx:117
+- `u0802` 开始分析  — pages/Crash.tsx:124
+- `u0803` 分析结果  — pages/Crash.tsx:129
+- `u0804` 分析失败  — pages/Crash.tsx:132
+- `u0805` 日志没能交给决策树；确认日志不为空后重试。  — pages/Crash.tsx:133
+- `u0806` 重新分析  — pages/Crash.tsx:136
+- `u0807` 正在按决策树分析日志…  — pages/Crash.tsx:140
+- `u0808` 还没有分析结果  — pages/Crash.tsx:144
+- `u0809` 左侧选示例样本，或粘贴日志，然后点「开始分析」。  — pages/Crash.tsx:145
+- `u0810` 分析当前日志  — pages/Crash.tsx:148
+- `u0811` 主结论  — pages/Crash.tsx:159
+- `u0812` 引擎  — pages/Crash.tsx:163
+- `u0813` 耗时  — pages/Crash.tsx:167
+- `u0814` 条结论  — pages/Crash.tsx:171
+- `u0815` 堆栈关键词  — pages/Crash.tsx:181
+- `u0816` 置信度  — pages/Crash.tsx:225
+- `u0817` 判定路径  — pages/Crash.tsx:236
+- `u0818` 证据  — pages/Crash.tsx:250
+- `u0819`  · 第   — pages/Crash.tsx:253
+- `u0820` 行  — pages/Crash.tsx:254
+## exitReport
+
+- `u0821` 游戏意外退出  — pages/ExitReport.tsx:72
+- `u0822` 知道了  — pages/ExitReport.tsx:77
+- `u0823` 重新启动  — pages/ExitReport.tsx:79
+- `u0824` 这次没有生成{label}（可能是启动阶段就失败了）  (params: label)  — pages/ExitReport.tsx:125
+- `u0825` 打不开{label}：{value}  (params: label, value)  — pages/ExitReport.tsx:131
+- `u0826` 模组检查失败：{value}  (params: value)  — pages/ExitReport.tsx:139
+- `u0827` 实例：{instanceId}  (params: instanceId)  — pages/ExitReport.tsx:145
+- `u0828` 游戏版本：{value}{value2}  (params: value, value2)  — pages/ExitReport.tsx:146
+- `u0829` 退出码：{value}  (params: value)  — pages/ExitReport.tsx:147
+- `u0830` 运行时长：{value}  (params: value)  — pages/ExitReport.tsx:148
+- `u0831` 主结论：{title}（{ruleId}，置信度 {value}%）  (params: title, ruleId, value)  — pages/ExitReport.tsx:149
+- `u0832` 主结论：未识别出崩溃模式  — pages/ExitReport.tsx:149
+- `u0833` 建议：{advice}  (params: advice)  — pages/ExitReport.tsx:150
+- `u0834` 崩溃报告：{crashReportPath}  (params: crashReportPath)  — pages/ExitReport.tsx:151
+- `u0835` 游戏日志：{lastLogPath}  (params: lastLogPath)  — pages/ExitReport.tsx:152
+- `u0836` 排查摘要已复制，可直接贴到社区求助  — pages/ExitReport.tsx:156
+- `u0837` 复制失败（剪贴板权限）  — pages/ExitReport.tsx:158
+- `u0838` 退出码  — pages/ExitReport.tsx:166
+- `u0839` 运行时长  — pages/ExitReport.tsx:167
+- `u0840` 版本  — pages/ExitReport.tsx:169
+- `u0841` 内存上限  — pages/ExitReport.tsx:176
+- `u0842` {ruleId} · 置信度 {value}%  (params: ruleId, value)  — pages/ExitReport.tsx:188
+- `u0843` 没有识别出已知崩溃模式  — pages/ExitReport.tsx:211
+- `u0844` 这不等于没问题：先打开日志看最后的报错，或用「崩溃诊断」分析整段栈。  — pages/ExitReport.tsx:214
+- `u0845` 排查选项  — pages/ExitReport.tsx:219
+- `u0846` 崩溃诊断  — pages/ExitReport.tsx:223
+- `u0847` 把本次日志带进决策树，列出可解释的结论  — pages/ExitReport.tsx:224
+- `u0848` 看游戏日志  — pages/ExitReport.tsx:229
+- `u0849` 回到主页展开控制台，看最后几十行  — pages/ExitReport.tsx:230
+- `u0850` 打开日志文件  — pages/ExitReport.tsx:235
+- `u0851` 在资源管理器中定位  — pages/ExitReport.tsx:236
+- `u0852` 本次没有生成日志  — pages/ExitReport.tsx:236
+- `u0853` 日志文件  — pages/ExitReport.tsx:238
+- `u0854` 打开崩溃报告  — pages/ExitReport.tsx:242
+- `u0855` 官方崩溃报告，含完整栈  — pages/ExitReport.tsx:243
+- `u0856` 本次没有生成崩溃报告  — pages/ExitReport.tsx:243
+- `u0857` 崩溃报告  — pages/ExitReport.tsx:245
+- `u0858` 检查 Java  — pages/ExitReport.tsx:249
+- `u0859` 实例已指定 Java，可换一个  — pages/ExitReport.tsx:250
+- `u0860` 当前为自动选择，可设默认  — pages/ExitReport.tsx:250
+- `u0861` 检查模组冲突  — pages/ExitReport.tsx:255
+- `u0862` 缺前置 / 同模组多份 / 跨加载器 / 坏包  — pages/ExitReport.tsx:256
+- `u0863` 调大内存  — pages/ExitReport.tsx:262
+- `u0864` 现在是 {maxMemoryMb} MB  (params: maxMemoryMb)  — pages/ExitReport.tsx:263
+- `u0865` 到实例设置修改  — pages/ExitReport.tsx:263
+- `u0866` 复制排查摘要  — pages/ExitReport.tsx:266
+- `u0867` 贴到社区求助时用  — pages/ExitReport.tsx:266
+- `u0868` 模组检查：  — pages/ExitReport.tsx:274
+- `u0869` 个模组，  — pages/ExitReport.tsx:274
+- `u0870` 个问题  — pages/ExitReport.tsx:275
+- `u0871` 没发现缺前置、重复或跨加载器问题；仍崩溃时优先查加载器与 Java。  — pages/ExitReport.tsx:280
+- `u0872` 以后游戏意外退出时不再自动弹出（仍可在设置 → 通用里打开）  — pages/ExitReport.tsx:310
+## terms
+
+- `u0873` 在使用 Dendrite Launcher（下称「本软件」）之前，请完整阅读本条款。你安装、启动或以任何方式使用 本软件，即表示你已阅读并同意下列全部内容。若不同意，请停止使用并删除本软件。  — pages/Terms.tsx:45
+- `u0874` §1 本软件是什么  — pages/Terms.tsx:49
+- `u0875` 本软件是一个  — pages/Terms.tsx:51
+- `u0876` 本地启动器工具  — pages/Terms.tsx:51
+- `u0877` ，用途是帮助你在自己的电脑上下载、安装、启动和整理 Minecraft 及其加载器、模组与整合包。  — pages/Terms.tsx:51
+- `u0878` 本软件  — pages/Terms.tsx:56
+- `u0879` 不提供、不分发、不缓存任何 Minecraft 游戏本体文件  — pages/Terms.tsx:56
+- `u0880` 。客户端主程序、库文件与 资源文件均在你运行时从 Mojang 官方渠道或其公开镜像下载，并逐个校验哈希。  — pages/Terms.tsx:56
+- `u0881` 本软件同样不分发加载器（Fabric / Quilt / Forge / NeoForge 等）、模组、光影与整合包内容； 它们一律从各自官方来源下载。  — pages/Terms.tsx:60
+- `u0882` 所有游戏文件、模组与存档都保存在你自己的设备上。我们不运营任何为你托管游戏内容的服务器。  — pages/Terms.tsx:63
+- `u0883` 本软件不含任何遥测、统计或广告组件，不会自动上传你的日志、账号或使用数据。  — pages/Terms.tsx:64
+- `u0884` §2 与 Mojang Studios / Microsoft 的关系  — pages/Terms.tsx:67
+- `u0885` 本软件是  — pages/Terms.tsx:69
+- `u0886` 第三方非官方软件  — pages/Terms.tsx:69
+- `u0887` ，与 Mojang Studios、Microsoft 及其关联公司  — pages/Terms.tsx:69
+- `u0888` 没有任何隶属、授权、赞助或背书关系  — pages/Terms.tsx:70
+- `u0889` 。「Minecraft」「我的世界」及相关商标、 名称与美术素材的权利归其各自所有者，本软件仅作描述性引用。  — pages/Terms.tsx:70
+- `u0890` 使用本软件  — pages/Terms.tsx:73
+- `u0891` 不代表  — pages/Terms.tsx:73
+- `u0892` 你已取得 Minecraft 的合法使用权或任何官方认可。  — pages/Terms.tsx:73
+- `u0893` §3 正版账号与游戏 EULA  — pages/Terms.tsx:75
+- `u0894` 你需要自行拥有合法的 Minecraft 账号，并  — pages/Terms.tsx:78
+- `u0895` 自行遵守 Minecraft 最终用户许可协议（EULA）  — pages/Terms.tsx:78
+- `u0896` 。 本软件不代为同意、不代为解释该协议。  — pages/Terms.tsx:78
+- `u0897` 离线账号模式仅用于单人游戏与你自己的存档。以离线身份连接他人服务器是否合规，由你与该服务器 自行判断，本软件不为此背书。  — pages/Terms.tsx:82
+- `u0898` 若你所在地区、账号类型或平台规则对自动登录、令牌缓存有额外限制，需你自行确认并承担合规责任。  — pages/Terms.tsx:86
+- `u0899` §4 第三方内容（模组 / 整合包 / 加载器 / 光影）  — pages/Terms.tsx:90
+- `u0900` 这些内容的  — pages/Terms.tsx:92
+- `u0901` 版权与责任归其作者  — pages/Terms.tsx:92
+- `u0902` 。本软件只按你的指令下载文件并放到正确目录， 不做内容审核，也不保证其正确性、安全性、合法性或与你的游戏版本兼容。  — pages/Terms.tsx:92
+- `u0903` 安装第三方模组或光影可能导致游戏崩溃、存档损坏、性能下降或画面异常，相关责任由内容提供方与 使用者承担。  — pages/Terms.tsx:98
+- `u0904` 本软件的崩溃诊断只做基于日志的推测，给出的是可能原因与建议，  — pages/Terms.tsx:101
+- `u0905` 不是结论或保证  — pages/Terms.tsx:101
+- `u0906` 使用第三方模组连接服务器可能导致账号或 IP 被封禁  — pages/Terms.tsx:104
+- `u0907` ；是否使用、使用哪些内容， 由你自行决定并承担后果。  — pages/Terms.tsx:104
+- `u0908` 请遵守内容作者标注的许可证，特别是禁止二次分发、禁止商业使用的条款。  — pages/Terms.tsx:107
+- `u0909` §5 账号数据与本地存储  — pages/Terms.tsx:110
+- `u0910` 账号信息与令牌只保存在你本机的配置目录，并使用 AES-256-GCM 加密（密钥同样保存在本机）。 我们没有任何后端服务器接收你的凭据。  — pages/Terms.tsx:113
+- `u0911` 令牌的失效、撤销与风控处置由 Microsoft 决定，由此导致的登录失败不属于本软件缺陷。  — pages/Terms.tsx:116
+- `u0912` 请自行备份配置目录：丢失密钥文件（  — pages/Terms.tsx:118
+- `u0913` ）会导致已保存令牌失效—— 账号仍在，但需要重新登录。  — pages/Terms.tsx:118
+- `u0914` §6 无担保与责任限制  — pages/Terms.tsx:123
+- `u0915` 本软件按  — pages/Terms.tsx:125
+- `u0916` 「现状」  — pages/Terms.tsx:125
+- `u0917` 提供，不附带任何明示或默示的担保，包括但不限于对适销性、 特定用途适用性与不侵权的担保。我们不保证本软件无错误、不中断，或兼容任意游戏版本、 加载器与模组组合。  — pages/Terms.tsx:125
+- `u0918` 在适用法律允许的最大范围内，作者与贡献者不对任何间接、附带、特殊或后果性损害承担责任， 包括但不限于存档或数据丢失、账号封禁、设备损耗、利润与时间损失。若你所在司法辖区不允许 排除上述部分担保或责任，则该部分在你不被允许的范围内无效，其余条款继续适用。  — pages/Terms.tsx:130
+- `u0919` §7 底线：以下行为明确禁止  — pages/Terms.tsx:135
+- `u0920` 使用本软件分发、传播或协助获取盗版游戏本体、破解补丁或绕过正版校验的工具；  — pages/Terms.tsx:137
+- `u0921` 将本软件（含修改版）作为商品打包售卖、捆绑销售，或用于必须付费才能使用的服务；  — pages/Terms.tsx:138
+- `u0922` 移除或隐藏本软件的版权、许可证与来源声明后进行二次发布；  — pages/Terms.tsx:139
+- `u0923` 使用本软件攻击他人服务器、绕过服务器访问控制，或采集他人账号信息；  — pages/Terms.tsx:140
+- `u0924` 将第三方模组内容重新打包为整合包分发，从而违反其作者的许可证。  — pages/Terms.tsx:141
+- `u0925` 违反上述任一条款即构成对本条款的实质性违反，作者有权拒绝提供支持，并保留追究相应责任的权利。  — pages/Terms.tsx:144
+- `u0926` §8 许可证、变更与生效  — pages/Terms.tsx:147
+- `u0927` 本软件的源代码以  — pages/Terms.tsx:150
+- `u0928` 发布 （全文见「关于 → 开源许可」）。该许可证与本条款并存；两者冲突时，以许可证为准。  — pages/Terms.tsx:150
+- `u0929` 本条款的实质性变更会记录在发行说明中。继续使用新版本即视为接受更新后的条款。  — pages/Terms.tsx:153
+- `u0930` 你的同意记录只保存在本机（localStorage），不会上传。  — pages/Terms.tsx:154
+- `u0931` 本条款为产品使用说明与责任划分文本，不构成法律意见。若你对条款有疑问，请咨询专业人士； 若不同意，请停止使用并删除本软件。  — pages/Terms.tsx:158
+- `u0932` Dendrite Launcher 服务条款  — pages/Terms.tsx:181, pages/Terms.tsx:184, pages/Terms.tsx:236
+- `u0933` 版本 {TERMS_VERSION} · 仅适用于本启动器本体，不替代 Minecraft 最终用户许可协议（EULA）  (params: TERMS_VERSION)  — pages/Terms.tsx:186, pages/Terms.tsx:237
+- `u0934` 我已阅读并同意《Dendrite Launcher 服务条款》，并理解 Minecraft 的使用以官方 EULA 为准。  — pages/Terms.tsx:210
+- `u0935` （请先滚动到条款末尾）  — pages/Terms.tsx:211
+- `u0936` 同意并继续  — pages/Terms.tsx:222
+- `u0937` 已同意（{value}），记录仅保存在本机。  (params: value)  — pages/Terms.tsx:242
+- `u0938` 尚未记录同意状态——下次启动会再次显示条款。  — pages/Terms.tsx:243
+## about
+
+- `u0939` 核心：未连接  — pages/About.tsx:112
+- `u0940` 进程：PID {pid} · 127.0.0.1:{port}  (params: pid, port)  — pages/About.tsx:114
+- `u0941` 平台：{osName} {osVersion} · {cpuLogicalCores} 线程 / {value}  (params: osName, osVersion, cpuLogicalCores, value)  — pages/About.tsx:117
+- `u0942` {label}已复制到剪贴板  (params: label)  — pages/About.tsx:123
+- `u0943` 复制失败：当前环境不允许访问剪贴板  — pages/About.tsx:124
+- `u0944` 关于  — pages/About.tsx:152
+- `u0945` 版本、运行环境、数据边界与第三方素材的版权归属，都集中在这一页。  — pages/About.tsx:153
+- `u0946` 界面 ·  — pages/About.tsx:168
+- `u0947` 开发模式  — pages/About.tsx:168
+- `u0948` 生产构建  — pages/About.tsx:168
+- `u0949` 核心 ·  — pages/About.tsx:170
+- `u0950` 已连接  — pages/About.tsx:170
+- `u0951` 未连接  — pages/About.tsx:170, pages/About.tsx:193
+- `u0952` 版本信息  — pages/About.tsx:179
+- `u0953` 复制版本信息  — pages/About.tsx:180
+- `u0954` 崩溃诊断  — pages/About.tsx:183, pages/About.tsx:276
+- `u0955` 版本与运行环境  — pages/About.tsx:190
+- `u0956` 启动器版本  — pages/About.tsx:192
+- `u0957` 核心版本  — pages/About.tsx:193
+- `u0958` 通信协议  — pages/About.tsx:194
+- `u0959` 核心进程  — pages/About.tsx:196
+- `u0960` 未运行  — pages/About.tsx:197
+- `u0961` 操作系统  — pages/About.tsx:200
+- `u0962` 处理器  — pages/About.tsx:201
+- `u0963` {cpuLogicalCores} 线程  (params: cpuLogicalCores)  — pages/About.tsx:201
+- `u0964` 内存  — pages/About.tsx:203
+- `u0965` {value} 总计 · {value2} 可用  (params: value, value2)  — pages/About.tsx:206
+- `u0966` 数据目录  — pages/About.tsx:215
+- `u0967` 配置目录  — pages/About.tsx:217, pages/About.tsx:224
+- `u0968` 复制配置目录  — pages/About.tsx:221
+- `u0969` 游戏目录  — pages/About.tsx:228, pages/About.tsx:235
+- `u0970` 复制游戏目录  — pages/About.tsx:232
+- `u0971` 目录来源  — pages/About.tsx:240
+- `u0972` 平台默认位置  — pages/About.tsx:241
+- `u0973` 自定义位置  — pages/About.tsx:241
+- `u0974` 单写者  — pages/About.tsx:243
+- `u0975` 已持有数据锁  — pages/About.tsx:243
+- `u0976` 未持有数据锁  — pages/About.tsx:243
+- `u0977` 配置与游戏文件刻意分开：指向已有的  — pages/About.tsx:246
+- `u0978` 即可复用其中的版本与存档； 在程序目录放一个  — pages/About.tsx:246
+- `u0979` 则切到便携模式 （  — pages/About.tsx:247
+- `u0980` <程序目录>/dendrite-data  — pages/About.tsx:248
+- `u0981` 数据与隐私  — pages/About.tsx:254
+- `u0982` 实例、账号、日志与配置全部留在本机。除下面这些公开接口外不与任何服务器通信， 不收集使用统计，也不上传日志或实例信息。  — pages/About.tsx:256
+- `u0983` 游戏资源  — pages/About.tsx:260
+- `u0984` Mojang 官方清单，BMCLAPI 镜像优先、官方源回退  — pages/About.tsx:260
+- `u0985` 加载器元数据  — pages/About.tsx:261
+- `u0986` Fabric / Quilt Meta；Forge / NeoForge 官方安装器与清单镜像  — pages/About.tsx:261
+- `u0987` 内容源  — pages/About.tsx:262
+- `u0988` Modrinth 官方 API、CurseForge（默认免 Key 镜像）  — pages/About.tsx:262
+- `u0989` 账号认证  — pages/About.tsx:263
+- `u0990` 仅在你发起认证、或登记外置认证服务器时访问对应地址  — pages/About.tsx:263
+- `u0991` 技术构成  — pages/About.tsx:269
+- `u0992` 外壳  — pages/About.tsx:271
+- `u0993` Rust · Tauri 2（窗口、Core 进程托管、IPC 通道）  — pages/About.tsx:271
+- `u0994` 核心  — pages/About.tsx:272
+- `u0995` 界面  — pages/About.tsx:273
+- `u0996` React 19 · TypeScript · Vite 6 · 石墨仪器设计系统  — pages/About.tsx:273
+- `u0997` 协议  — pages/About.tsx:274
+- `u0998` proto/launcher.proto 单一来源，两侧各自生成代码  — pages/About.tsx:274
+- `u0999` 下载  — pages/About.tsx:275
+- `u1000` 并行分块 + 断点续传 + SHA1 校验  — pages/About.tsx:275
+- `u1001` crash-tree-v1 规则树，41 个根节点 / 13 分类，改规则不用改代码  — pages/About.tsx:276
+- `u1002` 开源许可  — pages/About.tsx:291
+- `u1003` 应用代码  — pages/About.tsx:294
+- `u1004` GNU Affero General Public License v3.0（AGPL-3.0），随程序附带完整文本  — pages/About.tsx:295
+- `u1005` 你可以  — pages/About.tsx:297
+- `u1006` 自由运行、研究、修改与再分发本程序（包括商业用途）  — pages/About.tsx:297
+- `u1007` 分发义务  — pages/About.tsx:299
+- `u1008` 分发本程序、或以网络服务形式提供时，须提供完整的对应源码，并保持同一许可  — pages/About.tsx:300
+- `u1009` 素材许可  — pages/About.tsx:303
+- `u1010` GNU GPL v3，并遵循上游附加条款：合理标注修改版本、保留已展示的版权声明  — pages/About.tsx:304
+- `u1011` 素材版权  — pages/About.tsx:306
+- `u1012` 收起许可全文  — pages/About.tsx:316
+- `u1013` 阅读完整许可文本  — pages/About.tsx:316
+- `u1014` 下载 AGPL-3.0 文本  — pages/About.tsx:319
+- `u1015` GNU Affero General Public License v3.0 · 全文  — pages/About.tsx:326
+- `u1016` 许可全文加载失败，可用上方的下载链接直接取得该文本。  — pages/About.tsx:329
+- `u1017` 正在加载许可全文…  — pages/About.tsx:331
+- `u1018` 素材来源与致谢  — pages/About.tsx:343
+- `u1019` 加载器图标（grass / forge / fabric / neoforge / quilt / optifine / legacyfabric / cleanroom / command / craft_table / chicken）与默认皮肤 steve.png，来自 HMCL 项目的 图片资源，按原样复制、未作任何图像修改。  — pages/About.tsx:345
+- `u1020` 代码边界  — pages/About.tsx:351
+- `u1021` 未复制任何 HMCL 的 Java / JavaFX 业务源码；头像投影、图标读取等均由本项目独立实现  — pages/About.tsx:352
+- `u1022` 功能参考  — pages/About.tsx:355
+- `u1023` 安装、启动、实例、账户与内容生态的功能面参考 HMCL，仅作行为与布局参考  — pages/About.tsx:356
+- `u1024` 商标  — pages/About.tsx:359
+- `u1025` Minecraft、各加载器与模组的名称与标识归其所有者；此处仅表示兼容性，不表示官方背书或隶属关系  — pages/About.tsx:360
+- `u1026` 图片素材许可证（GPLv3 全文）  — pages/About.tsx:365
+- `u1027` 来源与附加条款  — pages/About.tsx:368
+- `u1028` 免责声明  — pages/About.tsx:375
+- `u1029` 本项目不是 Mojang Studios 或 Microsoft 的官方产品，也未获得其授权或认可。 启动器按 Mojang 官方清单在你本机下载与运行游戏文件，不修改、不重新分发游戏本体。 Minecraft 及相关名称与素材的权利归各自所有者。  — pages/About.tsx:377
+- `u1030` 服务条款  — pages/About.tsx:385
+- `u1031` 使用本启动器的完整条款——EULA 边界、第三方内容责任、无担保声明与底线——见  — pages/About.tsx:387
+- `u1032` 「Dendrite Launcher 服务条款」  — pages/About.tsx:389
+- `u1033` 页。  — pages/About.tsx:391
+- `u1034` 遇到问题时  — pages/About.tsx:397
+- `u1035` 游戏异常退出时，主页控制台保留了完整输出，并会标注命中的崩溃规则编号。 把日志粘到「崩溃诊断」即可得到结论与原文证据行；安装与启动失败的原始输出同样在控制台里。  — pages/About.tsx:399
+- `u1036` 打开崩溃诊断  — pages/About.tsx:404
+- `u1037` 管理实例  — pages/About.tsx:407
+
+## MANUAL（模块级/复杂，需手改）
+
+- App.tsx:79 [module-level-string] 主页
+- App.tsx:80 [module-level-string] 实例
+- App.tsx:81 [module-level-string] 下载
+- App.tsx:82 [module-level-string] 设置
+- InstanceIcon.tsx:25 [module-level-string] 原版
+- InstanceIcon.tsx:54 [nested-cjk-template] `${loader === "vanilla" ? "原版草方块" : loader} 实例图标`
+- api.ts:1001 [module-level-string] Windows 注册表
+- api.ts:1002 [module-level-string] 常见安装目录
+- api.ts:1003 [module-level-string] 启动器自带
+- api.ts:1004 [module-level-string] 其它启动器
+- api.ts:1005 [module-level-string] 用户指定
+- api.ts:1006 [module-level-string] 未知来源
+- api.ts:1028 [module-level-string] 原版
+- api.ts:1039 [module-level-string] 未知
+- crash-actions.ts:21 [module-level-string] 去装/换 Java
+- crash-actions.ts:22 [module-level-string] 到设置 → Java 安装或选择一个合适的运行时
+- crash-actions.ts:26 [module-level-string] 打开 Java 管理
+- crash-actions.ts:27 [module-level-string] 去装/换 Java
+- crash-actions.ts:28 [module-level-string] 到设置 → Java 安装或选择一个合适的运行时
+- crash-actions.ts:32 [module-level-string] 更换实例 Java
+- crash-actions.ts:33 [module-level-string] 更换实例 Java
+- crash-actions.ts:34 [module-level-string] 到实例详情把该实例的 Java 换成需要的版本
+- crash-actions.ts:38 [module-level-string] 更换实例 Java
+- crash-actions.ts:39 [module-level-string] 到实例详情把该实例的 Java 换成需要的版本
+- crash-actions.ts:43 [module-level-string] 安装/选择 Java
+- crash-actions.ts:44 [module-level-string] 到设置 → Java 装一个合适的运行时
+- crash-actions.ts:49 [module-level-string] 调大内存
+- crash-actions.ts:50 [module-level-string] 到实例设置调高最大内存
+- crash-actions.ts:54 [module-level-string] 移除冲突模组
+- crash-actions.ts:55 [module-level-string] 到实例管理检查模组并移除
+- crash-actions.ts:59 [module-level-string] 重装该版本
+- crash-actions.ts:60 [module-level-string] 文件可能损坏，去资源下载重装
+- crash-actions.ts:64 [module-level-string] 更新加载器
+- crash-actions.ts:65 [module-level-string] 去资源下载安装更新的加载器
+- crash-actions.ts:69 [module-level-string] 换一个 Java
+- crash-actions.ts:70 [module-level-string] 到设置 → Java 换成本实例需要的 Java 版本
+- crash-actions.ts:75 [module-level-string] 安装/选择 Java
+- crash-actions.ts:76 [module-level-string] 到设置 → Java 安装或指定一个合适版本的 Java
+- crash-actions.ts:81 [module-level-string] 处理冲突模组
+- crash-actions.ts:82 [module-level-string] 到实例管理 → 检查模组，看是哪个模组并移除
+- crash-actions.ts:86 [module-level-string] 调大内存
+- crash-actions.ts:87 [module-level-string] 到实例设置把最大内存调高
+- crash-actions.ts:91 [module-level-string] 重装该版本
+- crash-actions.ts:92 [module-level-string] 文件可能损坏，到资源下载重装此版本
+- crash-actions.ts:96 [module-level-string] 更新加载器
+- crash-actions.ts:97 [module-level-string] 到资源下载安装更新的加载器版本
+- crash-actions.ts:101 [module-level-string] 查看完整日志
+- crash-actions.ts:102 [module-level-string] 日志里通常还有更多线索
+- nav.ts:107 [module-level-string] 主页
+- nav.ts:108 [module-level-string] 实例
+- nav.ts:109 [module-level-string] 下载
+- nav.ts:110 [module-level-string] 安装游戏
+- nav.ts:111 [module-level-string] 账户
+- nav.ts:112 [module-level-string] 设置
+- nav.ts:113 [module-level-string] 崩溃诊断
+- nav.ts:114 [module-level-string] 关于
+- nav.ts:115 [module-level-string] 服务条款
+- pages/About.tsx:28 [module-level-string] 面向 Minecraft: Java Edition 的启动器。Rust + Tauri 2 负责窗口与 IPC，Java 21 无头核心负责安装、
+- pages/About.tsx:29 [module-level-string] 启动与崩溃诊断，两者通过只监听回环地址的 gRPC 通信——模组把 JVM 搞崩，界面也不会跟着一起退出。
+- pages/About.tsx:111 [nested-cjk-template] `核心：${core.coreVersion}${core.protocol ? `（协议 ${core.protocol}）` : ""}`
+- pages/Accounts.tsx:670 [module-level-string] 离线
+- pages/Accounts.tsx:671 [module-level-string] 微软
+- pages/Accounts.tsx:672 [module-level-string] 外置
+- pages/Crash.tsx:15 [module-level-string] Java 版本过低
+- pages/Crash.tsx:22 [module-level-string] 缺少前置模组
+- pages/Crash.tsx:29 [module-level-string] 内存不足
+- pages/Crash.tsx:37 [module-level-string] Mixin 注入失败
+- pages/Download.tsx:44 [module-level-string] 游戏
+- pages/Download.tsx:45 [module-level-string] 模组
+- pages/Download.tsx:46 [module-level-string] 整合包
+- pages/Download.tsx:47 [module-level-string] 材质包
+- pages/Download.tsx:48 [module-level-string] 光影
+- pages/Download.tsx:52 [module-level-string] 游戏
+- pages/Download.tsx:53 [module-level-string] 模组
+- pages/Download.tsx:54 [module-level-string] 整合包
+- pages/Download.tsx:55 [module-level-string] 材质包
+- pages/Download.tsx:56 [module-level-string] 光影
+- pages/Download.tsx:343 [module-level-string] 整合包（Modrinth `.mrpack`）：自动补齐原版与加载器、建独立实例并铺开作者配置。
+- pages/Download.tsx:344 [module-level-string] 材质包装进实例的 resourcepacks/ 目录，与模组互不影响。
+- pages/Download.tsx:345 [module-level-string] 光影装进实例的 shaderpacks/ 目录；需要实例本身装有 Iris/OptiFine 才能生效。
+- pages/Download.tsx:1096 [nested-cjk-template] `在 ${gameVersion || "全部游戏版本"}${
+              loader ? ` · ${loaderLabel(loader)}` : ""
+            } 下没有可用文件；放宽筛选后再看。`
+- pages/InstallDialog.tsx:96 [module-level-string] 解析元数据
+- pages/InstallDialog.tsx:97 [module-level-string] 解析依赖
+- pages/InstallDialog.tsx:98 [module-level-string] 下载文件
+- pages/InstallDialog.tsx:99 [module-level-string] SHA1 校验
+- pages/InstallDialog.tsx:100 [module-level-string] 解压本地库
+- pages/InstallDialog.tsx:101 [module-level-string] 运行安装器
+- pages/InstallDialog.tsx:102 [module-level-string] 写入版本配置
+- pages/InstallDialog.tsx:103 [module-level-string] 收尾
+- pages/InstallDialog.tsx:104 [module-level-string] 完成
+- pages/InstallDialog.tsx:105 [module-level-string] 失败
+- pages/InstallDialog.tsx:106 [module-level-string] 已取消
+- pages/InstallGame.tsx:36 [module-level-string] 解析元数据
+- pages/InstallGame.tsx:37 [module-level-string] 解析依赖
+- pages/InstallGame.tsx:38 [module-level-string] 下载文件
+- pages/InstallGame.tsx:39 [module-level-string] 校验文件
+- pages/InstallGame.tsx:40 [module-level-string] 解压本地库
+- pages/InstallGame.tsx:41 [module-level-string] 运行安装器
+- pages/InstallGame.tsx:42 [module-level-string] 写入版本配置
+- pages/InstallGame.tsx:43 [module-level-string] 收尾
+- pages/InstallGame.tsx:44 [module-level-string] 完成
+- pages/InstallGame.tsx:45 [module-level-string] 失败
+- pages/InstallGame.tsx:46 [module-level-string] 已取消
+- pages/InstallGame.tsx:200 [nested-cjk-template] `新实例「${name.trim() || selected || "未选版本"}」`
+- pages/InstallGame.tsx:316 [nested-cjk-template] `共 ${filtered.length} 个版本${filtered.length > 300 ? " · 显示前 300 个" : ""}`
+- pages/InstallGame.tsx:456 [nested-cjk-template] `${targetName} · ${loader === "vanilla" ? "原版" : "原版会一起装好"} · 最大内存 ${memory} MB`
+- pages/JavaSettings.tsx:55 [module-level-string] 解析版本
+- pages/JavaSettings.tsx:56 [module-level-string] 下载安装包
+- pages/JavaSettings.tsx:57 [module-level-string] 校验 SHA256
+- pages/JavaSettings.tsx:58 [module-level-string] 解压运行时
+- pages/JavaSettings.tsx:59 [module-level-string] 验证可用性
+- pages/JavaSettings.tsx:60 [module-level-string] 安装完成
+- pages/JavaSettings.tsx:61 [module-level-string] 安装失败
+- pages/JavaSettings.tsx:62 [module-level-string] 已取消
+- pages/Settings.tsx:71 [module-level-string] 外观
+- pages/Settings.tsx:73 [module-level-string] 主题色 / 明暗 / 壁纸 / 字体 / 动效
+- pages/Settings.tsx:74 [module-level-string] 主题色、明暗、壁纸、字体、圆角与动效。
+- pages/Settings.tsx:78 [module-level-string] 启动
+- pages/Settings.tsx:80 [module-level-string] Core 状态 / 游戏目录 / 新实例默认值 / 诊断
+- pages/Settings.tsx:81 [module-level-string] 游戏目录、新实例默认值与启动诊断。
+- pages/Settings.tsx:85 [module-level-string] 下载与网络
+- pages/Settings.tsx:87 [module-level-string] 镜像、出站代理与内容源
+- pages/Settings.tsx:88 [module-level-string] 下载源、镜像回退与出站代理。
+- pages/Settings.tsx:92 [module-level-string] 账户
+- pages/Settings.tsx:94 [module-level-string] 账户管理与微软登录应用 ID
+- pages/Settings.tsx:95 [module-level-string] 当前账户、账户管理与微软登录应用 ID。
+- pages/Settings.tsx:101 [module-level-string] 运行时 / 下载 / 已安装
+- pages/Settings.tsx:102 [module-level-string] 游戏用哪个 Java：自动选择、已安装运行时与下载。
+- pages/Settings.tsx:106 [module-level-string] 关于
+- pages/Settings.tsx:108 [module-level-string] 版本 / 许可 / 说明性内容
+- pages/Settings.tsx:109 [module-level-string] 版本、许可与完整声明。
+- state/launch.tsx:76 [module-level-string] 准备启动
+- state/launch.tsx:77 [module-level-string] 启动 JVM
+- state/launch.tsx:78 [module-level-string] 加载 Mixin
+- state/launch.tsx:79 [module-level-string] 加载模组
+- state/launch.tsx:80 [module-level-string] 游戏窗口已打开
+- state/launch.tsx:81 [module-level-string] 游戏中
+- state/launch.tsx:82 [module-level-string] 退出中
+- theme.tsx:238 [module-level-string] Fluent 蓝
+- theme.tsx:239 [module-level-string] 下界靛
+- theme.tsx:240 [module-level-string] 紫水晶
+- theme.tsx:241 [module-level-string] 品红
+- theme.tsx:242 [module-level-string] 熔岩橙
+- theme.tsx:243 [module-level-string] 红石红
+- theme.tsx:244 [module-level-string] 湖蓝
+- theme.tsx:245 [module-level-string] 深板岩
+- theme.tsx:258 [module-level-string] 极光
+- theme.tsx:263 [module-level-string] 黄昏
+- theme.tsx:268 [module-level-string] 草甸
+- theme.tsx:273 [module-level-string] 暮色
+- theme.tsx:278 [module-level-string] 玄石
+- theme.tsx:283 [module-level-string] 樱色
+- theme.tsx:290 [module-level-string] 系统默认
+- theme.tsx:298 [module-level-string] 微软雅黑
+- theme.tsx:303 [module-level-string] 思源黑体
+- theme.tsx:308 [module-level-string] 黑体
+- theme.tsx:313 [module-level-string] 楷体

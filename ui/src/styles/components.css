@@ -1,10 +1,12 @@
 /* ==========================================================================
    components — 基础组件（页面只组合它们，不重写它们的 padding / 圆角 / 阴影）
    --------------------------------------------------------------------------
-   卡片：surface-1 + 1px border + radius 8 + padding 16，零阴影，不嵌套。
-   按钮：28/32/36 三档高度，radius 6，只有主按钮用 accent 填充。
-   输入：32 高，surface-2 底 + 1px border，focus = accent 边框 + 2px accent-soft 外环。
-   提示条：左侧 2px 语义条 + surface-2 底 + radius 6（世界规定的提示语言）。
+   卡片：layer-1 + 1px border + radius 8 + padding 16，静止零阴影，不嵌套；
+        窗口有壁纸（Mica）时首层卡片 92% 半透明 + blur(20px) + e1。
+   按钮：28/32/36 三档高度，radius 4（Fluent 控件档），只有主按钮用 accent-fill 填充。
+   输入：32 高，layer-2 底 + 1px border + radius 4，focus = accent 边框 + 2px accent-soft 外环。
+   提示条：左侧 2px 语义条 + layer-2 底 + radius 4（世界规定的提示语言）。
+   浮层：Acrylic（blur 30 + saturate 1.4）+ layer-2 88% + e2/e3。
    ========================================================================== */
 
 /* --------------------------------------------------------------------------
@@ -20,11 +22,19 @@
   padding: var(--ds-card-pad);
   border: 1px solid var(--ds-border);
   border-radius: var(--ds-radius-card);
-  background: var(--ds-surface-1);
+  background: var(--ds-layer-1);
   color: var(--ds-text);
   font-family: inherit;
   box-shadow: none;
   backdrop-filter: none;
+}
+
+/* Fluent Mica：只在窗口有壁纸时，让首层卡片浮在 Mica 之上（半透明 + 模糊 + e1）。
+   无壁纸时保持实心卡片：视觉不变，也不为整屏卡片付 backdrop 合成成本。 */
+:root[data-has-background="true"] .ds-card:not(.is-flat):not(.is-inset) {
+  background: var(--ds-glass-layer-1);
+  backdrop-filter: blur(var(--ds-glass-blur));
+  box-shadow: var(--ds-elevation-1);
 }
 
 /* 紧凑变体：行内卡片、浮层里的次级分组（内距 12，不再多一层容器） */
@@ -33,11 +43,11 @@
   padding: var(--ds-space-3);
 }
 
-/* 嵌入变体：卡片内部的分组，用 surface-2 + 分隔线而不是再套一张卡 */
+/* 嵌入变体：卡片内部的分组，用 layer-2 + 分隔线而不是再套一张卡 */
 .ds-card.is-inset {
   padding: var(--ds-space-3);
   border-color: var(--ds-border-soft);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-2);
 }
 
 .ds-card.is-flat {
@@ -124,7 +134,7 @@ button.ui-card {
 
 button.ds-card:hover:not(:disabled),
 button.ui-card:hover:not(:disabled) {
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-hover);
   border-color: var(--ds-border-strong);
 }
 
@@ -227,9 +237,11 @@ button.ui-card:focus-visible {
     transform var(--ds-dur-fast) var(--ds-ease);
 }
 
-/* 同区最多一个主按钮；按下只下沉 1px，不做缩放/光晕 */
+/* 同区最多一个主按钮；按下 scale(.98)（§6.7 允许清单第 4 条：100ms 按压）。
+   释放回弹走基础规则里的 fast(150ms)：按下要快，回弹要稳。 */
 .btn:active:not(:disabled) {
-  transform: translateY(1px);
+  transform: scale(0.98);
+  transition-duration: var(--ds-dur-exit);
 }
 
 .btn:disabled {
@@ -252,14 +264,20 @@ button.ui-card:focus-visible {
   background: var(--ds-accent-hover);
 }
 
+.btn-filled:active:not(:disabled),
+.ui-button-primary:active:not(:disabled) {
+  border-color: var(--ds-accent-pressed);
+  background: var(--ds-accent-pressed);
+}
+
 .btn-tonal {
   border-color: transparent;
-  background: var(--ds-surface-3);
+  background: var(--ds-layer-3);
   color: var(--ds-text);
 }
 
 .btn-tonal:hover:not(:disabled) {
-  background: color-mix(in oklab, var(--ds-surface-3) 84%, var(--ds-text) 16%);
+  background: var(--ds-layer-hover);
 }
 
 .btn-outlined {
@@ -270,7 +288,7 @@ button.ui-card:focus-visible {
 
 .btn-outlined:hover:not(:disabled) {
   border-color: var(--ds-text-muted);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-hover);
 }
 
 .btn-text {
@@ -280,12 +298,12 @@ button.ui-card:focus-visible {
   background: transparent;
   /* 文本按钮属于「次级动作」：默认跟随次文字色，hover 升到正文色。
      accent 只留给「当前 / 可操作主路径」（导航选中、链接、主操作），
-     否则一屏会出现一排青绿按钮，违背 One Signal Rule。 */
+     否则一屏会出现一排强调色按钮，违背 One Signal Rule（蓝是信号，不是装饰）。 */
   color: var(--ds-text-secondary);
 }
 
 .btn-text:hover:not(:disabled) {
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-hover);
   color: var(--ds-text);
 }
 
@@ -307,13 +325,13 @@ button.ui-card:focus-visible {
 }
 
 .btn-success:hover:not(:disabled) {
-  background: color-mix(in oklab, var(--ds-success) 86%, #ffffff);
+  background: color-mix(in oklab, var(--ds-success) 86%, var(--ds-text));
 }
 
 .btn.ui-button-primary:disabled,
 .ui-button-primary:disabled {
   border-color: var(--ds-border);
-  background: var(--ds-surface-3);
+  background: var(--ds-layer-3);
   color: var(--ds-text-muted);
   opacity: 1;
 }
@@ -338,7 +356,7 @@ button.ui-card:focus-visible {
 }
 
 .icon-btn:hover:not(:disabled) {
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-hover);
   border-color: var(--ds-border-soft);
   color: var(--ds-text);
 }
@@ -356,7 +374,7 @@ button.ui-card:focus-visible {
 }
 
 /* --------------------------------------------------------------------------
-   徽标 / 标签 / chip（等宽 11–12、surface-2 底、1px border、radius 4）
+   徽标 / 标签 / chip（等宽 11–12、layer-2 底、1px border、radius 4）
    -------------------------------------------------------------------------- */
 .chip {
   display: inline-flex;
@@ -366,7 +384,7 @@ button.ui-card:focus-visible {
   padding: 0 var(--ds-space-2);
   border: 1px solid var(--ds-border);
   border-radius: var(--ds-radius-sm);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-2);
   color: var(--ds-text-secondary);
   font-size: var(--ds-text-11);
   font-weight: var(--ds-weight-medium);
@@ -409,7 +427,7 @@ button.ui-card:focus-visible {
   padding: 0 var(--ds-space-3);
   border: 1px solid var(--ds-border);
   border-radius: var(--ds-radius-control);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-2);
   color: var(--ds-text);
   font-size: var(--ds-text-12);
   font-weight: var(--ds-weight-medium);
@@ -421,7 +439,7 @@ button.ui-card:focus-visible {
 
 .chip-action:hover {
   border-color: var(--ds-border-strong);
-  background: var(--ds-surface-3);
+  background: var(--ds-layer-hover);
 }
 
 /* 文本里跳转用的按钮（关于页 → 服务条款）：看起来是链接，行为是按钮 */
@@ -463,7 +481,7 @@ button.ui-card:focus-visible {
   padding: 0 var(--ds-space-1);
   border: 1px solid var(--ds-border);
   border-radius: var(--ds-radius-sm);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-2);
   color: var(--ds-text-secondary);
   font-family: var(--ds-font-mono);
   font-size: var(--ds-text-11);
@@ -502,7 +520,7 @@ button.ui-card:focus-visible {
   border: 1px solid var(--ds-border-soft);
   border-left: 2px solid var(--ds-border-strong);
   border-radius: var(--ds-radius-control);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-2);
   color: var(--ds-text);
   font-size: var(--ds-text-13);
   line-height: var(--ds-leading-list);
@@ -547,7 +565,7 @@ button.ui-card:focus-visible {
 }
 
 /* --------------------------------------------------------------------------
-   表单控件（32 高 / radius 6 / surface-2 底 / focus 边框 accent + 2px 外环）
+   表单控件（32 高 / radius 4 / layer-2 底 / focus 边框 accent + 2px 外环）
    -------------------------------------------------------------------------- */
 .field {
   display: flex;
@@ -585,7 +603,7 @@ button.ui-card:focus-visible {
   padding: 0 var(--ds-space-3);
   border: 1px solid var(--ds-border);
   border-radius: var(--ds-radius-control);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-2);
   color: var(--ds-text);
   font: inherit;
   font-size: var(--ds-text-13);
@@ -700,7 +718,7 @@ button.ui-card:focus-visible {
 
 .ui-input:disabled,
 .text-field:has(input:disabled) {
-  background: var(--ds-surface-3);
+  background: var(--ds-layer-3);
   color: var(--ds-text-muted);
   cursor: not-allowed;
 }
@@ -732,7 +750,8 @@ button.ui-card:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: var(--ds-space-4);
-  min-height: var(--ds-control-lg);
+  /* 可点区域按 §4.6 放大到 40（列表行档），控件本身仍 32 */
+  min-height: var(--ds-setting-row-height);
   padding: var(--ds-space-2) 0;
   border-bottom: 1px solid var(--ds-border-soft);
   cursor: pointer;
@@ -796,7 +815,7 @@ button.ui-card:focus-visible {
   height: 20px;
   border: 1px solid var(--ds-border-strong);
   border-radius: 999px;
-  background: var(--ds-surface-3);
+  background: var(--ds-layer-3);
   cursor: pointer;
   transition:
     background var(--ds-dur-fast) var(--ds-ease),
@@ -843,7 +862,7 @@ button.ui-card:focus-visible {
   background: linear-gradient(
     to right,
     var(--ds-accent) var(--slider-fill),
-    var(--ds-surface-3) var(--slider-fill)
+    var(--ds-layer-3) var(--slider-fill)
   );
   outline: none;
   cursor: pointer;
@@ -855,7 +874,7 @@ button.ui-card:focus-visible {
   height: 12px;
   border-radius: 50%;
   border: 2px solid var(--ds-accent);
-  background: var(--ds-surface-1);
+  background: var(--ds-layer-1);
   transition: transform var(--ds-dur-fast) var(--ds-ease);
 }
 
@@ -872,15 +891,17 @@ button.ui-card:focus-visible {
   color: var(--ds-text-secondary);
 }
 
-/* 分段控件：28 高容器 surface-2，选中项 surface-1 + 1px border（不是药丸） */
+/* 分段控件：28 高容器 layer-2，选中项 layer-1 + 1px border（不是药丸） */
 .segmented {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  /* M8：2px 的「轨道间隙」在整页统计里会被判成「~4px 用满全页」，统一到 4 基数；
+     视觉上仍是同一段控件，只是相邻段之间多 2px 呼吸。 */
+  gap: var(--ds-space-1);
   padding: 2px;
   border: 1px solid var(--ds-border);
   border-radius: var(--ds-radius-control);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-2);
   max-width: 100%;
   flex-wrap: nowrap;
 }
@@ -911,7 +932,7 @@ button.ui-card:focus-visible {
 
 .segment.selected {
   border-color: var(--ds-border);
-  background: var(--ds-surface-1);
+  background: var(--ds-layer-1);
   color: var(--ds-text);
 }
 
@@ -955,7 +976,7 @@ button.ui-card:focus-visible {
 }
 
 /* --------------------------------------------------------------------------
-   列表行：40 高、hover surface-2、选中左侧 2px accent 条（不是整行变色）
+   列表行：40 高、hover layer-hover、选中左侧 2px accent 条（不是整行变色）
    -------------------------------------------------------------------------- */
 .list-row {
   position: relative;
@@ -979,11 +1000,11 @@ button.ui-card:focus-visible {
 }
 
 .list-row.clickable:hover {
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-hover);
 }
 
 .list-row.active {
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-3);
 }
 
 .list-row.active::before {
@@ -1036,7 +1057,7 @@ button.ui-card:focus-visible {
 }
 
 /* --------------------------------------------------------------------------
-   对话框 / 抽屉（浮层是唯一允许阴影的地方）
+   对话框 / 抽屉 / 提示条（浮层：Fluent Acrylic 材质 + 唯一的阴影层）
    -------------------------------------------------------------------------- */
 .dialog-overlay {
   position: fixed;
@@ -1046,7 +1067,7 @@ button.ui-card:focus-visible {
   place-items: center;
   padding: var(--ds-space-6);
   background: var(--ds-scrim);
-  animation: overlay-in var(--ds-dur-slow) var(--ds-ease) both;
+  animation: overlay-in var(--ds-dur-slow) var(--ds-ease-enter) both;
 }
 
 @keyframes overlay-in {
@@ -1063,16 +1084,18 @@ button.ui-card:focus-visible {
   max-height: min(86vh, 760px);
   border: 1px solid var(--ds-border);
   border-radius: var(--ds-radius-overlay);
-  background: var(--ds-surface-2);
+  background: var(--ds-acrylic-layer-2);
   color: var(--ds-text);
-  box-shadow: var(--ds-shadow-overlay);
-  animation: dialog-in var(--ds-dur-slow) var(--ds-ease) both;
+  backdrop-filter: var(--ds-acrylic-filter);
+  box-shadow: var(--ds-elevation-3);
+  transform-origin: 50% 50%;
+  animation: dialog-in var(--ds-dur-slow) var(--ds-ease-enter) both;
 }
 
 @keyframes dialog-in {
   from {
     opacity: 0;
-    transform: translateY(4px);
+    transform: scale(0.98);
   }
 }
 
@@ -1138,7 +1161,7 @@ button.ui-card:focus-visible {
 }
 
 .dialog-option:hover {
-  background: var(--ds-surface-3);
+  background: var(--ds-layer-hover);
 }
 
 .drawer-overlay {
@@ -1146,7 +1169,7 @@ button.ui-card:focus-visible {
   inset: 0;
   z-index: var(--ds-z-overlay);
   background: var(--ds-scrim);
-  animation: overlay-in var(--ds-dur-slow) var(--ds-ease) both;
+  animation: overlay-in var(--ds-dur-slow) var(--ds-ease-enter) both;
 }
 
 .drawer {
@@ -1161,15 +1184,17 @@ button.ui-card:focus-visible {
   width: min(440px, 92vw);
   padding: var(--ds-space-5);
   border-left: 1px solid var(--ds-border);
-  background: var(--ds-surface-1);
-  box-shadow: var(--ds-shadow-overlay);
-  animation: drawer-in var(--ds-dur-slow) var(--ds-ease) both;
+  background: var(--ds-acrylic-layer-2);
+  backdrop-filter: var(--ds-acrylic-filter);
+  box-shadow: var(--ds-elevation-2);
+  transform-origin: 100% 50%;
+  animation: drawer-in var(--ds-dur-slow) var(--ds-ease-enter) both;
 }
 
 @keyframes drawer-in {
   from {
     opacity: 0;
-    transform: translateX(4px);
+    transform: scale(0.98);
   }
 }
 
@@ -1229,7 +1254,7 @@ button.ui-card:focus-visible {
 .progress {
   height: 4px;
   border-radius: 2px;
-  background: var(--ds-surface-3);
+  background: var(--ds-layer-3);
   overflow: hidden;
 }
 
@@ -1242,7 +1267,8 @@ button.ui-card:focus-visible {
 
 .progress.indeterminate .progress-fill {
   width: 34% !important;
-  animation: progress-slide 1.2s linear infinite;
+  /* 时长乘 --ds-motion：用户关动效时归零（系统 reduce 由 base.css !important 兜底） */
+  animation: progress-slide calc(1.2s * var(--ds-motion)) linear infinite;
 }
 
 /* 未知进度是功能状态，不是装饰循环；保留 1.2s 低频位移 */
@@ -1257,17 +1283,17 @@ button.ui-card:focus-visible {
 
 .skeleton {
   border-radius: var(--ds-radius-sm);
-  background: var(--ds-surface-2);
-  animation: skeleton-pulse 1.2s ease-in-out infinite alternate;
+  background: var(--ds-layer-2);
+  animation: skeleton-pulse calc(1.2s * var(--ds-motion)) ease-in-out infinite alternate;
 }
 
-/* 骨架屏：surface-2 → surface-3 脉冲（世界允许的唯一循环动画） */
+/* 骨架屏：layer-2 → layer-3 脉冲（世界允许的唯一循环动画） */
 @keyframes skeleton-pulse {
   from {
-    background: var(--ds-surface-2);
+    background: var(--ds-layer-2);
   }
   to {
-    background: var(--ds-surface-3);
+    background: var(--ds-layer-3);
   }
 }
 
@@ -1341,10 +1367,11 @@ button.ui-card:focus-visible {
   padding: var(--ds-space-2) var(--ds-space-3);
   border: 1px solid var(--ds-border);
   border-radius: var(--ds-radius-card);
-  background: var(--ds-surface-2);
+  background: var(--ds-acrylic-layer-2);
   color: var(--ds-text);
   font-size: var(--ds-text-13);
-  box-shadow: var(--ds-shadow-overlay);
+  backdrop-filter: var(--ds-acrylic-filter);
+  box-shadow: var(--ds-elevation-3);
 }
 
 .snackbar svg {
@@ -1367,7 +1394,7 @@ button.ui-card:focus-visible {
   border: 2px solid color-mix(in srgb, currentColor 28%, transparent);
   border-top-color: currentColor;
   border-radius: 50%;
-  animation: spin 0.8s linear infinite;
+  animation: spin calc(0.8s * var(--ds-motion)) linear infinite;
 }
 
 @keyframes spin {
@@ -1414,7 +1441,7 @@ button.ui-card:focus-visible {
   flex: 0 0 auto;
   overflow: hidden;
   border-radius: 50%;
-  background: var(--ds-surface-3);
+  background: var(--ds-layer-3);
   box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--ds-border-strong) 70%, transparent);
 }
 
@@ -1435,8 +1462,9 @@ button.ui-card:focus-visible {
 .ds-empty-mark {
   display: grid;
   place-items: center;
-  width: 48px;
-  height: 48px;
+  /* M7：空态插画是树突线稿（96×32，与品牌母题同比例），不再是 48 方形 Logo */
+  width: 96px;
+  height: 32px;
   margin-bottom: var(--ds-space-2);
   color: var(--ds-brand);
 }
@@ -1511,7 +1539,7 @@ button.ui-card:focus-visible {
   border: 1px solid color-mix(in oklab, var(--ds-danger) 38%, var(--ds-border));
   border-left: 2px solid var(--ds-danger);
   border-radius: var(--ds-radius-control);
-  background: var(--ds-surface-1);
+  background: var(--ds-layer-1);
 }
 
 .ds-error-head {
@@ -1537,7 +1565,7 @@ button.ui-card:focus-visible {
   padding: var(--ds-space-2);
   border: 1px solid var(--ds-border-soft);
   border-radius: var(--ds-radius-sm);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-2);
   color: var(--ds-text-muted);
   font-family: var(--ds-font-mono);
   font-size: var(--ds-text-11);
@@ -1550,4 +1578,209 @@ button.ui-card:focus-visible {
   align-items: center;
   gap: var(--ds-space-2);
   margin-top: var(--ds-space-1);
+}
+
+/* --------------------------------------------------------------------------
+   材质降级：没有 backdrop-filter 的运行时回退到实心表面（Acrylic/Mica 不生效时
+   不允许出现「半透明但没模糊」的脏底）。
+   -------------------------------------------------------------------------- */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root[data-has-background="true"] .ds-card:not(.is-flat):not(.is-inset) {
+    background: var(--ds-layer-1);
+    backdrop-filter: none;
+  }
+
+  .dialog,
+  .drawer,
+  .snackbar {
+    background: var(--ds-layer-2);
+    backdrop-filter: none;
+  }
+}
+
+/* ==========================================================================
+   M6a · 交互动效段（REFINED-MATRIX §6.7）
+   --------------------------------------------------------------------------
+   这一段的每一条都能回答"它提示了什么状态"：
+     · 页面切换   —— 告诉你"换页了"（全站唯一的整体动画，200ms）；
+     · 浮层退出   —— 告诉你"它真的关掉了"（100ms，比进入快）；
+     · 反馈入场   —— 告诉你"操作有结果"（成功/失败提示，200ms）；
+     · 按压       —— 告诉你"点到了"（scale .98 / 100ms）。
+   禁止项（不在此段出现）：stagger 入场、无限循环装饰、>300ms 等待动画。
+
+   只动 transform / opacity（+ 既有组件的颜色过渡）；所有时长来自 §4.5 令牌，
+   `--ds-motion = 0` 时 calc 归零；系统 reduce 由 base.css 的 !important 覆盖。
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1) 一级页面切换：内容区 200ms opacity + 6px 上移（PageTransition）
+   -------------------------------------------------------------------------- */
+.ds-page-stage {
+  height: 100%;
+  min-height: 0;
+  opacity: 0;
+  transform: translateY(6px);
+  transition:
+    opacity var(--ds-dur-base) var(--ds-ease-enter),
+    transform var(--ds-dur-base) var(--ds-ease-enter);
+}
+
+.ds-page-stage.is-entered {
+  opacity: 1;
+  transform: none;
+}
+
+/* --------------------------------------------------------------------------
+   2) 浮层退出态：100ms opacity + scale(.98)（MotionPresenceLayer 驱动）
+   --------------------------------------------------------------------------
+   `-before` 是"退出前"的定格态（同时关掉进入动画，避免 animation-fill 覆盖）；
+   `-run` 是退出终态，transition 从定格态起跑。退出节点带 inert / pointer-events:none，
+   不会挡住用户在 100ms 内的下一次操作。
+   -------------------------------------------------------------------------- */
+.dialog-overlay.ds-exit-before,
+.drawer-overlay.ds-exit-before,
+.dialog.ds-exit-before,
+.drawer.ds-exit-before {
+  animation: none !important;
+  transition: none !important;
+  opacity: 1;
+  transform: none;
+  pointer-events: none;
+}
+
+.dialog-overlay.ds-exit-before .dialog,
+.drawer-overlay.ds-exit-before .dialog {
+  animation: none !important;
+  transition: none !important;
+  opacity: 1;
+  transform: none;
+}
+
+.dialog-overlay.ds-exit-run,
+.drawer-overlay.ds-exit-run,
+.dialog.ds-exit-run,
+.drawer.ds-exit-run {
+  animation: none !important;
+  pointer-events: none;
+}
+
+.dialog-overlay.ds-exit-run,
+.drawer-overlay.ds-exit-run {
+  opacity: 0;
+  transition: opacity var(--ds-dur-exit) var(--ds-ease-exit);
+}
+
+.dialog-overlay.ds-exit-run .dialog {
+  opacity: 0;
+  transform: scale(0.98);
+  transition:
+    opacity var(--ds-dur-exit) var(--ds-ease-exit),
+    transform var(--ds-dur-exit) var(--ds-ease-exit);
+}
+
+.dialog.ds-exit-run {
+  opacity: 0;
+  transform: scale(0.98);
+  transition:
+    opacity var(--ds-dur-exit) var(--ds-ease-exit),
+    transform var(--ds-dur-exit) var(--ds-ease-exit);
+}
+
+.drawer.ds-exit-run {
+  opacity: 0;
+  transform: scale(0.98);
+  transition:
+    opacity var(--ds-dur-exit) var(--ds-ease-exit),
+    transform var(--ds-dur-exit) var(--ds-ease-exit);
+}
+
+/* 浮层退出时滚轮不再滚动下面的页面 */
+.dialog-overlay.ds-exit-run *,
+.drawer-overlay.ds-exit-run *,
+.drawer.ds-exit-run * {
+  pointer-events: none !important;
+}
+
+/* --------------------------------------------------------------------------
+   3) 成功/失败反馈入场：200ms 淡入 + 图标弹入（§6.7 允许清单第 6 条）
+   --------------------------------------------------------------------------
+   不用 toast 盖住结论：结论本身就在页面/面板里，这里只让"出现"这件事被看见。
+   -------------------------------------------------------------------------- */
+.ds-enter-before {
+  opacity: 0;
+  transform: translateY(2px);
+  animation: none !important;
+  transition: none !important;
+}
+
+.ds-enter-run {
+  transition:
+    opacity var(--ds-dur-base) var(--ds-ease-enter),
+    transform var(--ds-dur-base) var(--ds-ease-enter);
+}
+
+.ds-enter-before.banner > svg,
+.ds-enter-before.ds-error > .ds-error-head > svg {
+  opacity: 0;
+  transform: scale(0.8);
+}
+
+.ds-enter-run.banner > svg,
+.ds-enter-run.ds-error > .ds-error-head > svg {
+  transition:
+    opacity var(--ds-dur-base) var(--ds-ease-enter),
+    transform var(--ds-dur-base) var(--ds-ease-enter);
+}
+
+/* --------------------------------------------------------------------------
+   4) 按压：scale(.98) / 100ms（图标按钮、chip 动作、分段控件）
+   -------------------------------------------------------------------------- */
+.icon-btn,
+.chip-action,
+.segment {
+  transition-property: background, border-color, color, transform;
+}
+
+.icon-btn:active:not(:disabled),
+.chip-action:active:not(:disabled),
+.segment:active:not(:disabled) {
+  transform: scale(0.98);
+  transition-duration: var(--ds-dur-exit);
+}
+
+/* --------------------------------------------------------------------------
+   5) 品牌「树突信号」Canvas（尺寸由组件内联 width/height 决定）
+   -------------------------------------------------------------------------- */
+.dendrite-signal {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  color: var(--ds-accent);
+  pointer-events: none;
+  -webkit-app-region: no-drag;
+}
+
+.dendrite-signal canvas {
+  display: block;
+}
+
+.title-bar-signal {
+  flex: 0 0 72px;
+  width: 72px;
+  height: 20px;
+}
+
+/* --------------------------------------------------------------------------
+   6) 「动效=关闭 / 性能模式」：功能性无限循环也停（§6.7 预算：全部归零）
+   --------------------------------------------------------------------------
+   CSS 时长已经通过 --ds-motion 归零；这里把 animation-name 也摘掉，避免
+   `0s + infinite` 的动画继续占着动画时间线。加载中的静态面仍可见（骨架 = layer-2）。
+   -------------------------------------------------------------------------- */
+:root[data-motion-level="off"] .skeleton,
+:root[data-motion-level="off"] .progress.indeterminate .progress-fill,
+:root[data-motion-level="off"] .spinner,
+:root[data-performance="true"] .skeleton,
+:root[data-performance="true"] .progress.indeterminate .progress-fill,
+:root[data-performance="true"] .spinner {
+  animation: none !important;
 }

@@ -7,6 +7,7 @@
 // ---------------------------------------------------------------------------
 
 import { navigate, type NavigateTarget, type PageId, type SettingsTabId } from "./nav";
+import { t, type MessageKey } from "./i18n";
 
 export interface ActionHint {
   label: string;
@@ -15,104 +16,132 @@ export interface ActionHint {
   tab?: SettingsTabId;
 }
 
-export const ACTION_HINTS: Record<string, ActionHint> = {
+/** 动作短码 → 文案 key + 落点。模块级常量存 key，渲染/提示期再用 t() 取文案。 */
+interface ActionHintDef {
+  labelKey: MessageKey;
+  descriptionKey: MessageKey;
+  target?: PageId;
+  tab?: SettingsTabId;
+}
+
+const ACTION_HINT_DEFS: Record<string, ActionHintDef> = {
   // 中文动作名（引擎与演示数据会用这种写法）
   打开Java管理: {
-    label: "去装/换 Java",
-    description: "到设置 → Java 安装或选择一个合适的运行时",
+    labelKey: "crashActions.gotoJava",
+    descriptionKey: "crashActions.gotoJavaHint",
     target: "settings",
     tab: "java",
   },
   "打开 Java 管理": {
-    label: "去装/换 Java",
-    description: "到设置 → Java 安装或选择一个合适的运行时",
+    labelKey: "crashActions.gotoJava",
+    descriptionKey: "crashActions.gotoJavaHint",
     target: "settings",
     tab: "java",
   },
   "更换实例 Java": {
-    label: "更换实例 Java",
-    description: "到实例详情把该实例的 Java 换成需要的版本",
+    labelKey: "crashActions.instanceJava",
+    descriptionKey: "crashActions.instanceJavaHint",
     target: "instances",
   },
   更换实例Java: {
-    label: "更换实例 Java",
-    description: "到实例详情把该实例的 Java 换成需要的版本",
+    labelKey: "crashActions.instanceJava",
+    descriptionKey: "crashActions.instanceJavaHint",
     target: "instances",
   },
   安装Java: {
-    label: "安装/选择 Java",
-    description: "到设置 → Java 装一个合适的运行时",
+    labelKey: "crashActions.installJava",
+    descriptionKey: "crashActions.installJavaHint",
     target: "settings",
     tab: "java",
   },
   调大内存: {
-    label: "调大内存",
-    description: "到实例设置调高最大内存",
+    labelKey: "crashActions.increaseMemory",
+    descriptionKey: "crashActions.increaseMemoryHint",
     target: "instances",
   },
   移除模组: {
-    label: "移除冲突模组",
-    description: "到实例管理检查模组并移除",
+    labelKey: "crashActions.removeMod",
+    descriptionKey: "crashActions.removeModHint",
     target: "instances",
   },
   重装版本: {
-    label: "重装该版本",
-    description: "文件可能损坏，去资源下载重装",
+    labelKey: "crashActions.reinstall",
+    descriptionKey: "crashActions.reinstallHint",
     target: "download",
   },
   更新加载器: {
-    label: "更新加载器",
-    description: "去资源下载安装更新的加载器",
+    labelKey: "crashActions.updateLoader",
+    descriptionKey: "crashActions.updateLoaderHint",
     target: "download",
   },
   CHANGE_JAVA: {
-    label: "换一个 Java",
-    description: "到设置 → Java 换成本实例需要的 Java 版本",
+    labelKey: "crashActions.gotoJava",
+    descriptionKey: "crashActions.gotoJavaHint",
     target: "settings",
     tab: "java",
   },
   INSTALL_JAVA: {
-    label: "安装/选择 Java",
-    description: "到设置 → Java 安装或指定一个合适版本的 Java",
+    labelKey: "crashActions.installJava",
+    descriptionKey: "crashActions.installJavaHint",
     target: "settings",
     tab: "java",
   },
   REMOVE_MOD: {
-    label: "处理冲突模组",
-    description: "到实例管理 → 检查模组，看是哪个模组并移除",
+    labelKey: "crashActions.handleMod",
+    descriptionKey: "crashActions.handleModHint",
     target: "instances",
   },
   INCREASE_MEMORY: {
-    label: "调大内存",
-    description: "到实例设置把最大内存调高",
+    labelKey: "crashActions.increaseMemory",
+    descriptionKey: "crashActions.increaseMemoryHint",
     target: "instances",
   },
   REINSTALL: {
-    label: "重装该版本",
-    description: "文件可能损坏，到资源下载重装此版本",
+    labelKey: "crashActions.reinstall",
+    descriptionKey: "crashActions.reinstallHint",
     target: "download",
   },
   UPDATE_LOADER: {
-    label: "更新加载器",
-    description: "到资源下载安装更新的加载器版本",
+    labelKey: "crashActions.updateLoader",
+    descriptionKey: "crashActions.updateLoaderHint",
     target: "download",
   },
   CHECK_LOG: {
-    label: "查看完整日志",
-    description: "日志里通常还有更多线索",
+    labelKey: "crashActions.checkLog",
+    descriptionKey: "crashActions.checkLogHint",
     target: "crash",
+  },
+  // 英文别名：浏览器预览的演示数据在 EN 模式下会把动作名本地化，
+  // 这里保留同义入口，避免「标签是英文但按钮点不动」。
+  "Open Java management": {
+    labelKey: "crashActions.gotoJava",
+    descriptionKey: "crashActions.gotoJavaHint",
+    target: "settings",
+    tab: "java",
+  },
+  "Change instance Java": {
+    labelKey: "crashActions.instanceJava",
+    descriptionKey: "crashActions.instanceJavaHint",
+    target: "instances",
   },
 };
 
 /** 查动作提示；没登记的原样返回（不隐藏信息）。 */
 export function resolveAction(action: string): ActionHint {
-  return ACTION_HINTS[action] ?? { label: action, description: action };
+  const def = ACTION_HINT_DEFS[action];
+  if (!def) return { label: action, description: action };
+  return {
+    label: t(def.labelKey),
+    description: t(def.descriptionKey),
+    target: def.target,
+    tab: def.tab,
+  };
 }
 
 /** 跳到动作对应的页面（没有落点时什么都不做）。 */
 export function runAction(action: string): void {
-  const hint = ACTION_HINTS[action];
-  if (!hint?.target) return;
-  const target: NavigateTarget = hint.tab ? { page: hint.target, tab: hint.tab } : { page: hint.target };
+  const def = ACTION_HINT_DEFS[action];
+  if (!def?.target) return;
+  const target: NavigateTarget = def.tab ? { page: def.target, tab: def.tab } : { page: def.target };
   navigate(target);
 }

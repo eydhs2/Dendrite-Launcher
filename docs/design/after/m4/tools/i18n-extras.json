@@ -1,0 +1,702 @@
+{
+  "nav.pageHome": {
+    "zh": "主页",
+    "en": "Home"
+  },
+  "nav.pageInstances": {
+    "zh": "实例",
+    "en": "Instances"
+  },
+  "nav.pageDownload": {
+    "zh": "下载",
+    "en": "Download"
+  },
+  "nav.pageInstall": {
+    "zh": "安装游戏",
+    "en": "Install game"
+  },
+  "nav.pageAccounts": {
+    "zh": "账户",
+    "en": "Accounts"
+  },
+  "nav.pageSettings": {
+    "zh": "设置",
+    "en": "Settings"
+  },
+  "nav.pageCrash": {
+    "zh": "崩溃诊断",
+    "en": "Crash diagnosis"
+  },
+  "nav.pageAbout": {
+    "zh": "关于",
+    "en": "About"
+  },
+  "nav.pageTerms": {
+    "zh": "服务条款",
+    "en": "Terms of service"
+  },
+  "common.punctPeriod": {
+    "zh": "。",
+    "en": "."
+  },
+  "common.punctComma": {
+    "zh": "，",
+    "en": ", "
+  },
+  "common.punctEnum": {
+    "zh": "、",
+    "en": ", "
+  },
+  "common.punctSemicolon": {
+    "zh": "；",
+    "en": "; "
+  },
+  "common.punctOpenParen": {
+    "zh": "（",
+    "en": " ("
+  },
+  "common.punctCloseParen": {
+    "zh": "）",
+    "en": ")"
+  },
+  "common.punctCloseParenPeriod": {
+    "zh": "）。",
+    "en": ")."
+  },
+  "common.copyDiagnostics": {
+    "zh": "复制诊断",
+    "en": "Copy diagnostics"
+  },
+  "common.copied": {
+    "zh": "已复制",
+    "en": "Copied"
+  },
+  "common.copyFailed": {
+    "zh": "复制失败",
+    "en": "Copy failed"
+  },
+  "theme.seedBlue": {
+    "zh": "Fluent 蓝",
+    "en": "Fluent Blue"
+  },
+  "theme.seedIndigo": {
+    "zh": "下界靛",
+    "en": "Nether Indigo"
+  },
+  "theme.seedPurple": {
+    "zh": "紫水晶",
+    "en": "Amethyst"
+  },
+  "theme.seedMagenta": {
+    "zh": "品红",
+    "en": "Magenta"
+  },
+  "theme.seedOrange": {
+    "zh": "熔岩橙",
+    "en": "Lava Orange"
+  },
+  "theme.seedRed": {
+    "zh": "红石红",
+    "en": "Redstone Red"
+  },
+  "theme.seedCyan": {
+    "zh": "湖蓝",
+    "en": "Lake Blue"
+  },
+  "theme.seedSlate": {
+    "zh": "深板岩",
+    "en": "Deepslate"
+  },
+  "theme.bgAurora": {
+    "zh": "极光",
+    "en": "Aurora"
+  },
+  "theme.bgSunset": {
+    "zh": "黄昏",
+    "en": "Sunset"
+  },
+  "theme.bgMeadow": {
+    "zh": "草甸",
+    "en": "Meadow"
+  },
+  "theme.bgDusk": {
+    "zh": "暮色",
+    "en": "Dusk"
+  },
+  "theme.bgMono": {
+    "zh": "玄石",
+    "en": "Basalt"
+  },
+  "theme.bgSakura": {
+    "zh": "樱色",
+    "en": "Sakura"
+  },
+  "theme.fontSystem": {
+    "zh": "系统默认",
+    "en": "System default"
+  },
+  "theme.fontSegoe": {
+    "zh": "Segoe UI",
+    "en": "Segoe UI"
+  },
+  "theme.fontYahei": {
+    "zh": "微软雅黑",
+    "en": "Microsoft YaHei"
+  },
+  "theme.fontNoto": {
+    "zh": "思源黑体",
+    "en": "Source Han Sans"
+  },
+  "theme.fontSimhei": {
+    "zh": "黑体",
+    "en": "SimHei"
+  },
+  "theme.fontKai": {
+    "zh": "楷体",
+    "en": "KaiTi"
+  },
+  "api.loaderVanilla": {
+    "zh": "原版",
+    "en": "Vanilla"
+  },
+  "api.loaderUnknown": {
+    "zh": "未知",
+    "en": "Unknown"
+  },
+  "api.sourceJavahome": {
+    "zh": "JAVA_HOME",
+    "en": "JAVA_HOME"
+  },
+  "api.sourcePath": {
+    "zh": "PATH",
+    "en": "PATH"
+  },
+  "api.sourceWindowsRegistry": {
+    "zh": "Windows 注册表",
+    "en": "Windows registry"
+  },
+  "api.sourceCommonDirectory": {
+    "zh": "常见安装目录",
+    "en": "Common install directory"
+  },
+  "api.sourceLauncherBundled": {
+    "zh": "启动器自带",
+    "en": "Bundled with launcher"
+  },
+  "api.sourceOtherLauncher": {
+    "zh": "其它启动器",
+    "en": "Other launchers"
+  },
+  "api.sourceUserSpecified": {
+    "zh": "用户指定",
+    "en": "User-specified"
+  },
+  "api.sourceUnspecified": {
+    "zh": "未知来源",
+    "en": "Unknown source"
+  },
+  "crashActions.gotoJava": {
+    "zh": "去装/换 Java",
+    "en": "Go to Java"
+  },
+  "crashActions.gotoJavaHint": {
+    "zh": "到设置 → Java 安装或选择一个合适的运行时",
+    "en": "Install or pick a suitable runtime in Settings → Java"
+  },
+  "crashActions.instanceJava": {
+    "zh": "更换实例 Java",
+    "en": "Change instance Java"
+  },
+  "crashActions.instanceJavaHint": {
+    "zh": "到实例详情把该实例的 Java 换成需要的版本",
+    "en": "Set this instance's Java to the version it needs in its details"
+  },
+  "crashActions.installJava": {
+    "zh": "安装/选择 Java",
+    "en": "Install / select Java"
+  },
+  "crashActions.installJavaHint": {
+    "zh": "到设置 → Java 安装或指定一个合适版本的 Java",
+    "en": "Install or specify a suitable Java version in Settings → Java"
+  },
+  "crashActions.increaseMemory": {
+    "zh": "调大内存",
+    "en": "Increase memory"
+  },
+  "crashActions.increaseMemoryHint": {
+    "zh": "到实例设置把最大内存调高",
+    "en": "Raise the max memory in instance settings"
+  },
+  "crashActions.removeMod": {
+    "zh": "移除冲突模组",
+    "en": "Remove conflicting mods"
+  },
+  "crashActions.removeModHint": {
+    "zh": "到实例管理检查模组并移除",
+    "en": "Check and remove mods in instance management"
+  },
+  "crashActions.handleMod": {
+    "zh": "处理冲突模组",
+    "en": "Resolve conflicting mods"
+  },
+  "crashActions.handleModHint": {
+    "zh": "到实例管理 → 检查模组，看是哪个模组并移除",
+    "en": "Go to Instances → Check mods to find the culprit and remove it"
+  },
+  "crashActions.reinstall": {
+    "zh": "重装该版本",
+    "en": "Reinstall version"
+  },
+  "crashActions.reinstallHint": {
+    "zh": "文件可能损坏，到资源下载重装此版本",
+    "en": "Files may be corrupt; reinstall this version from Downloads"
+  },
+  "crashActions.updateLoader": {
+    "zh": "更新加载器",
+    "en": "Update loader"
+  },
+  "crashActions.updateLoaderHint": {
+    "zh": "到资源下载安装更新的加载器版本",
+    "en": "Install a newer loader version from Downloads"
+  },
+  "crashActions.checkLog": {
+    "zh": "查看完整日志",
+    "en": "View full log"
+  },
+  "crashActions.checkLogHint": {
+    "zh": "日志里通常还有更多线索",
+    "en": "The log usually has more clues"
+  },
+  "launch.phasePreparing": {
+    "zh": "准备启动",
+    "en": "Preparing launch"
+  },
+  "launch.phaseJvm": {
+    "zh": "启动 JVM",
+    "en": "Starting JVM"
+  },
+  "launch.phaseMixin": {
+    "zh": "加载 Mixin",
+    "en": "Loading Mixin"
+  },
+  "launch.phaseMods": {
+    "zh": "加载模组",
+    "en": "Loading mods"
+  },
+  "launch.phaseWindow": {
+    "zh": "游戏窗口已打开",
+    "en": "Game window opened"
+  },
+  "launch.phaseInGame": {
+    "zh": "游戏中",
+    "en": "In game"
+  },
+  "launch.phaseExiting": {
+    "zh": "退出中",
+    "en": "Exiting"
+  },
+  "launch.phaseUnknown": {
+    "zh": "…",
+    "en": "…"
+  },
+  "settings.sectionLook": {
+    "zh": "外观",
+    "en": "Appearance"
+  },
+  "settings.sectionLookHint": {
+    "zh": "主题色 / 明暗 / 壁纸 / 字体 / 动效",
+    "en": "Accent color / theme / wallpaper / fonts / motion"
+  },
+  "settings.sectionLookSubtitle": {
+    "zh": "主题色、明暗、壁纸、字体、圆角与动效。",
+    "en": "Accent color, light/dark, wallpaper, fonts, corners and motion."
+  },
+  "settings.sectionLaunch": {
+    "zh": "启动",
+    "en": "Launch"
+  },
+  "settings.sectionLaunchHint": {
+    "zh": "Core 状态 / 游戏目录 / 新实例默认值 / 诊断",
+    "en": "Core status / game directory / new-instance defaults / diagnosis"
+  },
+  "settings.sectionLaunchSubtitle": {
+    "zh": "游戏目录、新实例默认值与启动诊断。",
+    "en": "Game directory, new-instance defaults and launch diagnosis."
+  },
+  "settings.sectionNetwork": {
+    "zh": "下载与网络",
+    "en": "Downloads & network"
+  },
+  "settings.sectionNetworkHint": {
+    "zh": "镜像、出站代理与内容源",
+    "en": "Mirrors, outbound proxy and content sources"
+  },
+  "settings.sectionNetworkSubtitle": {
+    "zh": "下载源、镜像回退与出站代理。",
+    "en": "Download sources, mirror fallback and outbound proxy."
+  },
+  "settings.sectionAccount": {
+    "zh": "账户",
+    "en": "Account"
+  },
+  "settings.sectionAccountHint": {
+    "zh": "账户管理与微软登录应用 ID",
+    "en": "Account management and the Microsoft app ID"
+  },
+  "settings.sectionAccountSubtitle": {
+    "zh": "当前账户、账户管理与微软登录应用 ID。",
+    "en": "Current account, account management and the Microsoft app ID."
+  },
+  "settings.sectionJava": {
+    "zh": "Java",
+    "en": "Java"
+  },
+  "settings.sectionJavaHint": {
+    "zh": "运行时 / 下载 / 已安装",
+    "en": "Runtimes / download / installed"
+  },
+  "settings.sectionJavaSubtitle": {
+    "zh": "游戏用哪个 Java：自动选择、已安装运行时与下载。",
+    "en": "Which Java the game uses: auto-select, installed runtimes and downloads."
+  },
+  "settings.sectionAbout": {
+    "zh": "关于",
+    "en": "About"
+  },
+  "settings.sectionAboutHint": {
+    "zh": "版本 / 许可 / 说明性内容",
+    "en": "Version / license / reference"
+  },
+  "settings.sectionAboutSubtitle": {
+    "zh": "版本、许可与完整声明。",
+    "en": "Version, license and full statements."
+  },
+  "settings.languageTitle": {
+    "zh": "语言",
+    "en": "Language"
+  },
+  "settings.languageDesc": {
+    "zh": "界面语言；切换立即生效",
+    "en": "Interface language; switches instantly"
+  },
+  "settings.languageSystem": {
+    "zh": "跟随系统",
+    "en": "Follow system"
+  },
+  "settings.languageZh": {
+    "zh": "简体中文",
+    "en": "Chinese (Simplified)"
+  },
+  "settings.languageEn": {
+    "zh": "English",
+    "en": "English"
+  },
+  "download.tabGame": {
+    "zh": "游戏",
+    "en": "Game"
+  },
+  "download.tabMod": {
+    "zh": "模组",
+    "en": "Mods"
+  },
+  "download.tabModpack": {
+    "zh": "整合包",
+    "en": "Modpacks"
+  },
+  "download.tabResourcepack": {
+    "zh": "材质包",
+    "en": "Resource packs"
+  },
+  "download.tabShader": {
+    "zh": "光影",
+    "en": "Shaders"
+  },
+  "download.noticeModpack": {
+    "zh": "整合包（Modrinth `.mrpack`）：自动补齐原版与加载器、建独立实例并铺开作者配置。",
+    "en": "Modpacks (Modrinth `.mrpack`): vanilla and the loader are added automatically, a separate instance is created and the author's config is unpacked."
+  },
+  "download.noticeResourcepack": {
+    "zh": "材质包装进实例的 resourcepacks/ 目录，与模组互不影响。",
+    "en": "Resource packs go into the instance's resourcepacks/ folder and don't interfere with mods."
+  },
+  "download.noticeShader": {
+    "zh": "光影装进实例的 shaderpacks/ 目录；需要实例本身装有 Iris/OptiFine 才能生效。",
+    "en": "Shaders go into the instance's shaderpacks/ folder and only work if the instance has Iris/OptiFine."
+  },
+  "install.stageResolving": {
+    "zh": "解析元数据",
+    "en": "Resolving metadata"
+  },
+  "install.stageResolvingDependencies": {
+    "zh": "解析依赖",
+    "en": "Resolving dependencies"
+  },
+  "install.stageDownloading": {
+    "zh": "下载文件",
+    "en": "Downloading files"
+  },
+  "install.stageVerifyingSha1": {
+    "zh": "SHA1 校验",
+    "en": "SHA1 verification"
+  },
+  "install.stageVerifyingFiles": {
+    "zh": "校验文件",
+    "en": "Verifying files"
+  },
+  "install.stageExtracting": {
+    "zh": "解压本地库",
+    "en": "Extracting natives"
+  },
+  "install.stageInstaller": {
+    "zh": "运行安装器",
+    "en": "Running installer"
+  },
+  "install.stagePatching": {
+    "zh": "写入版本配置",
+    "en": "Writing version config"
+  },
+  "install.stageFinalizing": {
+    "zh": "收尾",
+    "en": "Finishing"
+  },
+  "install.stageCompleted": {
+    "zh": "完成",
+    "en": "Done"
+  },
+  "install.stageFailed": {
+    "zh": "失败",
+    "en": "Failed"
+  },
+  "install.stageCancelled": {
+    "zh": "已取消",
+    "en": "Cancelled"
+  },
+  "install.stagePreparing": {
+    "zh": "准备中",
+    "en": "Preparing"
+  },
+  "install.unspecifiedVersion": {
+    "zh": "未选版本",
+    "en": "No version selected"
+  },
+  "install.newInstanceName": {
+    "zh": "新实例「{name}」",
+    "en": "New instance \"{name}\""
+  },
+  "install.versionCount": {
+    "zh": "共 {count} 个版本",
+    "en": "{count} versions total"
+  },
+  "install.versionCountTruncated": {
+    "zh": " · 显示前 300 个",
+    "en": " · showing first 300"
+  },
+  "install.summaryVanilla": {
+    "zh": "{target} · 原版 · 最大内存 {memory} MB",
+    "en": "{target} · Vanilla · {memory} MB max memory"
+  },
+  "install.summaryWithLoader": {
+    "zh": "{target} · 原版会一起装好 · 最大内存 {memory} MB",
+    "en": "{target} · vanilla installed alongside · {memory} MB max memory"
+  },
+  "settingsJava.stageResolvingVersion": {
+    "zh": "解析版本",
+    "en": "Resolving version"
+  },
+  "settingsJava.stageDownloadingPackage": {
+    "zh": "下载安装包",
+    "en": "Downloading package"
+  },
+  "settingsJava.stageVerifyingSha256": {
+    "zh": "校验 SHA256",
+    "en": "Verifying SHA256"
+  },
+  "settingsJava.stageExtractingRuntime": {
+    "zh": "解压运行时",
+    "en": "Extracting runtime"
+  },
+  "settingsJava.stageVerifyingRuntime": {
+    "zh": "验证可用性",
+    "en": "Verifying runtime"
+  },
+  "settingsJava.stageInstalled": {
+    "zh": "安装完成",
+    "en": "Installed"
+  },
+  "settingsJava.stageInstallFailed": {
+    "zh": "安装失败",
+    "en": "Install failed"
+  },
+  "settingsJava.stageCancelled": {
+    "zh": "已取消",
+    "en": "Cancelled"
+  },
+  "accounts.kindOffline": {
+    "zh": "离线",
+    "en": "Offline"
+  },
+  "accounts.kindMicrosoft": {
+    "zh": "微软",
+    "en": "Microsoft"
+  },
+  "accounts.kindExternal": {
+    "zh": "外置",
+    "en": "External"
+  },
+  "crash.sampleJavaOld": {
+    "zh": "Java 版本过低",
+    "en": "Java version too old"
+  },
+  "crash.sampleMissingDep": {
+    "zh": "缺少前置模组",
+    "en": "Missing dependency"
+  },
+  "crash.sampleOom": {
+    "zh": "内存不足",
+    "en": "Out of memory"
+  },
+  "crash.sampleMixin": {
+    "zh": "Mixin 注入失败",
+    "en": "Mixin injection failed"
+  },
+  "about.heroIntro": {
+    "zh": "面向 Minecraft: Java Edition 的启动器。Rust + Tauri 2 负责窗口与 IPC，Java 21 无头核心负责安装、启动与崩溃诊断，两者通过只监听回环地址的 gRPC 通信——模组把 JVM 搞崩，界面也不会跟着一起退出。",
+    "en": "A launcher for Minecraft: Java Edition. Rust + Tauri 2 handle the window and IPC; a headless Java 21 core handles install, launch and crash diagnosis. They talk over gRPC bound to loopback only — a mod crashing the JVM won't take the UI down with it."
+  },
+  "about.techCoreValue": {
+    "zh": "Java 21 · gRPC 1.85（Netty shaded）· Gson · Logback",
+    "en": "Java 21 · gRPC 1.85 (Netty shaded) · Gson · Logback"
+  },
+  "errors.internal": {
+    "zh": "启动器内部错误：请重试；仍然失败时复制诊断信息反馈。",
+    "en": "Internal launcher error: retry; if it keeps failing, copy the diagnostics and report it."
+  },
+  "errors.invalidArgument": {
+    "zh": "参数不合法：检查路径、版本或内存值后重试。",
+    "en": "Invalid argument: check the path, version or memory value and retry."
+  },
+  "errors.notFound": {
+    "zh": "没有找到目标：确认版本、实例或文件仍然存在后重试。",
+    "en": "Not found: make sure the version, instance or file still exists, then retry."
+  },
+  "errors.permissionDenied": {
+    "zh": "没有权限：换一个可写目录，或检查文件是否被占用。",
+    "en": "Permission denied: choose a writable directory or check whether the file is in use."
+  },
+  "errors.unauthenticated": {
+    "zh": "与 Core 的连接校验失败：启动器会自动重连，稍后重试。",
+    "en": "Connection check with Core failed: the launcher reconnects automatically; retry shortly."
+  },
+  "errors.unimplemented": {
+    "zh": "当前版本不支持这个操作：升级启动器或 Core 后再试。",
+    "en": "This operation isn't supported yet: update the launcher or Core and try again."
+  },
+  "errors.taskCancelled": {
+    "zh": "任务已取消：可以重新发起。",
+    "en": "Task cancelled: you can start it again."
+  },
+  "errors.taskBusy": {
+    "zh": "已有任务在运行：等它结束或先取消，再重试。",
+    "en": "Another task is running: wait for it to finish or cancel it, then retry."
+  },
+  "errors.javaNotFound": {
+    "zh": "未找到 Java：到「设置 → Java」下载或选择一个运行时。",
+    "en": "Java not found: download or pick a runtime in Settings → Java."
+  },
+  "errors.javaUnsupported": {
+    "zh": "Java 版本不匹配：换成本实例需要的 Java 版本后重试。",
+    "en": "Unsupported Java: switch to the Java version this instance needs and retry."
+  },
+  "errors.versionNotFound": {
+    "zh": "没有找到游戏版本：刷新版本清单后重新安装。",
+    "en": "Game version not found: refresh the version list and reinstall."
+  },
+  "errors.loaderUnsupported": {
+    "zh": "加载器版本不受支持：换一个加载器版本。",
+    "en": "Loader version unsupported: choose another loader version."
+  },
+  "errors.loaderInstallFailed": {
+    "zh": "加载器安装失败：检查网络后重试，或换一个加载器版本。",
+    "en": "Loader install failed: check your network and retry, or try another loader version."
+  },
+  "errors.instanceLocked": {
+    "zh": "实例正在被使用：等游戏退出或关闭其它任务后重试。",
+    "en": "Instance is in use: wait for the game to exit or close other tasks, then retry."
+  },
+  "errors.instanceNotFound": {
+    "zh": "实例不存在：它可能已被删除；刷新列表后重试。",
+    "en": "Instance not found: it may have been deleted; refresh the list and retry."
+  },
+  "errors.downloadFailed": {
+    "zh": "下载失败：检查网络或镜像后重试；已下载的部分会保留。",
+    "en": "Download failed: check your network or mirror and retry; partial downloads are kept."
+  },
+  "errors.checksumMismatch": {
+    "zh": "文件校验失败：重新下载该文件；反复失败时换一个镜像。",
+    "en": "Checksum mismatch: re-download the file; if it keeps failing, switch mirrors."
+  },
+  "errors.mirrorUnavailable": {
+    "zh": "镜像不可用：启动器会回退官方源，重试即可。",
+    "en": "Mirror unavailable: the launcher falls back to the official source; retry."
+  },
+  "errors.diskFull": {
+    "zh": "磁盘空间不足：清理磁盘后重试。",
+    "en": "Disk is full: free up space and retry."
+  },
+  "errors.authFailed": {
+    "zh": "登录失败：检查账号配置后重新登录。",
+    "en": "Sign-in failed: check the account configuration and sign in again."
+  },
+  "errors.authExpired": {
+    "zh": "登录已过期：重新登录一次。",
+    "en": "Sign-in expired: sign in again."
+  },
+  "errors.authCancelled": {
+    "zh": "登录已取消：可以重新发起登录。",
+    "en": "Sign-in cancelled: you can start it again."
+  },
+  "errors.gameAlreadyRunning": {
+    "zh": "游戏已在运行：等它退出后再启动。",
+    "en": "The game is already running: wait for it to exit before launching."
+  },
+  "errors.gameLaunchFailed": {
+    "zh": "游戏启动失败：检查 Java、内存与日志后重试。",
+    "en": "Game launch failed: check Java, memory and the log, then retry."
+  },
+  "errors.gameNotRunning": {
+    "zh": "游戏没有在运行：无需停止。",
+    "en": "The game isn't running: nothing to stop."
+  },
+  "errors.unknown": {
+    "zh": "未识别的错误：复制诊断信息反馈。",
+    "en": "Unrecognized error: copy the diagnostics and report it."
+  },
+  "about.coreLine": {
+    "zh": "核心：{version}",
+    "en": "Core: {version}"
+  },
+  "about.coreLineProtocol": {
+    "zh": "核心：{version}（协议 {protocol}）",
+    "en": "Core: {version} (protocol {protocol})"
+  },
+  "about.coreLineDisconnected": {
+    "zh": "核心：未连接",
+    "en": "Core: disconnected"
+  },
+  "download.allGameVersions": {
+    "zh": "全部游戏版本",
+    "en": "all game versions"
+  },
+  "download.noFilesForScope": {
+    "zh": "在 {scope} 下没有可用文件；放宽筛选后再看。",
+    "en": "No files available for {scope}; loosen the filters and try again."
+  },
+  "common.vanillaGrassIcon": {
+    "zh": "原版草方块 实例图标",
+    "en": "Vanilla grass block icon"
+  },
+  "common.instanceIconAlt": {
+    "zh": "{loader} 实例图标",
+    "en": "{loader} icon"
+  }
+}

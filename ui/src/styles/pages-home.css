@@ -231,7 +231,7 @@
   padding: 0 var(--ds-space-1);
   border: 1px solid var(--ds-border-soft);
   border-radius: var(--ds-radius-sm);
-  background: var(--ds-surface-3);
+  background: var(--ds-layer-3);
   font-family: var(--ds-font-mono);
   font-size: var(--ds-text-11);
   color: var(--ds-text);
@@ -281,7 +281,7 @@
 .home-inst-row {
   position: relative;
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) 150px 112px 44px;
+  grid-template-columns: 20px minmax(0, 1fr) 140px 100px 40px auto;
   gap: var(--ds-space-3);
   align-items: center;
   min-height: var(--ds-row-height);
@@ -302,11 +302,11 @@
 }
 
 .home-inst-row:hover {
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-hover);
 }
 
 .home-inst-row.is-current {
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-3);
 }
 
 .home-inst-row.is-current::before {
@@ -360,6 +360,14 @@
   white-space: nowrap;
 }
 
+/* 行内动作：启动 / 日志 / 设置——常用操作不必先点进实例页 */
+.home-inst-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--ds-space-1);
+}
+
 /* ==========================================================================
    主页 · 游戏控制台（日志面板：header / body 贴边的读数区，不是卡片）
    ========================================================================== */
@@ -410,7 +418,7 @@
   padding: 0 var(--ds-space-2);
   border: 1px solid var(--ds-border);
   border-radius: var(--ds-radius-control);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-2);
   color: var(--ds-text-secondary);
   font: inherit;
   font-size: var(--ds-text-12);
@@ -518,7 +526,7 @@
 }
 
 .inst-table-head-actions {
-  flex: 0 0 92px;
+  flex: 0 0 140px;
   text-align: right;
 }
 
@@ -537,7 +545,7 @@
 }
 
 .instance-card:hover {
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-hover);
 }
 
 .instance-card-head {
@@ -612,7 +620,7 @@
 .instance-card-actions {
   position: relative;
   display: flex;
-  flex: 0 0 92px;
+  flex: 0 0 140px;
   align-items: center;
   justify-content: flex-end;
   gap: var(--ds-space-1);
@@ -630,9 +638,11 @@
   min-width: 176px;
   padding: var(--ds-space-1);
   border: 1px solid var(--ds-border);
-  border-radius: var(--ds-radius-card);
-  background: var(--ds-surface-2);
-  box-shadow: var(--ds-shadow-overlay);
+  border-radius: var(--ds-radius-overlay);
+  background: var(--ds-acrylic-layer-2);
+  -webkit-backdrop-filter: var(--ds-acrylic-filter);
+  backdrop-filter: var(--ds-acrylic-filter);
+  box-shadow: var(--ds-elevation-2);
 }
 
 .inst-menu.is-up {
@@ -658,7 +668,7 @@
 }
 
 .inst-menu-item:hover {
-  background: var(--ds-surface-3);
+  background: var(--ds-layer-hover);
 }
 
 .inst-menu-item svg {
@@ -685,7 +695,7 @@
   padding: var(--ds-space-3);
   border: 1px solid var(--ds-border);
   border-radius: var(--ds-radius-control);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-2);
   color: var(--ds-text-secondary);
   font-size: var(--ds-text-13);
 }
@@ -708,6 +718,29 @@
 /* 抽屉里的长路径：允许在必要时断行，不让一条路径撑出横向滚动条 */
 .drawer-body .setting-desc {
   overflow-wrap: anywhere;
+}
+
+/* 实例抽屉（M2）：所有设置在一张长滚动里按段落排开，不再有分段页签 */
+.drawer-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-3);
+  padding-bottom: var(--ds-space-4);
+  border-bottom: 1px solid var(--ds-border-soft);
+}
+
+.drawer-section:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.drawer-section-title {
+  margin: 0;
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-11);
+  font-weight: var(--ds-weight-medium);
+  letter-spacing: 0.02em;
+  line-height: var(--ds-leading-list);
 }
 
 /* ==========================================================================
@@ -747,7 +780,7 @@
   padding: var(--ds-space-3);
   border: 1px solid var(--ds-border);
   border-radius: var(--ds-radius-control);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-2);
 }
 
 .create-selected-version {
@@ -776,7 +809,7 @@
   overflow-y: auto;
   border: 1px solid var(--ds-border);
   border-radius: var(--ds-radius-control);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-2);
 }
 
 .version-row {
@@ -798,7 +831,7 @@
 }
 
 .version-row:hover {
-  background: var(--ds-surface-3);
+  background: var(--ds-layer-hover);
 }
 
 .version-row.selected {
@@ -858,7 +891,7 @@
   overflow-y: auto;
   border: 1px solid var(--ds-border);
   border-radius: var(--ds-radius-control);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-2);
 }
 
 .java-list-empty {
@@ -886,7 +919,7 @@
 }
 
 .java-row:hover {
-  background: var(--ds-surface-3);
+  background: var(--ds-layer-hover);
 }
 
 .java-row.selected {
@@ -901,7 +934,7 @@
   width: 24px;
   height: 24px;
   border-radius: var(--ds-radius-sm);
-  background: var(--ds-surface-3);
+  background: var(--ds-layer-3);
   color: var(--ds-text-secondary);
   font-family: var(--ds-font-mono);
   font-size: var(--ds-text-11);
@@ -974,7 +1007,7 @@
   padding: var(--ds-space-2) var(--ds-space-3);
   border-left: 2px solid var(--ds-success);
   border-radius: var(--ds-radius-control);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-2);
   color: var(--ds-text);
   font-size: var(--ds-text-13);
 }
@@ -991,7 +1024,7 @@
   padding: var(--ds-space-2) var(--ds-space-3);
   border-left: 2px solid var(--ds-border-strong);
   border-radius: var(--ds-radius-control);
-  background: var(--ds-surface-2);
+  background: var(--ds-layer-2);
 }
 
 .modscan-issue.severity-fatal {
@@ -1073,7 +1106,7 @@
   }
 
   .home-inst-row {
-    grid-template-columns: 20px minmax(0, 1fr) 130px 100px 44px;
+    grid-template-columns: 20px minmax(0, 1fr) 120px 96px 40px auto;
   }
 
   /* 实例表：先收起「状态」列，保留 名称 / 版本 / 加载器 / 上次游玩 */
@@ -1091,7 +1124,7 @@
   }
 
   .inst-table-head-actions {
-    flex-basis: 92px;
+    flex-basis: 140px;
   }
 }
 
@@ -1110,6 +1143,6 @@
   }
 
   .home-inst-row {
-    grid-template-columns: 20px minmax(0, 1fr) 112px 44px;
+    grid-template-columns: 20px minmax(0, 1fr) 100px 32px auto;
   }
 }

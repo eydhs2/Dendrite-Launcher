@@ -1,5 +1,7 @@
 import { invoke, Channel } from "@tauri-apps/api/core";
 import { cached, invalidate } from "./cache";
+import { formatDate, formatNumber, t, type MessageKey } from "./i18n";
+import type { ThemeImportOutcomeDto, ThemePackDto } from "./themes/types";
 
 // ---------------------------------------------------------------------------
 //  与 Rust 命令一一对应的类型（Rust 侧用 camelCase 序列化）
@@ -138,7 +140,14 @@ export interface DeleteResult {
 export interface InstancePatch {
   name?: string;
   isolated?: boolean;
+  /** 实例自己的 Java 路径。空串 = 不修改（历史语义）；要恢复自动选择请传 clearJavaPath。 */
   javaPath?: string;
+  /**
+   * true = 清空实例自己的 Java，恢复「跟随全局默认 Java / 自动选择」。
+   *
+   * 为什么不是传空串：空串在历史协议里表示「不修改」，只传空串清不掉已 pin 的实例 Java。
+   */
+  clearJavaPath?: boolean;
   maxMemoryMb?: number;
   minMemoryMb?: number;
   windowWidth?: number;
@@ -889,6 +898,18 @@ export interface InstanceDefaults {
   windowHeight: number;
   extraJvmArgs: string[];
   extraGameArgs: string[];
+  /**
+   * 全局默认 Java（java 可执行文件绝对路径）；空串 = 未设置，启动时按目标版本自动选择。
+   *
+   * 启动优先级：实例的 `javaPath` > 这里的全局默认 > 自动选择。
+   */
+  javaPath?: string;
+  /**
+   * true = 清空全局默认 Java，恢复自动选择（优先于 `javaPath`）。
+   *
+   * 读取接口回显恒为 false；只在提交给 `updateInstanceDefaults` 时有意义。
+   */
+  clearJavaPath?: boolean;
 }
 
 export const getInstanceDefaults = () => invoke<InstanceDefaults>("get_instance_defaults");
@@ -898,9 +919,22 @@ export const getInstanceDefaults = () => invoke<InstanceDefaults>("get_instance_
  *
  * 越界值由 Core 收敛，返回的是**生效后**的值——界面应当用它刷新自己，
  * 而不是沿用用户输入的 99999 MB。
+ *
+ * 默认 Java 的两种意图：`javaPath` 非空 = 设为该路径；`clearJavaPath: true` = 恢复自动选择；
+ * 两者都不传 = 保持现状（所以只改内存时不必关心 Java）。
  */
 export const updateInstanceDefaults = (defaults: InstanceDefaults) =>
   invoke<InstanceDefaults>("update_instance_defaults", { defaults });
+
+/**
+ * 设置「全局默认 Java」——设置页 Java 分区的一步切换入口。
+ *
+ * @param javaPath java 可执行文件绝对路径（通常来自 `getJavaEnv().runtimes[i].path`）；
+ *                 传 `null`/空串 = 恢复「自动选择」。
+ * @returns 生效后的完整新实例默认值（含 `javaPath`）。
+ */
+export const setDefaultJava = (javaPath: string | null) =>
+  invoke<InstanceDefaults>("set_default_java", { javaPath: javaPath ?? null });
 
 /** 一个已知的游戏目录。 */
 export interface GameDirectory {
@@ -957,28 +991,64 @@ export const pickFile = (title: string, extensions?: string[]) =>
 export const pickFolder = (title: string) => invoke<string | null>("pick_folder", { title });
 
 // ---------------------------------------------------------------------------
+//  外观资源包（M5 · *.dendrite-theme）
+//
+//  安全边界在 Rust：选择文件 → 安全解压到配置目录（路径穿越/大小/图片尺寸/
+//  资源类型/CRC 全部在那边校验）→ 前端再跑一遍声明式清单校验（themes/manifest）。
+//  这里只做类型与命令封装，不碰 gRPC 协议。
+// ---------------------------------------------------------------------------
+
+/** 已导入的外观包（内置 4 个包不在这里，它们零 IO 直接在 themes/builtin.ts）。 */
+export const listThemePacks = () => invoke<ThemePackDto[]>("list_theme_packs");
+
+/**
+ * 导入 `.dendrite-theme`。
+ *
+ * 校验失败不是 IPC 错误：返回 `{ ok: false, error: { code, field, detail } }`，
+ * 让界面能显示**具体原因**（而不是 "导入失败" 四个字）。
+ * 用户取消文件对话框时前端根本不会调用本命令。
+ */
+export const importThemePack = (path: string) =>
+  invoke<ThemeImportOutcomeDto>("import_theme_pack", { path });
+
+export const deleteThemePack = (id: string) => invoke<void>("delete_theme_pack", { id });
+
+/**
+ * 导出当前外观：前端把 theme.json 组织好，Rust 负责原生「另存为」+ 写 zip
+ * （只打进声明式清单与可选预览图，不写任何可执行内容）。
+ * 返回保存路径；用户取消返回 null。
+ */
+export const exportThemePack = (manifestJson: string, previewSource: string | null) =>
+  invoke<string | null>("export_theme_pack", { manifestJson, previewSource });
+
+// ---------------------------------------------------------------------------
 //  展示辅助
 // ---------------------------------------------------------------------------
 
 /**
- * 把 Rust 侧传来的枚举字符串转成中文标签。
+ * 把 Rust 侧传来的枚举字符串转成当前语言的标签。
+ *
+ * 映射表存 key 而不是文案：模块级常量在语言切换时不会重新求值，
+ * 只有渲染期调用 t() 才能拿到新语言（见 i18n/index.tsx 的说明）。
  */
-const SOURCE_LABELS: Record<string, string> = {
-  javahome: "JAVA_HOME",
-  path: "PATH",
-  windowsregistry: "Windows 注册表",
-  commondirectory: "常见安装目录",
-  launcherbundled: "启动器自带",
-  otherlauncher: "其它启动器",
-  userspecified: "用户指定",
-  unspecified: "未知来源",
+const SOURCE_LABELS: Record<string, MessageKey> = {
+  javahome: "api.sourceJavahome",
+  path: "api.sourcePath",
+  windowsregistry: "api.sourceWindowsRegistry",
+  commondirectory: "api.sourceCommonDirectory",
+  launcherbundled: "api.sourceLauncherBundled",
+  otherlauncher: "api.sourceOtherLauncher",
+  userspecified: "api.sourceUserSpecified",
+  unspecified: "api.sourceUnspecified",
 };
 
-export const describeSource = (source: string): string =>
-  SOURCE_LABELS[source.toLowerCase()] ?? source;
+export const describeSource = (source: string): string => {
+  const key = SOURCE_LABELS[source.toLowerCase()];
+  return key ? t(key) : source;
+};
 
 export const severityLabel = (severity: string): string =>
-  ({ Fatal: "致命", Error: "错误", Warning: "警告", Info: "提示" }[severity] ?? severity);
+  ({ Fatal: t("api.fatal"), Error: t("api.error"), Warning: t("api.warning"), Info: t("api.info") }[severity] ?? severity);
 
 export const formatBytes = (bytes: number): string => {
   if (bytes <= 0) return "—";
@@ -989,11 +1059,16 @@ export const formatBytes = (bytes: number): string => {
     value /= 1024;
     unit += 1;
   }
-  return `${value.toFixed(value >= 100 || unit === 0 ? 0 : 1)} ${units[unit]}`;
+  const fractionDigits = value >= 100 || unit === 0 ? 0 : 1;
+  return `${formatNumber(value, {
+    minimumFractionDigits: fractionDigits,
+    maximumFractionDigits: fractionDigits,
+  })} ${units[unit]}`;
 };
 
-const LOADER_LABELS: Record<string, string> = {
-  vanilla: "原版",
+/** 加载器 id → 展示名；只有需要本地化的项存 key，其余是产品专名（不翻译）。 */
+const LOADER_LABELS: Record<string, string | MessageKey> = {
+  vanilla: "api.loaderVanilla",
   fabric: "Fabric",
   forge: "Forge",
   neoforge: "NeoForge",
@@ -1004,36 +1079,40 @@ const LOADER_LABELS: Record<string, string> = {
   cleanroom: "Cleanroom",
   forbric: "Forbric",
   morrow: "Morrow",
-  unknown: "未知",
+  unknown: "api.loaderUnknown",
 };
 
-export const loaderLabel = (loader: string): string => LOADER_LABELS[loader] ?? loader;
+export const loaderLabel = (loader: string): string => {
+  const label = LOADER_LABELS[loader];
+  if (!label) return loader;
+  return label.includes(".") ? t(label as MessageKey) : label;
+};
 
 export const formatPlayTime = (ms: number): string => {
   if (ms <= 0) return "—";
   const minutes = Math.floor(ms / 60000);
-  if (minutes < 60) return `${minutes} 分钟`;
+  if (minutes < 60) return t("api.min", { minutes: minutes });
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} 小时 ${minutes % 60} 分`;
-  return `${Math.floor(hours / 24)} 天 ${hours % 24} 小时`;
+  if (hours < 24) return t("api.hMin", { hours: hours, value: minutes % 60 });
+  return t("api.dH", { value: Math.floor(hours / 24), value2: hours % 24 });
 };
 
 export const formatRelativeTime = (ms: number): string => {
-  if (ms <= 0) return "从未游玩";
+  if (ms <= 0) return t("api.neverPlayed");
   const delta = Date.now() - ms;
-  if (delta < 60000) return "刚刚";
-  if (delta < 3600000) return `${Math.floor(delta / 60000)} 分钟前`;
-  if (delta < 86400000) return `${Math.floor(delta / 3600000)} 小时前`;
-  if (delta < 86400000 * 30) return `${Math.floor(delta / 86400000)} 天前`;
-  return new Date(ms).toLocaleDateString();
+  if (delta < 60000) return t("api.justNow");
+  if (delta < 3600000) return t("api.minAgo", { value: Math.floor(delta / 60000) });
+  if (delta < 86400000) return t("api.hAgo", { value: Math.floor(delta / 3600000) });
+  if (delta < 86400000 * 30) return t("api.dAgo", { value: Math.floor(delta / 86400000) });
+  return formatDate(ms);
 };
 
 export const formatSpeed = (bytesPerSecond: number): string => `${formatBytes(bytesPerSecond)}/s`;
 
 export const formatEta = (seconds: number): string => {
   if (seconds <= 0 || !Number.isFinite(seconds)) return "—";
-  if (seconds < 60) return `${Math.ceil(seconds)} 秒`;
+  if (seconds < 60) return t("api.s", { value: Math.ceil(seconds) });
   const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes} 分 ${Math.ceil(seconds % 60)} 秒`;
-  return `${Math.floor(minutes / 60)} 时 ${minutes % 60} 分`;
+  if (minutes < 60) return t("api.minS", { minutes: minutes, value: Math.ceil(seconds % 60) });
+  return t("api.hMin2", { value: Math.floor(minutes / 60), value2: minutes % 60 });
 };
