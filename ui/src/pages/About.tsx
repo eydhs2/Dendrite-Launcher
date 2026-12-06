@@ -215,7 +215,7 @@ export default function About() {
           <CardTitle icon="folder">数据目录</CardTitle>
           <div className="about-path">
             <span className="about-path-label">配置目录</span>
-            <code className="about-path-value selectable">{configRoot || "—"}</code>
+            <code className="about-path-value selectable" title={configRoot || "—"}>{configRoot || "—"}</code>
             <IconButton
               icon="copy"
               label="复制配置目录"

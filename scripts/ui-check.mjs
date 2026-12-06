@@ -1842,6 +1842,41 @@ const TERMS_GATE_CHECK = `
   return { ok: problems.length === 0, detail: problems.join("；") || "初次启动门槛正常：滚到底才能勾选，勾选后才能继续" };
 `;
 
+/**
+ * 输入框可聚焦、可输入（P0 回归）。
+ *
+ * 守的是「键盘输入被组件吞掉」这类问题：受控组件如果 onChange 没接上、
+ * 或 input 被只读/禁用/遮挡，用户打字就没反应。只测组件层，
+ * 真实窗口的焦点路由由 scripts/check-keyboard-uia.ps1 手工探针覆盖。
+ */
+const INPUT_WORKING_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await sleep(400);
+  const input = [...document.querySelectorAll('input:not([type=checkbox]):not([type=radio]):not([disabled]), textarea:not([disabled])')]
+    .find((el) => el.offsetParent !== null && !el.readOnly);
+  if (!input) problems.push('本页没有可编辑输入框');
+  else {
+    input.focus();
+    if (document.activeElement !== input) problems.push('focus() 后焦点没落在输入框上');
+    // 用原生 setter + input 事件模拟真实键入（React 受控组件会收到）
+    const setter = Object.getOwnPropertyDescriptor(
+      input.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype,
+      'value').set;
+    setter.call(input, 'kbd-check');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await sleep(150);
+    if (input.value !== 'kbd-check') problems.push('input 事件后 value 没变成预期值：' + input.value);
+    // 清理
+    setter.call(input, '');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.blur();
+  }
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') || '输入框可聚焦、可编辑，onChange 链路正常',
+  };
+`;
 const CASES = [
   {
     page: "instances",
@@ -1905,6 +1940,7 @@ const CASES = [
       { label: "游戏目录", script: GAME_DIRS_CHECK },
       { label: "出站代理", script: PROXY_SETTINGS_CHECK },
       { label: "Java 运行时", script: JAVA_TAB_CHECK },
+      { label: "输入框可输入", script: INPUT_WORKING_CHECK },
       { label: "页面骨架", script: SHELL_CHECK },
       { label: "卡片规格", script: CARD_CHECK },
       { label: "圆角集合", script: RADIUS_CHECK },

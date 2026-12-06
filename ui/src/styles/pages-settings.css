@@ -387,7 +387,12 @@
   flex: 1;
   min-width: 0;
   color: var(--ds-text);
-  overflow-wrap: anywhere;
+  /* 路径/版本号这类长标识：单行 + 省略号，hover 由 title 给出全文。
+     以前用 overflow-wrap: anywhere，窗口一压就按字符断成 4–5 行（"C:\Users\de / mo\AppData…"），
+     既难读又撑高整行。说明性文字仍允许换行（见 .settings-help 等）。 */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .kv-value.mono {

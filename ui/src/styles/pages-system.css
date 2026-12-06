@@ -1038,7 +1038,10 @@
   font-family: var(--ds-font-mono);
   font-size: var(--ds-text-11);
   line-height: var(--ds-leading-list);
-  overflow-wrap: anywhere;
+  /* 与设置页一致：路径单行省略，完整值走 title */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .about-note {

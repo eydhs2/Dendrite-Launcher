@@ -1160,7 +1160,7 @@ function Kv({ label, value, mono }: { label: string; value: string; mono?: boole
   return (
     <div className="kv-row">
       <span className="kv-label">{label}</span>
-      <span className={`kv-value${mono ? " mono selectable tabular" : ""}`}>{value}</span>
+      <span className={`kv-value${mono ? " mono selectable tabular" : ""}`} title={value}>{value}</span>
     </div>
   );
 }

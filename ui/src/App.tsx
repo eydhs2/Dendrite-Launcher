@@ -142,6 +142,25 @@ function Shell() {
     [],
   );
 
+  // 键盘输入兜底：从其它程序切回启动器时把焦点收回页面。
+  // 与 Rust 侧 repair_keyboard_focus 的窗口 Focused 处理是一件事的两端——
+  // WebView2 在窗口重新激活后偶尔不恢复输入路由，这里补一次 DOM 层聚焦。
+  // 注意：不要因此抢走对话框里正在编辑的输入框焦点（只在焦点落在 body 时才动手）。
+  useEffect(() => {
+    const refocus = () => {
+      window.focus();
+      const active = document.activeElement;
+      if (!active || active === document.body) {
+        const first = document.querySelector<HTMLElement>(
+          '[data-autofocus], input:not([disabled]), textarea:not([disabled])',
+        );
+        first?.focus({ preventScroll: true });
+      }
+    };
+    window.addEventListener("focus", refocus);
+    return () => window.removeEventListener("focus", refocus);
+  }, []);
+
   return (
     <div className="app">
       {!termsAccepted && <TermsGate onAccepted={() => setTermsAccepted(true)} />}

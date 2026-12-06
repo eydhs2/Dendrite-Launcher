@@ -9,7 +9,7 @@ mod grpc_client;
 use grpc_client::proto;
 use grpc_client::CoreClient;
 use serde::{Deserialize, Serialize};
-use tauri::State;
+use tauri::{Manager, State};
 /// 一次会话：已启动的 Core 进程 + 已建立的 gRPC 连接。
 struct Session {
     process: core_process::CoreProcess,
@@ -2734,9 +2734,41 @@ async fn shutdown_core(state: State<'_, AppState>) -> Result<(), String> {
     Ok(())
 }
 // ---------------------------------------------------------------------------
+/// 启动/切回窗口时把键盘焦点推进 webview。
+///
+/// 背景（2026-12 排查）：真实窗口里"点输入框后打字没反应"的报告，
+/// 实测在**真实鼠标点击**路径下输入是实时生效的；程序化（UIA）设焦点后打字会丢，
+/// 那是探针的假象而非产品缺陷。但「从其它程序切回启动器后第一下按键丢失」是真实存在的，
+/// 这条在窗口每次重新获得焦点时把焦点推回 webview，补上输入路由。
+/// 注意：不要用 hide/show 或 minimize/unminimize 来重建焦点——实测无效且会闪窗。
+fn repair_keyboard_focus(app: &tauri::AppHandle) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+
+    let for_startup = window.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(350));
+        let _ = for_startup.set_focus();
+        let _ = for_startup.eval("window.focus();");
+    });
+
+    let w = window.clone();
+    window.on_window_event(move |event| {
+        if let tauri::WindowEvent::Focused(true) = event {
+            let _ = w.set_focus();
+            let _ = w.eval("window.focus();");
+        }
+    });
+}
+
 pub fn run() {
     tauri::Builder::default()
         .manage(AppState::default())
+        .setup(|app| {
+            repair_keyboard_focus(app.handle());
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             bootstrap_core,
             get_java_env,
