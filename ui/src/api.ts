@@ -1,7 +1,11 @@
 import { invoke, Channel } from "@tauri-apps/api/core";
 import { cached, invalidate, peek } from "./cache";
 import { formatDate, formatNumber, t, type MessageKey } from "./i18n";
-import type { ThemeImportOutcomeDto, ThemePackDto } from "./themes/types";
+import type {
+  SystemFontsDto,
+  ThemeImportOutcomeDto,
+  ThemePackDto,
+} from "./themes/types";
 
 // ---------------------------------------------------------------------------
 //  与 Rust 命令一一对应的类型（Rust 侧用 camelCase 序列化）
@@ -1256,6 +1260,17 @@ export const deleteThemePack = (id: string) => invoke<void>("delete_theme_pack",
  */
 export const exportThemePack = (manifestJson: string, previewSource: string | null) =>
   invoke<string | null>("export_theme_pack", { manifestJson, previewSource });
+
+// ---------------------------------------------------------------------------
+//  系统字体（N5 · 设置 → 外观 → 字体）
+//
+//  Rust 读系统注册表列出字体家族（只读，不加载字体文件）；非 Windows 或读取
+//  失败时命令会回空列表 + detail，前端 themes/fonts.ts 自动降级为「常见字体
+//  检测」而不是弹错误——字体选择失败绝不能阻塞设置页。
+// ---------------------------------------------------------------------------
+
+/** 系统字体家族清单（Windows：HKLM/HKCU 的 Fonts 注册表项）。 */
+export const listSystemFonts = () => invoke<SystemFontsDto>("list_system_fonts");
 
 // ---------------------------------------------------------------------------
 //  展示辅助

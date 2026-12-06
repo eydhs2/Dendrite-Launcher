@@ -379,6 +379,95 @@ async function themeBackgroundProblems() {
   return problems;
 }
 
+/**
+ * N5 · 缩放轴移除（静态源码检查）：用户确认「信息密度 / 字号 / 圆角」三档退役。
+ * 这条断言不看渲染结果，而是盯住源码里三处会发生回归的地方：
+ *   1. `theme.tsx` 的 Appearance 覆盖轴与运行时写入；
+ *   2. `Settings.tsx` 外观分区里不再渲染这些控件；
+ *   3. i18n 里的退役文案 key 已清理，令牌默认值仍为 1（删控件不删令牌）。
+ * 只测 DOM 的话，控件被换个 class 加回来或令牌被删都能溜过去。
+ */
+async function n5ScaleAxisProblems() {
+  const problems = [];
+  const theme = await readFile(new URL("../ui/src/theme.tsx", import.meta.url), "utf8");
+  const interfaceStart = theme.indexOf("export interface Appearance");
+  const interfaceEnd = theme.indexOf("\n}", interfaceStart);
+  const appearanceInterface = theme.slice(interfaceStart, interfaceEnd);
+  for (const field of ["fontScale", "density", "shapeScale"]) {
+    if (new RegExp(`^\\s*${field}\\??:`, "m").test(appearanceInterface)) {
+      problems.push(`Appearance 覆盖轴仍声明 ${field}`);
+    }
+  }
+  const applyStart = theme.indexOf("function applyAppearance");
+  const applyEnd = theme.indexOf("\n}\n", applyStart);
+  const applyBody = theme.slice(applyStart, applyEnd);
+  for (const name of ["--ds-font-scale", "--ds-density", "--ds-radius-scale"]) {
+    if (applyBody.includes(`setVar(root, "${name}"`)) {
+      problems.push(`applyAppearance 仍在写 ${name}`);
+    }
+  }
+  if (!theme.includes('"dendrite.appearance.v5"') || !theme.includes('"dendrite.appearance.v4"')) {
+    problems.push("theme.tsx 存储未迁移到 v5 或未兼容 v4 旧键");
+  }
+
+  const settings = await readFile(new URL("../ui/src/pages/Settings.tsx", import.meta.url), "utf8");
+  for (const key of [
+    "settings.density",
+    "settings.fontScale",
+    "settings.cornerStyle",
+    "settings.cornerSharp",
+  ]) {
+    if (settings.includes(`t("${key}`)) problems.push(`设置页仍渲染已退役控件 ${key}`);
+  }
+
+  const zh = await readFile(new URL("../ui/src/i18n/zh-CN.ts", import.meta.url), "utf8");
+  for (const key of ['"density":', '"densityDesc":', '"fontScale":', '"cornerStyle":']) {
+    if (zh.includes(key)) problems.push(`zh-CN 仍残留已退役文案 key ${key}`);
+  }
+
+  const tokens = await readFile(
+    new URL("../ui/src/styles/tokens.css", import.meta.url),
+    "utf8",
+  );
+  for (const name of ["--ds-font-scale", "--ds-density", "--ds-radius-scale"]) {
+    if (!new RegExp(`${name}:\\s*1;`).test(tokens)) {
+      problems.push(`tokens.css 缺少 ${name} 默认值 1（删控件不能删令牌）`);
+    }
+  }
+  return problems;
+}
+
+/**
+ * N5 · 字体选择（静态）：安全字重是**写死的三档**，字体值必须过字符白名单，
+ * 系统枚举走 Rust 命令而不是前端伪造列表。
+ */
+async function fontCommandProblems() {
+  const problems = [];
+  const fonts = await readFile(new URL("../ui/src/themes/fonts.ts", import.meta.url), "utf8");
+  if (!/SAFE_UI_WEIGHTS\s*=\s*\[400,\s*500,\s*600\]/.test(fonts)) {
+    problems.push("themes/fonts.ts 未锁定安全字重 400/500/600");
+  }
+  if (!fonts.includes("FONT_VALUE_PATTERN") || !fonts.includes("sanitizeFontFamily")) {
+    problems.push("themes/fonts.ts 缺少字体值白名单校验（sanitizeFontFamily）");
+  }
+  if (!fonts.includes("detectCommonFonts")) {
+    problems.push("themes/fonts.ts 缺少枚举失败时的降级检测");
+  }
+  const api = await readFile(new URL("../ui/src/api.ts", import.meta.url), "utf8");
+  if (!api.includes('invoke<SystemFontsDto>("list_system_fonts")')) {
+    problems.push("api.ts 未封装 list_system_fonts 命令");
+  }
+  const rust = await readFile(new URL("../ui/src-tauri/src/lib.rs", import.meta.url), "utf8");
+  if (!rust.includes("fn list_system_fonts")) problems.push("Rust 未实现 list_system_fonts 命令");
+  if (!rust.includes("list_system_fonts,")) {
+    problems.push("generate_handler 未注册 list_system_fonts");
+  }
+  if (!rust.includes('"reg"') || !rust.includes("CurrentVersion\\Fonts")) {
+    problems.push("字体枚举没有读系统注册表（reg query ...\\Fonts）");
+  }
+  return problems;
+}
+
 const EDGE_CANDIDATES = [
   "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
   "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
@@ -3349,13 +3438,14 @@ const APPEARANCE_CHECK = `
     .map((el) => el.getAttribute('aria-label') ?? '');
   if (!switches.some((label) => label.includes('性能模式'))) problems.push('缺少「性能模式」开关');
 
-  // 4) 密度 / 动效 / 圆角 / 品牌特效
-  for (const label of ['密度', '动效', '圆角', '品牌特效']) {
+  // 4) 动效 / 品牌特效（N5 起缩放轴「信息密度 / 字号 / 圆角」三档已移除，
+  //    由 N5_SCALE_AXIS_REMOVED_CHECK 专门断言"不存在 + 令牌默认值"）
+  for (const label of ['动效', '品牌特效']) {
     if (!allLabels.includes(label)) problems.push('缺少「' + label + '」设置行');
   }
   const allSegments = [...document.querySelectorAll('.segmented .segment')]
     .map((el) => (el.textContent ?? '').trim());
-  for (const option of ['紧凑', '标准', '舒适', '完整', '精简', '关闭', '锐利', '圆润', '树突信号', '无']) {
+  for (const option of ['完整', '精简', '关闭', '树突信号', '无']) {
     if (!allSegments.includes(option)) problems.push('缺少个性化选项「' + option + '」');
   }
 
@@ -3401,7 +3491,8 @@ const APPEARANCE_CHECK = `
     ok: problems.length === 0,
     detail: problems.join('；') ||
       ('外观个性化齐备：8 个强调色预设 + 自定义取色；背景 4 类来源 / 内置 6 张 CSS/SVG（无外链、无重复）；'
-        + '材质强度 5 项；密度/动效/圆角各 3 档 + 品牌特效 2 档；外观包 4 内置（1 个演示导入）+ 预览/启用/删除/导入/导出'),
+        + '材质强度 5 项；动效 3 档 + 品牌特效 2 档（缩放轴三档已退役）；'
+        + '外观包 4 内置（1 个演示导入）+ 预览/启用/删除/导入/导出'),
   };
 `;
 
@@ -4510,6 +4601,364 @@ const HOME_LAUNCH_MENU_CHECK = `
   };
 `;
 
+/**
+ * N5 · 缩放轴移除（用户确认）：信息密度 / 字号 / 圆角三档控件不存在，
+ * 令牌 `--ds-font-scale / --ds-density / --ds-radius-scale` 保持默认值 1，
+ * 存储 v5 里不再出现 fontScale / density / shapeScale。
+ *
+ * 这条断言同时守两件事：
+ *   1. 不会有人"顺手"把控件加回来（控件一回来，960–1080 的布局稳定就没了）；
+ *   2. 删控件没有删令牌——所有 calc() 依赖的令牌默认值必须是 1，否则样式炸。
+ */
+const N5_SCALE_AXIS_REMOVED_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await sleep(700);
+
+  const labels = [...document.querySelectorAll('.setting-label')]
+    .map((el) => (el.textContent ?? '').trim());
+  for (const label of ['信息密度', '密度', '字号缩放', '圆角']) {
+    if (labels.includes(label)) problems.push('缩放轴控件仍然存在：「' + label + '」');
+  }
+  const segments = [...document.querySelectorAll('.segmented .segment')]
+    .map((el) => (el.textContent ?? '').trim());
+  for (const value of ['紧凑', '舒适', '锐利', '圆润']) {
+    if (segments.includes(value)) problems.push('缩放轴选项仍然存在：「' + value + '」');
+  }
+
+  // 字号缩放滑杆已移除：页面上唯一的 range 应该是材质（Mica 模糊）
+  const rangeLabels = [...document.querySelectorAll('input[type="range"]')]
+    .map((el) => el.getAttribute('aria-label')
+      ?? (el.closest('.setting-row')?.textContent ?? ''));
+  if (rangeLabels.some((label) => String(label).includes('字号'))) {
+    problems.push('仍存在字号缩放滑杆');
+  }
+
+  // 令牌默认值必须是 1（删控件不删令牌）
+  const rootStyle = getComputedStyle(document.documentElement);
+  for (const name of ['--ds-font-scale', '--ds-density', '--ds-radius-scale']) {
+    const value = rootStyle.getPropertyValue(name).trim();
+    if (value !== '1') {
+      problems.push(name + ' 应保持令牌默认值 1，实际 "' + value + '"');
+    }
+  }
+
+  // 存储 v5：已写盘且不含退役字段（v4 迁移丢弃后不再写回）
+  const raw = localStorage.getItem('dendrite.appearance.v5');
+  if (!raw) {
+    problems.push('没有写入 v5 外观存储（dendrite.appearance.v5）');
+  } else {
+    let stored = null;
+    try {
+      stored = JSON.parse(raw);
+    } catch {
+      problems.push('v5 外观存储不是合法 JSON');
+    }
+    if (stored) {
+      for (const field of ['fontScale', 'density', 'shapeScale']) {
+        if (Object.prototype.hasOwnProperty.call(stored, field)) {
+          problems.push('v5 存储仍包含已退役字段：' + field);
+        }
+      }
+      if (stored.fontFamily !== '') {
+        problems.push('字体默认值应为世界默认栈（空串），实际 "' + stored.fontFamily + '"');
+      }
+    }
+  }
+
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      ('缩放轴三控件（信息密度 / 字号 / 圆角）已移除；令牌 --ds-font-scale / --ds-density / --ds-radius-scale 保持默认 1；'
+        + 'v5 存储不含 fontScale/density/shapeScale，字体默认世界栈'),
+  };
+`;
+
+/**
+ * N5 · 主题包管理（对标 HMCL ThemePackManagementPage）：
+ * 列表 = 4 内置 + 已导入包（预览图/色板 + 名称 + 作者·版本 + 启用/删除），
+ * 底部 = 「导入 .dendrite-theme」「导出当前外观」。
+ */
+const N5_THEME_PACK_MANAGEMENT_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await sleep(900);
+  const rows = [...document.querySelectorAll('.theme-pack-row')];
+  if (rows.length < 5) {
+    problems.push('外观包列表应含 4 内置 + 1 个演示导入，实际 ' + rows.length);
+  }
+  const builtinRows = rows.filter((row) => row.dataset.source === 'builtin');
+  const importedRows = rows.filter((row) => row.dataset.source === 'imported');
+  if (builtinRows.length !== 4) problems.push('内置外观包应为 4 个，实际 ' + builtinRows.length);
+  if (importedRows.length < 1) problems.push('缺少「已导入」外观包（演示包）');
+
+  for (const row of rows) {
+    const id = row.dataset.packId ?? '?';
+    const name = (row.querySelector('.theme-pack-name')?.textContent ?? '').trim();
+    const author = (row.querySelector('.theme-pack-author')?.textContent ?? '').trim();
+    if (!name) problems.push('外观包行缺少名称：' + id);
+    if (!author || !/·\\s*v\\d/.test(author)) {
+      problems.push('外观包行缺少作者·版本：' + id);
+    }
+    if (author && !author.includes(row.dataset.author ?? '')) {
+      problems.push('外观包作者显示与数据不一致：' + id);
+    }
+    const preview = row.querySelector('.theme-pack-preview');
+    if (!preview) {
+      problems.push('外观包行缺少预览图/色板：' + id);
+    } else {
+      const style = getComputedStyle(preview);
+      const hasImage = Boolean(preview.querySelector('img')) || /^url\\(/.test(style.backgroundImage);
+      const hasPalette = style.backgroundColor !== 'rgba(0, 0, 0, 0)'
+        && style.boxShadow !== 'none';
+      if (!hasImage && !hasPalette) problems.push('外观包预览既无预览图也无合成色板：' + id);
+    }
+    const buttons = [...row.querySelectorAll('button')].map((el) => (el.textContent ?? '').trim());
+    if (!buttons.some((text) => text === '启用' || text === '已启用')) {
+      problems.push('外观包行缺少启用按钮：' + id);
+    }
+    const deletable = buttons.some((text) => text === '删除');
+    if (row.dataset.source === 'imported' && !deletable) problems.push('导入包缺少删除按钮：' + id);
+    if (row.dataset.source === 'builtin' && deletable) problems.push('内置包不应可删除：' + id);
+  }
+  const activeRows = rows.filter((row) => row.querySelector('.chip-primary'));
+  if (activeRows.length !== 1) problems.push('「当前启用」标记应恰好 1 个，实际 ' + activeRows.length);
+
+  const actions = [...document.querySelectorAll('.settings-actions button')]
+    .map((el) => (el.textContent ?? '').trim());
+  if (!actions.some((text) => text.includes('导入 .dendrite-theme'))) {
+    problems.push('缺少「导入 .dendrite-theme」按钮');
+  }
+  if (!actions.some((text) => text.includes('导出当前外观'))) {
+    problems.push('缺少「导出当前外观」按钮');
+  }
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      ('主题包管理：4 内置 + ' + importedRows.length + ' 个导入包；每行有预览/名称/作者·版本/启用，'
+        + '仅导入包可删除；导入与导出按钮齐备；当前启用标记唯一'),
+  };
+`;
+
+/**
+ * N5 · 导出当前外观的清单内容：点击「导出当前外观」后前端调用 export_theme_pack，
+ * 用一次 invoke 拦截拿到 manifestJson，断言**不再包含已退役的缩放轴变量**，
+ * 且保留材质强度与 schema 版本（缩放轴退役不能顺手把材质导出也删了）。
+ */
+const N5_THEME_PACK_EXPORT_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await sleep(600);
+  const internals = window.__TAURI_INTERNALS__;
+  if (!internals || typeof internals.invoke !== 'function') {
+    return { ok: false, detail: '浏览器预览缺少 __TAURI_INTERNALS__，无法拦截导出命令' };
+  }
+  const original = internals.invoke;
+  let captured = null;
+  internals.invoke = async (cmd, args, options) => {
+    if (cmd === 'export_theme_pack') captured = args;
+    return original(cmd, args, options);
+  };
+  const button = [...document.querySelectorAll('.settings-actions button')]
+    .find((el) => (el.textContent ?? '').includes('导出当前外观'));
+  if (!button) {
+    internals.invoke = original;
+    return { ok: false, detail: '找不到「导出当前外观」按钮' };
+  }
+  button.click();
+  await sleep(1000);
+  internals.invoke = original;
+  if (!captured) {
+    return { ok: false, detail: '点击导出后没有调用 export_theme_pack 命令' };
+  }
+  let manifest = null;
+  try {
+    manifest = JSON.parse(captured.manifestJson);
+  } catch {
+    problems.push('导出的 theme.json 不是合法 JSON');
+  }
+  if (manifest) {
+    if (manifest.schemaVersion !== 1) problems.push('导出清单 schemaVersion 不是 1：' + manifest.schemaVersion);
+    const vars = manifest.vars ?? {};
+    for (const name of ['--ds-radius-scale', '--ds-density', '--ds-font-scale']) {
+      if (Object.prototype.hasOwnProperty.call(vars, name)) {
+        problems.push('导出清单仍包含已退役缩放轴变量：' + name);
+      }
+    }
+    if (!Object.prototype.hasOwnProperty.call(vars, '--ds-mica-blur')) {
+      problems.push('导出清单缺少材质强度变量 --ds-mica-blur');
+    }
+    for (const name of Object.keys(vars)) {
+      if (!name.startsWith('--ds-')) problems.push('导出清单出现非 --ds-* 变量：' + name);
+    }
+  }
+  const snackbar = document.querySelector('.snackbar-host')?.textContent ?? '';
+  if (!snackbar.includes('已导出')) problems.push('导出成功后没有「已导出」提示');
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      ('导出当前外观：theme.json schemaVersion 1、含 --ds-mica-blur、'
+        + '不含 --ds-radius-scale/--ds-density/--ds-font-scale，保存后提示「已导出」'),
+  };
+`;
+
+/**
+ * N5 · 字体选择：下拉里是「系统默认 + 系统字体（或降级检测到的常见字体）」，
+ * 预览区按 400/500/600 三档安全字重显示，选中后写 `--ds-font-ui` 且预览即时生效。
+ *
+ * 浏览器预览没有 Tauri 命令 → 走「常见字体检测」降级；这条断言同时验证
+ * **降级不阻塞**：状态行必须说明来源，绝不弹错。
+ */
+const N5_FONT_SELECTION_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await sleep(800);
+  const card = document.querySelector('.font-card');
+  if (!card) return { ok: false, detail: '外观分区缺少字体卡片 .font-card' };
+  const select = card.querySelector('select');
+  if (!select) return { ok: false, detail: '字体卡片里没有下拉选择器' };
+
+  const options = [...select.options];
+  if (options.length < 2) {
+    problems.push('字体下拉只有 ' + options.length + ' 项（应含系统默认 + 枚举/检测到的字体）');
+  }
+  if ((options[0]?.textContent ?? '').trim() !== '系统默认') {
+    problems.push('字体下拉第一项不是「系统默认」：' + (options[0]?.textContent ?? '').trim());
+  }
+
+  // 预览：三档安全字重，每行都有文字
+  const rows = [...card.querySelectorAll('.font-preview-row')];
+  if (rows.length !== 3) problems.push('字体预览应为 3 行（400/500/600），实际 ' + rows.length);
+  const weights = [...card.querySelectorAll('.font-preview-text')]
+    .map((el) => getComputedStyle(el).fontWeight);
+  for (const weight of ['400', '500', '600']) {
+    if (!weights.includes(weight)) problems.push('字体预览缺少字重 ' + weight + '（安全字重 400/500/600）');
+  }
+  const previewTexts = [...card.querySelectorAll('.font-preview-text')]
+    .map((el) => (el.textContent ?? '').trim());
+  if (previewTexts.some((text) => !text)) problems.push('字体预览有空白行');
+
+  // 状态行：说明枚举来源（真机 = 已枚举；浏览器预览 = 已检测常见字体）
+  const status = (card.querySelector('.font-meta [role="status"]')?.textContent ?? '').trim();
+  if (!/(枚举|检测|系统默认)/.test(status)) {
+    problems.push('字体状态行没有说明枚举/降级来源：' + status);
+  }
+  if (card.textContent && !card.textContent.includes('400')) {
+    problems.push('字体卡片缺少安全字重说明（400 / 500 / 600）');
+  }
+
+  // 选中第二项 → 写 --ds-font-ui + 预览即时换字体
+  if (options.length >= 2) {
+    const target = options[1];
+    const family = target.value;
+    select.value = family;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    await sleep(400);
+    const applied = document.documentElement.style.getPropertyValue('--ds-font-ui').trim();
+    if (!applied) {
+      problems.push('选择字体后没有写入 --ds-font-ui');
+    } else {
+      const wanted = family.match(/^"([^"]+)"/)?.[1] ?? family;
+      if (!applied.includes(wanted)) {
+        problems.push('--ds-font-ui 与所选字体不一致：' + applied);
+      }
+      const previewFont = getComputedStyle(card.querySelector('.font-preview-text')).fontFamily;
+      if (!previewFont.includes(wanted)) {
+        problems.push('预览区没有即时应用所选字体：' + previewFont);
+      }
+    }
+    // 复位到系统默认，避免污染后续断言
+    select.value = '';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    await sleep(250);
+    if (document.documentElement.style.getPropertyValue('--ds-font-ui').trim() !== '') {
+      problems.push('复位到系统默认后 --ds-font-ui 仍有内联覆盖');
+    }
+  }
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      ('字体选择：下拉 ' + options.length + ' 项（首项系统默认 / 演示 3 行安全字重 400·500·600）；'
+        + '选择后写 --ds-font-ui 且预览即时生效，复位后无残留；状态行 = ' + status),
+  };
+`;
+
+/**
+ * N5 · 窄窗 960×620：设置页外观分区（缩放轴移除后）必须无横向溢出。
+ * 直接按元素右边界量，避免 `overflow: hidden` 把溢出藏起来。
+ */
+const N5_SETTINGS_NARROW_CHECK = `
+  const problems = [];
+  const root = document.documentElement;
+  if (root.scrollWidth > root.clientWidth + 1) {
+    problems.push('960×620 下文档横向溢出 ' + (root.scrollWidth - root.clientWidth) + 'px');
+  }
+  const page = document.querySelector('.ds-page');
+  if (page && page.scrollWidth > page.clientWidth + 1) {
+    problems.push('设置页滚动区横向溢出 ' + (page.scrollWidth - page.clientWidth) + 'px');
+  }
+  const grid = document.querySelector('.settings-grid');
+  if (grid && grid.scrollWidth > grid.clientWidth + 1) {
+    problems.push('设置卡网格横向溢出 ' + (grid.scrollWidth - grid.clientWidth) + 'px');
+  }
+  const limit = (page ?? root).getBoundingClientRect().right + 1;
+  for (const card of document.querySelectorAll('.settings-grid > *')) {
+    const rect = card.getBoundingClientRect();
+    if (rect.width > 0 && rect.right > limit) {
+      problems.push('960×620 下卡片超出内容区：' + String(card.className).slice(0, 40));
+    }
+  }
+  for (const row of document.querySelectorAll('.theme-pack-row')) {
+    if (row.scrollWidth > row.clientWidth + 1) {
+      problems.push('主题包行横向溢出 ' + (row.scrollWidth - row.clientWidth) + 'px：' + (row.dataset.packId ?? '?'));
+    }
+  }
+  const fontCard = document.querySelector('.font-card');
+  if (fontCard && fontCard.scrollWidth > fontCard.clientWidth + 1) {
+    problems.push('字体卡片横向溢出 ' + (fontCard.scrollWidth - fontCard.clientWidth) + 'px');
+  }
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      '960×620 设置页外观分区无横向溢出：文档 / 滚动区 / 卡片网格 / 主题包行 / 字体卡片均在内容区内',
+  };
+`;
+
+/**
+ * N5 · 字体卡片英文态：预览样例、字重标签都必须是英文文案（不得硬编码中文），
+ * 字体名本身是专有名词不算残留。这是对 `enResidueCheck` 的**针对性加强**：
+ * 英文残留断言只扫整页，这里把新增的 N5 卡片单独钉住，定位更直接。
+ */
+const N5_FONT_EN_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await sleep(800);
+  const card = document.querySelector('.font-card');
+  if (!card) return { ok: false, detail: 'EN 模式缺少字体卡片 .font-card' };
+  const CJK = /[\\u3000-\\u303f\\u3400-\\u9fff\\uff00-\\uffef]+/;
+  const samples = [...card.querySelectorAll('.font-preview-text')]
+    .map((el) => (el.textContent ?? '').trim());
+  if (samples.length !== 3) problems.push('EN 字体预览应为 3 行，实际 ' + samples.length);
+  for (const sample of samples) {
+    if (CJK.test(sample)) problems.push('EN 字体预览样例仍是中文：' + sample.slice(0, 20));
+  }
+  const tags = [...card.querySelectorAll('.font-preview-tag')]
+    .map((el) => (el.textContent ?? '').trim());
+  for (const tag of tags) {
+    if (CJK.test(tag)) problems.push('EN 字重标签仍是中文：' + tag.slice(0, 20));
+  }
+  const select = card.querySelector('select');
+  if (!select) problems.push('EN 字体卡片缺少下拉');
+  else if ((select.options[0]?.textContent ?? '').trim() !== 'System default') {
+    problems.push('EN 字体下拉首项不是 System default：' + (select.options[0]?.textContent ?? '').trim());
+  }
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      ('EN 字体卡片：三行预览样例/字重标签全英文，下拉首项 System default，无硬编码中文'),
+  };
+`;
+
 const CASES = [
   // -------------------------------------------------------------------------
   //  M6b · 首次引导（必须放最前：浏览器 profile 全新 → 首次启动必然出现引导；
@@ -4814,8 +5263,21 @@ const CASES = [
   {
     page: "settings",
     query: "anchor=look",
-    name: "外观个性化",
-    checks: [{ label: "外观设置项", script: APPEARANCE_CHECK }],
+    lang: EN_LANG,
+    name: "外观 · N5 字体（EN）",
+    checks: [{ label: "EN 字体卡片文案与预览样例", script: N5_FONT_EN_CHECK }],
+  },
+  {
+    page: "settings",
+    query: "anchor=look",
+    name: "外观个性化 · N5 收敛",
+    checks: [
+      { label: "外观设置项", script: APPEARANCE_CHECK },
+      { label: "缩放轴三控件已移除", script: N5_SCALE_AXIS_REMOVED_CHECK },
+      { label: "主题包管理（预览/作者/启用/删除/导入/导出）", script: N5_THEME_PACK_MANAGEMENT_CHECK },
+      { label: "导出当前外观不含缩放轴", script: N5_THEME_PACK_EXPORT_CHECK },
+      { label: "字体选择（系统枚举/降级 + 安全字重预览）", script: N5_FONT_SELECTION_CHECK },
+    ],
   },
   {
     page: "settings",
@@ -4910,6 +5372,17 @@ async function main() {
   report("品牌许可落地（静态）", brandLicenseIssues.length === 0,
     brandLicenseIssues.join("；") ||
     "BRAND.md / TRADEMARKS.md / README 一致声明「代码 AGPL-3.0；品牌资产 All Rights Reserved」；LICENSE 仍是 AGPL-3.0 全文；ui/src/assets/brand 内副本无漂移");
+
+  // N5：缩放轴退役（源码层）+ 系统字体枚举的安全边界
+  const scaleAxisIssues = await n5ScaleAxisProblems();
+  report("缩放轴移除（静态）", scaleAxisIssues.length === 0,
+    scaleAxisIssues.join("；") ||
+    "Appearance 覆盖轴 / applyAppearance / Settings 外观分区 / i18n 均不含 fontScale·density·shapeScale；存储迁移 v4→v5；tokens.css 三条缩放令牌默认值仍为 1");
+
+  const fontCommandIssues = await fontCommandProblems();
+  report("字体枚举与安全字重（静态）", fontCommandIssues.length === 0,
+    fontCommandIssues.join("；") ||
+    "themes/fonts.ts 锁定安全字重 400/500/600 + 字体值白名单 + 常见字体降级；api.ts 封装 list_system_fonts；Rust 命令读注册表并已注册");
 
   // ---------------------------------------------------------------------------
   //  浏览器断言：11 个页面状态 × 功能断言 + 新设计系统断言
@@ -5040,6 +5513,13 @@ async function main() {
     await session.send("Page.navigate", { url: `${BASE}/?page=home&lang=${DEFAULT_LANG}` });
     await sleep(1800);
     await runCheck(session, "960×620 折叠侧栏只留头像", SIDEBAR_COLLAPSE_CHECK);
+    // N5：缩放轴移除后，设置页外观分区在 960×620 也不得横向溢出
+    console.log("\n[窄窗 · 设置外观] ?page=settings&anchor=look 960×620");
+    await session.send("Page.navigate", {
+      url: `${BASE}/?page=settings&anchor=look&lang=${DEFAULT_LANG}`,
+    });
+    await sleep(1800);
+    await runCheck(session, "960×620 设置外观无横向溢出", N5_SETTINGS_NARROW_CHECK);
     // 恢复标准视口，避免影响后续「全站控制台 / 404」的收尾读数
     await session.send("Emulation.setDeviceMetricsOverride", {
       width: WIDTH,
@@ -5047,6 +5527,88 @@ async function main() {
       deviceScaleFactor: 1,
       mobile: false,
     });
+
+    // -------------------------------------------------------------------------
+    //  N5 · v4 → v5 存储迁移：在导航前注入一份**带退役缩放轴字段**的 v4 数据，
+    //  并清掉 v5（否则 loadAppearance 会先读 v5）。迁移必须：
+    //    · 保留 scheme / seed / motion / acrylic（其它字段照常）；
+    //    · 丢弃 fontScale / density / shapeScale（不报错、不写回）；
+    //    · 令牌 --ds-font-scale 等仍是 1，字体迁移到新栈（空串默认）。
+    // -------------------------------------------------------------------------
+    console.log("\n[v4 → v5 外观存储迁移] ?page=settings&anchor=look");
+    const seedLegacy = `
+      try {
+        localStorage.removeItem('dendrite.appearance.v5');
+        localStorage.setItem('dendrite.appearance.v4', JSON.stringify({
+          scheme: 'light',
+          seed: '#7F85F5',
+          backgroundType: 'none',
+          micaBlur: 12,
+          acrylic: false,
+          elevation: false,
+          motion: 'reduced',
+          navStyle: 'compact',
+          brandEffect: 'none',
+          easterEggs: 'off',
+          fontFamily: '"Microsoft YaHei UI", "Microsoft YaHei", sans-serif',
+          fontScale: 1.2,
+          density: 'compact',
+          shapeScale: 1.5,
+          legacyGarbage: { whatever: true }
+        }));
+      } catch (error) {}
+    `;
+    const seedScript = await session.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: seedLegacy,
+    });
+    await session.send("Page.navigate", {
+      url: `${BASE}/?page=settings&anchor=look&lang=${DEFAULT_LANG}`,
+    });
+    await sleep(2000);
+    await runCheck(session, "v4 旧配置迁移到 v5（缩放轴字段丢弃、其它保留）", `
+      const problems = [];
+      const raw = localStorage.getItem('dendrite.appearance.v5');
+      if (!raw) return { ok: false, detail: '迁移后没有写入 v5 存储' };
+      let stored = null;
+      try { stored = JSON.parse(raw); } catch { return { ok: false, detail: 'v5 存储不是合法 JSON' }; }
+      for (const field of ['fontScale', 'density', 'shapeScale', 'legacyGarbage']) {
+        if (Object.prototype.hasOwnProperty.call(stored, field)) {
+          problems.push('迁移后仍保留字段：' + field);
+        }
+      }
+      if (stored.scheme !== 'light') problems.push('明暗没有保留：' + stored.scheme);
+      if (stored.seed !== '#7F85F5') problems.push('强调色种子没有保留：' + stored.seed);
+      if (stored.motion !== 'reduced') problems.push('动效档位没有保留：' + stored.motion);
+      if (stored.acrylic !== false) problems.push('Acrylic 开关没有保留：' + stored.acrylic);
+      if (stored.navStyle !== 'compact') problems.push('导航样式没有保留：' + stored.navStyle);
+      if (stored.easterEggs !== 'off') problems.push('彩蛋开关没有保留：' + stored.easterEggs);
+      if (!String(stored.fontFamily ?? '').includes('Microsoft YaHei UI')) {
+        problems.push('v4 字体栈没有归一化保留：' + stored.fontFamily);
+      }
+      const rootStyle = getComputedStyle(document.documentElement);
+      for (const name of ['--ds-font-scale', '--ds-density', '--ds-radius-scale']) {
+        const value = rootStyle.getPropertyValue(name).trim();
+        if (value !== '1') problems.push(name + ' 迁移后不是令牌默认值 1：' + value);
+      }
+      if (document.documentElement.getAttribute('data-scheme') !== 'light') {
+        problems.push('迁移后 data-scheme 不是 light：' + document.documentElement.getAttribute('data-scheme'));
+      }
+      return {
+        ok: problems.length === 0,
+        detail: problems.join('；') ||
+          'v4 → v5：scheme/seed/motion/acrylic/navStyle/彩蛋 与字体栈均保留；fontScale/density/shapeScale 与未知字段被丢弃；三条缩放令牌仍为默认 1'
+      };
+    `);
+    await session.send("Page.removeScriptToEvaluateOnNewDocument", {
+      identifier: seedScript.identifier,
+    });
+    // 迁移用例改了外观（浅色 / compact 导航），清掉存储让后续控制台收尾从默认外观起步
+    await session.evaluate(`
+      try {
+        localStorage.removeItem('dendrite.appearance.v5');
+        localStorage.removeItem('dendrite.appearance.v4');
+      } catch (error) {}
+    `).catch(() => {});
 
     // -------------------------------------------------------------------------
     //  全站控制台 + 静态资源 404

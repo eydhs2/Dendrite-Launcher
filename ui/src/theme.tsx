@@ -4,6 +4,8 @@ import { getAccentColor } from "./api";
 import type { MessageKey } from "./i18n";
 import { BUILTIN_BACKGROUNDS, buildBuiltinBackground, type ThemeScheme } from "./themes/backgrounds";
 import { builtinPackVars, isBuiltinThemePack } from "./themes/builtin";
+import { normalizeFontValue } from "./themes/fonts";
+import { RETIRED_AXIS_VARS } from "./themes/library";
 import { checkThemeVar, THEME_VAR_WHITELIST } from "./themes/manifest";
 
 // ---------------------------------------------------------------------------
@@ -190,14 +192,18 @@ export function deriveAccent(seed: string, scheme: "light" | "dark"): DerivedAcc
 
 // ---------------------------------------------------------------------------
 //  外观设置
+//
+//  N5 收敛：**去掉缩放轴**（信息密度 / 字号缩放 / 圆角三档）。
+//  为什么删控件而不是保留默认值：这三条会让 960–1080 的布局随窗口放大缩小
+//  互相挤压（用户确认的痛点）。令牌 `--ds-font-scale / --ds-density /
+//  --ds-radius-scale` 保留默认值 1 —— 删令牌会让所有 calc() 样式炸，删控件
+//  就足够；旧 localStorage（v4）里的这三个字段在迁移时**丢弃且不报错**。
 // ---------------------------------------------------------------------------
 
 export type Scheme = "light" | "dark" | "system";
 export type ColorSource = "preset" | "custom" | "system";
 /** 背景类型：无 / 内置（CSS·SVG 生成）/ 本地图片 / 本地视频（循环静音）。 */
 export type BackgroundType = "none" | "builtin" | "image" | "video";
-/** 信息密度：90% / 100% / 110%。 */
-export type Density = "compact" | "standard" | "comfortable";
 /** 动效档位：完整 / 精简 / 关闭（系统 reduce 优先级最高）。 */
 export type MotionLevel = "full" | "reduced" | "off";
 /** 品牌特效：无 / 树突信号（默认开，M6a 的 Canvas 只读 dataset.brandEffect）。 */
@@ -235,13 +241,8 @@ export interface Appearance {
   /** 性能模式：关模糊 / 关 Acrylic / 关阴影 / 关动效（一键） */
   performanceMode: boolean;
 
-  /** 字体族（空 = 世界默认栈） */
+  /** 字体栈（空 = 世界默认栈；系统字体枚举见 themes/fonts.ts） */
   fontFamily: string;
-  /** 字号缩放 0.9 ~ 1.2（90%–120%） */
-  fontScale: number;
-  density: Density;
-  /** 形状缩放：0 = 直角，1 = 世界规范值（4/8），1.5 = 圆润 */
-  shapeScale: number;
   motion: MotionLevel;
   /** 导航样式：带文字 / 紧凑纯图标 */
   navStyle: "labeled" | "compact";
@@ -282,36 +283,6 @@ export const SEED_PRESETS: SeedPreset[] = [
   { id: "slate", labelKey: "theme.seedSlate", seed: "#5E6B75" },
 ];
 
-/** 字体选项（font-family 的完整值；空串 = 世界默认栈）。 */
-export const FONT_OPTIONS: { id: string; labelKey: MessageKey; value: string }[] = [
-  { id: "default", labelKey: "theme.fontSystem", value: "" },
-  {
-    id: "segoe",
-    labelKey: "theme.fontSegoe",
-    value: '"Segoe UI Variable Text", "Segoe UI", sans-serif',
-  },
-  {
-    id: "yahei",
-    labelKey: "theme.fontYahei",
-    value: '"Microsoft YaHei UI", "Microsoft YaHei", sans-serif',
-  },
-  {
-    id: "noto",
-    labelKey: "theme.fontNoto",
-    value: '"Noto Sans SC", "Source Han Sans SC", sans-serif',
-  },
-  {
-    id: "simhei",
-    labelKey: "theme.fontSimhei",
-    value: 'SimHei, "Heiti SC", sans-serif',
-  },
-  {
-    id: "kai",
-    labelKey: "theme.fontKai",
-    value: 'KaiTi, "Kaiti SC", STKaiti, serif',
-  },
-];
-
 /** 重新导出内置背景清单（设置页用）。 */
 export { BUILTIN_BACKGROUNDS };
 
@@ -338,9 +309,6 @@ export const DEFAULT_APPEARANCE: Appearance = {
   elevation: true,
   performanceMode: false,
   fontFamily: "",
-  fontScale: 1,
-  density: "standard",
-  shapeScale: 1,
   motion: "full",
   navStyle: "labeled",
   brandEffect: "dendrite",
@@ -350,21 +318,32 @@ export const DEFAULT_APPEARANCE: Appearance = {
   themePackScheme: null,
 };
 
-const STORAGE_KEY = "dendrite.appearance.v4";
+/**
+ * 外观存储版本（N5：v4 → v5）。
+ *
+ * v5 只做一件事：**删除缩放轴**（fontScale / density / shapeScale）。
+ * 旧 v4 数据仍会被读取（见 LEGACY_STORAGE_KEYS），迁移时这三个字段被丢弃、
+ * 不报错；“其它字段照常保留”由 migrateAppearance 的逐字段读取保证。
+ */
+const STORAGE_KEY = "dendrite.appearance.v5";
 const LEGACY_STORAGE_KEYS = [
+  "dendrite.appearance.v4",
   "dendrite.appearance.v3",
   "dendrite.appearance.v2",
   "dendrite.appearance.v1",
 ];
 
 /**
- * 存量设置（v1–v3）的形状：v4 改了背景类型、动效档位与密度档位，
- * 这三个字段在旧数据里可能是旧字面量（如 motion: true），所以放宽成 unknown。
+ * 存量设置（v1–v4）的形状：旧版本改过背景类型、动效档位与密度档位，
+ * 这些字段在旧数据里可能是旧字面量（如 motion: true），所以放宽成 unknown。
  */
-type LegacyAppearance = Partial<Omit<Appearance, "motion" | "density" | "backgroundType">> & {
+type LegacyAppearance = Partial<Omit<Appearance, "motion" | "backgroundType">> & {
   motion?: unknown;
-  density?: unknown;
   backgroundType?: unknown;
+  /** v4 退役的缩放轴字段：读得到，但迁移时丢弃（不报错） */
+  fontScale?: unknown;
+  density?: unknown;
+  shapeScale?: unknown;
   customBackgroundPath?: string;
   backgroundBlur?: number;
   networkBackgroundUrl?: string;
@@ -372,10 +351,13 @@ type LegacyAppearance = Partial<Omit<Appearance, "motion" | "density" | "backgro
 };
 
 /**
- * 把旧设置迁到 v4：
- *   · 动效 boolean → 三档；密度 comfortable（旧 100%）→ standard；
+ * 把旧设置迁到 v5：
+ *   · 动效 boolean → 三档；
+ *   · 缩放轴（信息密度 / 字号 / 圆角）**丢弃**：控件已移除，强制回到标准档；
+ *     旧字段不报错、不写回，`--ds-font-scale` 等令牌保持默认值 1；
  *   · 背景 custom → image；network 背景退役（不可控的外链）→ none；
  *   · 背景模糊（壁纸层）并入 Mica 模糊；
+ *   · 字体栈归一化（v4 的旧栈 → 家族名 + 世界默认栈）；
  *   · v1/v2 的树突青默认种子退役 → 统一回 Fluent 蓝。
  */
 function migrateAppearance(parsed: LegacyAppearance): Appearance {
@@ -417,16 +399,11 @@ function migrateAppearance(parsed: LegacyAppearance): Appearance {
   if (typeof parsed.acrylic === "boolean") next.acrylic = parsed.acrylic;
   if (typeof parsed.elevation === "boolean") next.elevation = parsed.elevation;
   if (typeof parsed.performanceMode === "boolean") next.performanceMode = parsed.performanceMode;
-  if (typeof parsed.fontFamily === "string") next.fontFamily = parsed.fontFamily;
-  if (typeof parsed.fontScale === "number") {
-    next.fontScale = Math.min(1.2, Math.max(0.9, parsed.fontScale));
-  }
-  // 旧密度只有 comfortable / compact 两档；旧 comfortable 的数值就是 100% → 新 standard
-  if (parsed.density === "compact") next.density = "compact";
-  else if (parsed.density === "comfortable" || parsed.density === "standard") next.density = "standard";
-  if (typeof parsed.shapeScale === "number") {
-    next.shapeScale = Math.min(1.5, Math.max(0, parsed.shapeScale));
-  }
+  // 字体：v4 存的是旧 FONT_OPTIONS 的完整栈，归一化成「家族 + 世界默认栈」。
+  // sanitize 会拒掉被手动改坏的值（非法字符），失败回世界默认栈而不是写坏 CSS。
+  next.fontFamily = normalizeFontValue(parsed.fontFamily);
+  // 缩放轴（parsed.fontScale / parsed.density / parsed.shapeScale）到此为止：
+  // 不读、不写、不报错——标准档就是唯一档位，令牌默认值 1 已由 tokens.css 固定。
   // 旧动效 boolean → 三档
   if (parsed.motion === "full" || parsed.motion === "reduced" || parsed.motion === "off") {
     next.motion = parsed.motion;
@@ -577,21 +554,20 @@ function removeVar(root: HTMLElement, name: string) {
 /** 已写入的外发包变量（切换包时先清掉，避免上一包的色值残留）。 */
 const appliedPackVars = new Set<string>();
 
+/**
+ * 外观包变量里**不写进 CSS** 的键：
+ *   · 退役缩放轴（N5）：旧包可能声明，丢弃（控件已移除，布局只认标准档）；
+ *   · `--ds-mica-blur`：材质强度由设置控件承担（启用包时已迁移成设置值）。
+ */
+const PACK_VARS_SKIPPED = new Set<string>([...RETIRED_AXIS_VARS, "--ds-mica-blur"]);
+
 /** 运行时变量必须先过白名单 + 值校验（纵深防御：localStorage 也可能被改）。 */
 function applyPackVars(root: HTMLElement, vars: Record<string, string>) {
   for (const name of appliedPackVars) removeVar(root, name);
   appliedPackVars.clear();
   for (const [name, value] of Object.entries(vars)) {
     if (!Object.prototype.hasOwnProperty.call(THEME_VAR_WHITELIST, name)) continue;
-    // 缩放轴/材质轴由设置控件承担（启用时已迁移），不再重复写
-    if (
-      name === "--ds-radius-scale" ||
-      name === "--ds-density" ||
-      name === "--ds-font-scale" ||
-      name === "--ds-mica-blur"
-    ) {
-      continue;
-    }
+    if (PACK_VARS_SKIPPED.has(name)) continue;
     if (checkThemeVar(name, value)) continue;
     setVar(root, name, value);
     appliedPackVars.add(name);
@@ -675,12 +651,10 @@ function applyAppearance(appearance: Appearance, effectiveSeed: string) {
   applyPackVars(root, resolvePackVars(appearance, resolved));
 
   // —— 1) 个性化覆盖轴 ——
-  const densityScale =
-    appearance.density === "compact" ? 0.9 : appearance.density === "comfortable" ? 1.1 : 1;
-  setVar(root, "--ds-font-scale", appearance.fontScale);
-  setVar(root, "--ds-density", densityScale);
-  setVar(root, "--ds-radius-scale", appearance.shapeScale);
-  if (appearance.fontFamily) setVar(root, "--ds-font-ui", appearance.fontFamily);
+  // 缩放轴已退役（N5）：不写 --ds-font-scale / --ds-density / --ds-radius-scale，
+  // 令牌默认值 1 由 tokens.css 固定；这里只覆盖字体家族（空 = 世界默认栈）。
+  const fontStack = normalizeFontValue(appearance.fontFamily);
+  if (fontStack) setVar(root, "--ds-font-ui", fontStack);
   else removeVar(root, "--ds-font-ui");
 
   // 动效三档：完整 / 精简（大动效关，颜色过渡保留 150ms）/ 关闭。

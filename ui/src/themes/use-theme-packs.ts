@@ -137,7 +137,7 @@ export function useThemePacks(): ThemePacksApi {
 
   const enable = useCallback(
     async (pack: ThemePackModel): Promise<boolean> => {
-      const { axes, rest } = splitPackVars(pack.vars);
+      const { appearance: packSettings, rest } = splitPackVars(pack.vars);
       const previous: Appearance = appearance;
       const scheme = pack.scheme ?? pack.appearance?.scheme;
       const next: Partial<Appearance> = {
@@ -146,7 +146,7 @@ export function useThemePacks(): ThemePacksApi {
         // 导入包才会把清单变量存下来。
         themePackVars: pack.source === "imported" ? rest : {},
         themePackScheme: pack.scheme ?? null,
-        ...axes,
+        ...packSettings,
         ...(pack.appearance ?? {}),
       };
       if (scheme) next.scheme = scheme;
@@ -256,9 +256,6 @@ export function useThemePacks(): ThemePacksApi {
         acrylic: appearance.acrylic,
         elevation: appearance.elevation,
         performanceMode: appearance.performanceMode,
-        shapeScale: appearance.shapeScale,
-        density: appearance.density,
-        fontScale: appearance.fontScale,
       });
       const active = imported.find((item) => item.id === appearance.themePackId);
       const saved = await exportThemePack(

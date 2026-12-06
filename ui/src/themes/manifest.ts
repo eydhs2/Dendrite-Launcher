@@ -90,7 +90,8 @@ export const THEME_VAR_WHITELIST: Record<string, ThemeVarSpec> = {
   "--ds-mica-blur": { kind: "length", min: 0, max: 40 },
   "--ds-glass-blur": { kind: "length", min: 0, max: 40 },
   "--ds-bg-blur": { kind: "length", min: 0, max: 40 },
-  // 缩放轴（启用时迁移到 Appearance 覆盖轴）
+  // 退役的缩放轴（N5）：仍接受以兼容 M5 导出的旧包，但启用时**丢弃不应用**
+  // （见 themes/library.ts 的 RETIRED_AXIS_VARS——缩放控件已移除，布局只认标准档）
   "--ds-radius-scale": { kind: "number", min: 0, max: 1.5 },
   "--ds-density": { kind: "number", min: 0.85, max: 1.15 },
   "--ds-font-scale": { kind: "number", min: 0.9, max: 1.2 },

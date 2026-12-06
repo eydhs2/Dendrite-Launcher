@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   BUILTIN_BACKGROUNDS,
-  FONT_OPTIONS,
   SEED_PRESETS,
   resolveAccentPreview,
   resolveFileUrl,
@@ -10,11 +9,18 @@ import {
   type BackgroundType,
   type BrandEffect,
   type ColorSource,
-  type Density,
   type MotionLevel,
   type Scheme,
 } from "../theme";
-import { buildBuiltinBackground, describeThemeError, useThemePacks } from "../themes";
+import {
+  buildBuiltinBackground,
+  buildFontChoices,
+  describeThemeError,
+  importedPackPreviewPath,
+  normalizeFontValue,
+  useSystemFonts,
+  useThemePacks,
+} from "../themes";
 import {
   addGameDirectory,
   detectExternalLaunchers,
@@ -329,13 +335,31 @@ function Personalization() {
   const dialog = useDialog();
   const notify = useSnackbar();
   const packs = useThemePacks();
+  // N5 · 系统字体：Tauri 命令枚举；失败自动降级为「常见字体检测」，不阻塞设置页。
+  const systemFonts = useSystemFonts();
+
+  // 字体下拉：系统字体（或降级检测结果）+ 当前已保存值（v4 旧栈 / 字体被卸载）。
+  const savedFont = normalizeFontValue(appearance.fontFamily);
+  const fontChoices = buildFontChoices({
+    systemFonts: systemFonts.fonts,
+    fromSystem: systemFonts.mode === "system",
+    translate: t,
+    current: appearance.fontFamily,
+  });
+  const fontCount = fontChoices.filter((choice) => choice.source !== "default").length;
+  const fontStatus = systemFonts.loading
+    ? t("settings.loading")
+    : systemFonts.mode === "system"
+      ? t("settings.fontSystemCount", { count: fontCount })
+      : systemFonts.mode === "detected"
+        ? t("settings.fontFallbackCount", { count: fontCount })
+        : t("settings.fontFallbackNone");
 
   const confirmReset = () => {
     void dialog
       .confirm({
         title: t("settings.resetAppearanceToDefaults"),
-        message:
-          t("settings.accentColorBackgroundFontRadius"),
+        message: t("settings.resetAppearanceDescription"),
         confirmLabel: t("settings.resetAppearance"),
         danger: true,
       })
@@ -471,19 +495,9 @@ function Personalization() {
         <LanguageSettingRow />
       </Card>
 
-      <Card>
-        <CardTitle icon="sliders">{t("settings.density")}</CardTitle>
-        <SettingRow label={t("settings.density")} description={t("settings.densityDesc")}>
-          <Segmented<Density>
-            value={appearance.density}
-            onChange={(density) => update({ density })}
-            options={[
-              { value: "compact", label: t("settings.densityCompact") },
-              { value: "standard", label: t("settings.densityStandard") },
-              { value: "comfortable", label: t("settings.densityComfortable") },
-            ]}
-          />
-        </SettingRow>
+      <Card className="motion-card">
+        <CardTitle icon="sliders">{t("settings.motionNavigation")}</CardTitle>
+        {/* N5：缩放轴（信息密度三档）已移除；这里只保留动效与导航两条非缩放设置。 */}
         <SettingRow label={t("settings.motionLevel")} description={t("settings.motionLevelDesc")}>
           <Segmented<MotionLevel>
             value={appearance.motion}
@@ -492,6 +506,16 @@ function Personalization() {
               { value: "full", label: t("settings.motionFull") },
               { value: "reduced", label: t("settings.motionReduced") },
               { value: "off", label: t("settings.motionOff") },
+            ]}
+          />
+        </SettingRow>
+        <SettingRow label={t("settings.sidebarStyle")} description={t("settings.compactShowsIconsOnly")}>
+          <Segmented<Appearance["navStyle"]>
+            value={appearance.navStyle}
+            onChange={(navStyle) => update({ navStyle })}
+            options={[
+              { value: "labeled", label: t("settings.withLabels") },
+              { value: "compact", label: t("settings.iconsOnly") },
             ]}
           />
         </SettingRow>
@@ -615,61 +639,59 @@ function Personalization() {
         )}
       </Card>
 
-      <Card>
+      {/* N5 · 字体：系统字体枚举 + 预览 + 安全字重说明。
+          缩放轴（字号缩放滑杆）已移除——令牌 --ds-font-scale 固定为 1。 */}
+      <Card className="font-card">
         <CardTitle icon="pen">{t("settings.font")}</CardTitle>
-        <Select
-          label={t("settings.uiFont")}
-          value={appearance.fontFamily}
-          onChange={(event) => update({ fontFamily: event.target.value })}
-        >
-          {FONT_OPTIONS.map((option) => (
-            <option key={option.id} value={option.value}>
-              {t(option.labelKey)}
-            </option>
-          ))}
-        </Select>
-        <Slider
-          label={t("settings.fontScale")}
-          min={0.9}
-          max={1.2}
-          step={0.05}
-          value={appearance.fontScale}
-          onChange={(fontScale) => update({ fontScale })}
-          format={(value) => `${Math.round(value * 100)}%`}
-        />
-      </Card>
+        <SettingRow label={t("settings.uiFont")} description={t("settings.fontSafeWeightsHint")}>
+          <Select
+            aria-label={t("settings.uiFont")}
+            className="font-select"
+            value={savedFont}
+            onChange={(event) => update({ fontFamily: event.target.value })}
+          >
+            {fontChoices.map((choice) => (
+              <option key={choice.id} value={choice.value}>
+                {choice.label}
+              </option>
+            ))}
+          </Select>
+        </SettingRow>
 
-      <Card>
-        <CardTitle icon="grid">{t("settings.cornerStyle")}</CardTitle>
-        <SettingRow label={t("settings.cornerStyle")} description={t("settings.cornerStyleDesc")}>
-          <Segmented<"sharp" | "standard" | "round">
-            value={
-              appearance.shapeScale <= 0.25
-                ? "sharp"
-                : appearance.shapeScale >= 1.25
-                  ? "round"
-                  : "standard"
-            }
-            onChange={(preset) =>
-              update({ shapeScale: preset === "sharp" ? 0 : preset === "round" ? 1.5 : 1 })
-            }
-            options={[
-              { value: "sharp", label: t("settings.cornerSharp") },
-              { value: "standard", label: t("settings.cornerStandard") },
-              { value: "round", label: t("settings.cornerRound") },
-            ]}
-          />
-        </SettingRow>
-        <SettingRow label={t("settings.sidebarStyle")} description={t("settings.compactShowsIconsOnly")}>
-          <Segmented<Appearance["navStyle"]>
-            value={appearance.navStyle}
-            onChange={(navStyle) => update({ navStyle })}
-            options={[
-              { value: "labeled", label: t("settings.withLabels") },
-              { value: "compact", label: t("settings.iconsOnly") },
-            ]}
-          />
-        </SettingRow>
+        {/* 预览：三档安全字重各一行，选中字体即时生效（空 = 世界默认栈） */}
+        <div className="font-preview" aria-label={t("settings.fontPreview")} role="group">
+          {(
+            [
+              ["settings.fontWeightRegular", 400, "settings.fontSampleRegular"],
+              ["settings.fontWeightMedium", 500, "settings.fontSampleMedium"],
+              ["settings.fontWeightSemibold", 600, "settings.fontSampleSemibold"],
+            ] as [MessageKey, number, MessageKey][]
+          ).map(([labelKey, weight, sampleKey]) => (
+            <span className="font-preview-row" key={labelKey}>
+              <span className="font-preview-tag">{t(labelKey)}</span>
+              <span
+                className="font-preview-text"
+                style={{ fontFamily: savedFont || undefined, fontWeight: weight }}
+              >
+                {t(sampleKey)}
+              </span>
+            </span>
+          ))}
+        </div>
+
+        <div className="font-meta">
+          <span className="settings-help-inline" role="status">
+            {fontStatus}
+          </span>
+          <Button
+            variant="text"
+            icon="refresh"
+            disabled={systemFonts.loading}
+            onClick={systemFonts.reload}
+          >
+            {t("settings.fontReload")}
+          </Button>
+        </div>
       </Card>
 
       <Card className="span-2">
@@ -739,19 +761,33 @@ function Personalization() {
           <div className="theme-pack-list" role="list">
             {packs.packs.map((pack) => {
               const active = pack.id === packs.activePackId;
+              // 导入包如果带 preview.png（Rust 解压到配置目录），优先显示真实预览图；
+              // 浏览器预览 / 没有预览图时退回「包声明颜色合成的迷你界面」色板。
+              const previewPath = importedPackPreviewPath(pack);
+              const previewUrl = previewPath ? resolveFileUrl(previewPath) : "";
               return (
                 <div
                   key={pack.id}
                   className={`theme-pack-row${active ? " active" : ""}`}
                   data-pack-id={pack.id}
                   data-source={pack.source}
+                  data-author={pack.author}
                   role="listitem"
                 >
                   <span
                     className="theme-pack-preview"
-                    style={packs.previewStyle(pack, resolvedScheme)}
+                    style={previewUrl ? undefined : packs.previewStyle(pack, resolvedScheme)}
                     aria-hidden="true"
-                  />
+                  >
+                    {previewUrl && (
+                      <img
+                        className="theme-pack-preview-img"
+                        src={previewUrl}
+                        alt={t("themes.previewAlt", { name: pack.name })}
+                        loading="lazy"
+                      />
+                    )}
+                  </span>
                   <span className="theme-pack-text">
                     <span className="theme-pack-name">
                       {pack.name}
@@ -761,7 +797,20 @@ function Personalization() {
                       {active && <span className="chip chip-primary">{t("themes.current")}</span>}
                     </span>
                     <span className="theme-pack-meta">
-                      {pack.description ?? `${pack.author} · v${pack.version}`}
+                      <span className="theme-pack-author">
+                        {t("themes.authorVersion", {
+                          author: pack.author,
+                          version: pack.version,
+                        })}
+                      </span>
+                      {pack.description && (
+                        <>
+                          <span className="theme-pack-sep" aria-hidden="true">
+                            ·
+                          </span>
+                          <span className="theme-pack-desc">{pack.description}</span>
+                        </>
+                      )}
                     </span>
                   </span>
                   <span className="theme-pack-actions">
@@ -788,6 +837,10 @@ function Personalization() {
               );
             })}
           </div>
+        )}
+        {/* 导入包为空时给一行说明（内置 4 个仍然在列表里，所以这里只说"导入"） */}
+        {!packs.loading && !packs.packs.some((pack) => pack.source === "imported") && (
+          <p className="settings-help-inline">{t("themes.empty")}</p>
         )}
         <div className="settings-actions">
           <Button variant="outlined" icon="download" disabled={packs.busy} onClick={importPack}>
@@ -817,7 +870,7 @@ function Personalization() {
         <Card>
           <SettingRow
             label={t("settings.resetAllAppearanceSettings")}
-            description={t("settings.accentColorBackgroundFontRadius2")}
+            description={t("settings.resetAppearanceDescriptionShort")}
           >
             <Button variant="outlined" icon="refresh" onClick={confirmReset}>
               {t("settings.resetAppearance")}

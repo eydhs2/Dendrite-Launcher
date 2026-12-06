@@ -3042,6 +3042,7 @@ pub fn run() {
             import_theme_pack,
             delete_theme_pack,
             export_theme_pack,
+            list_system_fonts,
             shutdown_core,
         ])
         .run(tauri::generate_context!())
@@ -4684,6 +4685,201 @@ async fn export_theme_pack(
     }
     std::fs::write(&target, package).map_err(|error| format!("写入外观包失败: {error}"))?;
     Ok(Some(target.display().to_string()))
+}
+
+// ===========================================================================
+//  系统字体枚举（N5 · 设置 → 外观 → 字体）
+//
+//  为什么走 `reg query` 而不是引 Windows 绑定 crate：与 get_accent_color 同一
+//  取舍——零新增依赖（项目刻意保持最小供应链面），且 reg 在全部 Windows 上都有。
+//  输出解码：现代 Windows 的 reg.exe 被重定向到管道时输出 UTF-8；若旧系统混入
+//  非 UTF-8 字节，lossy 解码后非法字符会在 parse 阶段被丢弃，前端还有「常见字体
+//  检测」兜底——字体枚举失败绝不能阻塞设置页。
+//
+//  安全边界：只回字体**家族名**（CSS font-family 的输入），不读字体文件、不解析
+//  字体二进制、不写磁盘；前端还会再过一遍字符白名单（themes/fonts.ts）。
+// ===========================================================================
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemFontDto {
+    pub family: String,
+    pub display_name: String,
+    /// "machine"（HKLM 全局安装）| "user"（HKCU 当前用户安装）
+    pub source: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemFontsDto {
+    pub fonts: Vec<SystemFontDto>,
+    /// 超过数量上限被截断（前端只展示前 N 个，避免下拉长到不可用）
+    pub truncated: bool,
+    /// 空列表 / 降级时的原因（前端据此显示"已降级"而不是错误）
+    pub detail: String,
+}
+
+/// 字体家族数量上限：注册表里可能有几百个（含各家设计字体），下拉只放前 400。
+const SYSTEM_FONT_LIMIT: usize = 400;
+
+/// 从注册表字体项的**值名**提取 CSS 家族名。
+///
+/// 典型值名：
+///   `Arial (TrueType)`
+///   `Microsoft YaHei & Microsoft YaHei UI (TrueType)`（一个值名注册多个家族）
+///   `@Microsoft YaHei (TrueType)`（`@` 前缀 = 竖排变体）
+fn font_families_from_registry_name(name: &str) -> Vec<String> {
+    let base = match name.find(" (") {
+        Some(index) => &name[..index],
+        None => name,
+    };
+    let mut families = Vec::new();
+    for part in base.split('&') {
+        let family = part.trim().trim_start_matches('@').trim();
+        if family.is_empty() || family.chars().count() > 64 {
+            continue;
+        }
+        // 只接受能安全写进 CSS font-family 的字符（与前端 themes/fonts.ts 同口径）
+        let safe = family
+            .chars()
+            .all(|ch| ch.is_alphanumeric() || matches!(ch, ' ' | '.' | '_' | '-'));
+        if !safe {
+            continue;
+        }
+        families.push(family.to_string());
+    }
+    families
+}
+
+/// 解析 `reg query <key> /s` 的输出：只认 `REG_SZ` 值行（子键头行跳过）。
+fn parse_reg_font_entries(text: &str, source: &str) -> Vec<SystemFontDto> {
+    let mut fonts = Vec::new();
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.is_empty() || trimmed.starts_with("HKEY_") {
+            continue;
+        }
+        let mut parts = trimmed.splitn(3, "    ");
+        let Some(name) = parts.next() else {
+            continue;
+        };
+        if parts.next().map(str::trim) != Some("REG_SZ") {
+            continue;
+        }
+        for family in font_families_from_registry_name(name.trim()) {
+            fonts.push(SystemFontDto {
+                display_name: family.clone(),
+                family,
+                source: source.to_string(),
+            });
+        }
+    }
+    fonts
+}
+
+#[cfg(target_os = "windows")]
+fn query_registry_fonts(key: &str, source: &str) -> Result<Vec<SystemFontDto>, String> {
+    use std::os::windows::process::CommandExt;
+    let output = std::process::Command::new("reg")
+        .args(["query", key, "/s"])
+        // CREATE_NO_WINDOW：设置页打开时不要弹黑框
+        .creation_flags(0x0800_0000)
+        .output()
+        .map_err(|error| format!("无法调用 reg.exe: {error}"))?;
+    if !output.status.success() {
+        return Err(format!("reg query 失败（{}）", output.status));
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    Ok(parse_reg_font_entries(&text, source))
+}
+
+fn collect_system_fonts() -> (Vec<SystemFontDto>, String) {
+    #[cfg(not(target_os = "windows"))]
+    {
+        return (Vec::new(), "当前平台不支持系统字体枚举".to_string());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let machine = query_registry_fonts(
+            r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts",
+            "machine",
+        );
+        let user = query_registry_fonts(
+            r"HKCU\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts",
+            "user",
+        );
+        let mut fonts = Vec::new();
+        let mut errors = Vec::new();
+        match machine {
+            Ok(items) => fonts.extend(items),
+            Err(error) => errors.push(error),
+        }
+        match user {
+            Ok(items) => fonts.extend(items),
+            Err(error) => errors.push(error),
+        }
+        (fonts, errors.join("；"))
+    }
+}
+
+/// 列出系统字体家族（只读、声明式；失败回空列表 + 原因，由前端降级）。
+#[tauri::command]
+fn list_system_fonts() -> SystemFontsDto {
+    let (fonts, detail) = collect_system_fonts();
+    // 去重：机器级先于用户级（同一家族以 HKLM 的来源为准）
+    let mut seen = std::collections::HashSet::new();
+    let mut unique: Vec<SystemFontDto> = Vec::new();
+    for font in fonts {
+        if seen.insert(font.family.to_lowercase()) {
+            unique.push(font);
+        }
+    }
+    unique.sort_by(|left, right| left.family.to_lowercase().cmp(&right.family.to_lowercase()));
+    let truncated = unique.len() > SYSTEM_FONT_LIMIT;
+    unique.truncate(SYSTEM_FONT_LIMIT);
+    SystemFontsDto {
+        fonts: unique,
+        truncated,
+        detail,
+    }
+}
+
+#[cfg(test)]
+mod system_font_tests {
+    use super::*;
+
+    #[test]
+    fn registry_names_become_css_families() {
+        assert_eq!(font_families_from_registry_name("Arial (TrueType)"), vec!["Arial"]);
+        assert_eq!(
+            font_families_from_registry_name("Microsoft YaHei & Microsoft YaHei UI (TrueType)"),
+            vec!["Microsoft YaHei", "Microsoft YaHei UI"]
+        );
+        assert_eq!(
+            font_families_from_registry_name("@SimSun (TrueType)"),
+            vec!["SimSun"]
+        );
+        // 注入字符与括号必须被拒绝（纵深防御：注册表被改也不许进 CSS）
+        assert!(font_families_from_registry_name("Bad;name (TrueType)").is_empty());
+        assert!(font_families_from_registry_name("url(evil) (TrueType)").is_empty());
+        assert!(font_families_from_registry_name("Cascadia Code (TrueType)").contains(&"Cascadia Code".to_string()));
+    }
+
+    #[test]
+    fn reg_output_parser_keeps_reg_sz_rows_only() {
+        let sample = concat!(
+            "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts\r\n",
+            "    Arial (TrueType)    REG_SZ    arial.ttf\r\n",
+            "    SomeDword    REG_DWORD    0x1\r\n",
+            "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts\\pkg\r\n",
+            "    方正舒体 (TrueType)    REG_SZ    FZSTK.TTF\r\n",
+        );
+        let fonts = parse_reg_font_entries(sample, "machine");
+        assert_eq!(fonts.len(), 2);
+        assert_eq!(fonts[0].family, "Arial");
+        assert_eq!(fonts[1].family, "方正舒体");
+        assert_eq!(fonts[0].source, "machine");
+    }
 }
 
 #[cfg(test)]

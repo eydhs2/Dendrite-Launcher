@@ -18,9 +18,6 @@ export interface ThemePackAppearancePatch {
   acrylic?: boolean;
   elevation?: boolean;
   micaBlur?: number;
-  shapeScale?: number;
-  density?: "compact" | "standard" | "comfortable";
-  fontScale?: number;
 }
 
 export interface ThemePackModel {
@@ -82,6 +79,34 @@ export interface ThemeImportOutcomeDto {
 export interface ThemeExportAssetDto {
   zipPath: string;
   sourcePath: string;
+}
+
+// ---------------------------------------------------------------------------
+//  系统字体（N5 · 设置 → 外观 → 字体）
+//
+//  Rust 只回「家族名 + 来源」，不回字体文件/字重表：
+//    · 家族名是 CSS font-family 的唯一输入，前端再拼「世界默认栈」兜底；
+//    · 字重不跟字体走——界面只用设计系统的 400/500/600（SAFE_UI_WEIGHTS），
+//      不让用户把标题设成 Light 导致低对比或把正文设成 Black。
+// ---------------------------------------------------------------------------
+
+/** 单个系统字体家族（Rust `list_system_fonts` 的 DTO）。 */
+export interface SystemFontDto {
+  /** CSS font-family 里使用的家族名（已去掉 (TrueType) 等后缀） */
+  family: string;
+  /** 展示名（当前与 family 相同；保留字段给以后本地化字体名） */
+  displayName: string;
+  /** "machine"（HKLM 全局安装）| "user"（HKCU 当前用户安装） */
+  source: string;
+}
+
+/** 系统字体枚举结果：失败不算 IPC 错误，回空列表 + 原因。 */
+export interface SystemFontsDto {
+  fonts: SystemFontDto[];
+  /** 是否因数量上限被截断（前端只展示前 N 个，避免下拉过长） */
+  truncated: boolean;
+  /** 空列表时的原因（前端降级为「常见字体检测」） */
+  detail: string;
 }
 
 /** 把 Rust DTO 映射成界面模型（preview 可用路径统一成字符串）。 */

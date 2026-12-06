@@ -2,10 +2,12 @@
  * 外观资源包的应用层逻辑（纯函数，不依赖 React）。
  * ---------------------------------------------------------------------------
  * 三件事：
- *   1. 把「包声明的 vars」拆成两部分：缩放轴（圆角/密度/字号）迁移到个性化设置
- *      本身（单一真相，界面控件与包声明不打架），其余留在运行时覆盖；
+ *   1. 把「包声明的 vars」拆成两部分：材质强度（Mica 模糊）迁移到个性化设置
+ *      本身（单一真相，界面控件与包声明不打架），其余留在运行时覆盖。
+ *      注意：N5 起缩放轴（信息密度 / 字号 / 圆角）已退役——旧包里的这三个
+ *      变量仍通过白名单校验（兼容），但**只丢弃不应用**，不会改布局；
  *   2. 列表缩略图：用包声明里的颜色合成一块"迷你界面"色板；
- *   3. 导出当前外观：把用户可声明的轴 + 强调色家族 + 材质强度写成 theme.json。
+ *   3. 导出当前外观：把强调色家族 + 材质强度写成 theme.json（不再导出缩放轴）。
  */
 
 import { APP_VERSION } from "../build-info";
@@ -20,64 +22,44 @@ import {
 import type { ThemePackAppearancePatch, ThemePackModel } from "./types";
 
 /**
- * 轴变量的去向：这几个轴在设置界面是显式控件，包声明必须迁移成设置值，
- * 否则「包说圆角 1.5 / 控件显示标准」会形成两套真相。
+ * 退役的缩放轴变量（N5）：包声明里仍然允许出现（旧包兼容），但启用时**丢弃**。
+ *
+ * 为什么不改白名单把它们判成非法：M5 导出的 `.dendrite-theme` 里可能带这三个
+ * 变量，升级后如果直接拒绝会把用户自己导出的包变成"非法包"；丢弃是最小破坏。
  */
-export const AXIS_VARS = [
+export const RETIRED_AXIS_VARS = [
   "--ds-radius-scale",
   "--ds-density",
   "--ds-font-scale",
-  "--ds-mica-blur",
 ] as const;
-export type ThemeAxisVar = (typeof AXIS_VARS)[number];
+
+/** 包声明里需要迁移成「设置值」的材质轴（单一真相：设置控件说了算）。 */
+export const PACK_SETTING_VARS = ["--ds-mica-blur"] as const;
 
 export interface SplitPackVars {
-  /** 迁移到 Appearance 覆盖轴的补丁 */
-  axes: ThemePackAppearancePatch;
+  /** 迁移到 Appearance 的补丁（目前只有 Mica 模糊这一条材质轴） */
+  appearance: ThemePackAppearancePatch;
   /** 剩余运行时变量（颜色 + 材质强度） */
   rest: Record<string, string>;
 }
 
-function densityFromScale(value: number): "compact" | "standard" | "comfortable" {
-  if (value < 0.97) return "compact";
-  if (value > 1.03) return "comfortable";
-  return "standard";
-}
-
-function scaleFromDensity(density: "compact" | "standard" | "comfortable"): number {
-  return density === "compact" ? 0.9 : density === "comfortable" ? 1.1 : 1;
-}
-
-/** 拆分包变量：轴 → Appearance 补丁，其余 → 运行时变量。 */
+/** 拆分包变量：材质轴 → Appearance 补丁，退役缩放轴 → 丢弃，其余 → 运行时变量。 */
 export function splitPackVars(vars: Record<string, string>): SplitPackVars {
   const micaVar = vars["--ds-mica-blur"];
   const rest: Record<string, string> = {};
-  const axes: SplitPackVars["axes"] = {};
+  const appearance: SplitPackVars["appearance"] = {};
   if (micaVar) {
     const numeric = Number.parseFloat(micaVar);
     if (Number.isFinite(numeric)) {
-      axes.micaBlur = Math.min(40, Math.max(0, numeric));
+      appearance.micaBlur = Math.min(40, Math.max(0, numeric));
     }
   }
   for (const [name, value] of Object.entries(vars)) {
-    if (name === "--ds-radius-scale") {
-      const numeric = Number.parseFloat(value);
-      if (Number.isFinite(numeric)) axes.shapeScale = Math.min(1.5, Math.max(0, numeric));
-      continue;
-    }
-    if (name === "--ds-density") {
-      const numeric = Number.parseFloat(value);
-      if (Number.isFinite(numeric)) axes.density = densityFromScale(numeric);
-      continue;
-    }
-    if (name === "--ds-font-scale") {
-      const numeric = Number.parseFloat(value);
-      if (Number.isFinite(numeric)) axes.fontScale = Math.min(1.2, Math.max(0.9, numeric));
-      continue;
-    }
+    // 退役缩放轴：旧包可能声明，静默丢弃（不参与 Appearance，也不写运行时变量）
+    if ((RETIRED_AXIS_VARS as readonly string[]).includes(name)) continue;
     rest[name] = value;
   }
-  return { axes, rest };
+  return { appearance, rest };
 }
 
 /** 判定某个变量 key 是否属于白名单（导出时用）。 */
@@ -139,17 +121,14 @@ export interface ExportAppearanceSource {
   acrylic: boolean;
   elevation: boolean;
   performanceMode: boolean;
-  /** 缩放轴（默认值时不导出，避免把"我的设置"强加给导入者） */
-  shapeScale: number;
-  density: "compact" | "standard" | "comfortable";
-  fontScale: number;
 }
 
 /**
  * 构建「导出当前外观」的 theme.json。
  *
- * 只导出**声明式变量**：强调色家族（仅非默认蓝时）、材质强度、非默认的缩放轴；
- * 另外写 `scheme` 建议值。背景图/字体这类资源本轮不随导出（见 M5 README 遗留）。
+ * 只导出**声明式变量**：强调色家族（仅非默认蓝时）与材质强度（Mica/玻璃模糊）；
+ * 另外写 `scheme` 建议值。背景图/字体这类资源本轮不随导出（见 M5 README 遗留）；
+ * N5 起缩放轴退役，导出清单里不再出现 `--ds-radius-scale / --ds-density / --ds-font-scale`。
  */
 export function buildExportManifest(source: ExportAppearanceSource): ThemeManifest {
   const vars: Record<string, string> = {};
@@ -161,11 +140,6 @@ export function buildExportManifest(source: ExportAppearanceSource): ThemeManife
   const mica = source.performanceMode ? 0 : Math.round(source.micaBlur);
   vars["--ds-mica-blur"] = `${mica}px`;
   vars["--ds-glass-blur"] = source.performanceMode ? "0px" : "20px";
-  if (source.shapeScale !== 1) vars["--ds-radius-scale"] = String(Math.round(source.shapeScale * 100) / 100);
-  if (source.density !== "standard") {
-    vars["--ds-density"] = String(scaleFromDensity(source.density));
-  }
-  if (source.fontScale !== 1) vars["--ds-font-scale"] = String(Math.round(source.fontScale * 100) / 100);
 
   return {
     schemaVersion: THEME_SCHEMA_VERSION,

@@ -1002,3 +1002,111 @@
   width: var(--ds-control-md);
   height: var(--ds-control-md);
 }
+
+/* --------------------------------------------------------------------------
+   N5 · 字体（系统字体枚举 + 三档安全字重预览）
+
+   下拉里的系统字体可能有一两百个家族名：原生 select 的固有宽度会按最长选项
+   撑开，不约束的话 960 窄窗会横向溢出。这里把控件压进 160–360 的弹性区间，
+   预览行用 ellipsis 截断（预览文字不换行，避免卡片高度随字体跳动）。
+   -------------------------------------------------------------------------- */
+.font-card .setting-control {
+  flex: 1 1 220px;
+  min-width: 0;
+  max-width: 360px;
+}
+
+.font-card .font-select,
+.font-card .font-select .select-field {
+  width: 100%;
+  min-width: 0;
+}
+
+.font-preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-2);
+  padding: var(--ds-space-3);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-control);
+  background: var(--ds-layer-2);
+}
+
+.font-preview-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--ds-space-3);
+  min-width: 0;
+}
+
+.font-preview-tag {
+  flex: 0 0 auto;
+  min-width: 56px;
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-11);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--ds-leading-body);
+}
+
+.font-preview-text {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ds-text);
+  font-size: var(--ds-text-14);
+  line-height: var(--ds-leading-body);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 三行预览由大到小：14 / 13 / 12（设计系统字号阶梯，不新增字号档） */
+.font-preview-row:nth-child(2) .font-preview-text {
+  font-size: var(--ds-text-13);
+}
+
+.font-preview-row:nth-child(3) .font-preview-text {
+  font-size: var(--ds-text-12);
+}
+
+.font-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-space-2);
+}
+
+/* 外观包列表：导入包的 preview.png 铺满缩略图位；作者/版本与描述同一行 */
+.theme-pack-preview {
+  overflow: hidden;
+}
+
+.theme-pack-preview-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.theme-pack-meta {
+  display: flex;
+  align-items: baseline;
+  gap: var(--ds-space-1);
+  min-width: 0;
+}
+
+.theme-pack-author {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.theme-pack-sep {
+  flex: 0 0 auto;
+  color: var(--ds-text-muted);
+}
+
+.theme-pack-desc {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
