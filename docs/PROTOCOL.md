@@ -19,6 +19,28 @@ Java 侧用 `protobuf-gradle-plugin` 生成，Rust 侧用 `tonic-prost-build` + 
 
 状态图例：**✓ 已实现** · **△ 部分** · **◻ 仅接口（返回 UNIMPLEMENTED）** · **✗ 未 override**
 
+## 目录
+
+- [CoreService（17/17 已实现）](#coreservice1717-已实现)
+  - [Java 一键安装（`JavaCandidate` / `JavaInstallProgress`）](#java-一键安装javacandidate--javainstallprogress)
+  - [设置读写（`LauncherSettings`）](#设置读写launchersettings)
+  - [新实例默认值 + 全局默认 Java（`InstanceDefaults` / `UpdateInstanceDefaultsRequest`）](#新实例默认值--全局默认-javainstancedefaults--updateinstancedefaultsrequest)
+  - [外部启动器探测（`ExternalLauncherReport`）](#外部启动器探测externallauncherreport)
+  - [多游戏目录（`GameDirectoryList`）](#多游戏目录gamedirectorylist)
+- [InstanceService（6/6 已实现）](#instanceservice66-已实现)
+- [InstallService（6/6 已实现）](#installservice66-已实现)
+- [GameService（5/5 已实现）](#gameservice55-已实现)
+- [CrashService（1/1 已实现）](#crashservice11-已实现)
+- [AuthService（11/11 已实现，含微软正版登录）](#authservice1111-已实现含微软正版登录)
+- [ContentService（5/5 已实现，双内容源）](#contentservice55-已实现双内容源)
+- [三套流信封](#三套流信封)
+  - [`InstallProgress`（安装类：`InstallLoader` / `InstallGame` / `InstallModpack` / `InstallMod`）](#installprogress安装类installloader--installgame--installmodpack--installmod)
+  - [`LaunchLogResponse`（`LaunchGame` / `AttachConsole`）](#launchlogresponselaunchgame--attachconsole)
+  - [`AuthEvent`（`StartMicrosoftLogin`）](#autheventstartmicrosoftlogin)
+- [流式调用的三条约定](#流式调用的三条约定)
+- [错误码](#错误码)
+- [新增一个 RPC 的正确顺序](#新增一个-rpc-的正确顺序)
+
 ## CoreService（17/17 已实现）
 
 | RPC | 类型 | 状态 | 说明 |
@@ -51,7 +73,6 @@ Java 侧用 `protobuf-gradle-plugin` 生成，Rust 侧用 `tonic-prost-build` + 
 | `JavaInstallStage` | `RESOLVING → DOWNLOADING → VERIFYING → EXTRACTING → PROBING → COMPLETED`（失败/取消各有终态） |
 | `JavaInstallProgress.transfer` | 复用 `FileTransferProgress`（字节、速度、ETA），与安装流同一套语义 |
 | `installed_home` / `installed_executable` / `installed_version` | 完成帧回填真实落盘位置与自检版本 |
-
 
 ### 设置读写（`LauncherSettings`）
 
@@ -102,7 +123,7 @@ Core 一起校验、一起落盘（只改一项时另一项要传原值，否则
 
 启动时的 Java 解析优先级（Core `JavaPathResolver`，日志写明来源）：
 
-```
+```text
 LaunchRequest.java_path（本次临时覆盖）
   > 实例 InstanceInfo.java_path
     > 全局默认 InstanceDefaults.java_path
@@ -267,7 +288,6 @@ forge / neoforge 交给 `ForgeInstaller`（跑官方 installer），Fabric / Qui
 
 > `source` 传 `CONTENT_SOURCE_UNSPECIFIED` 时默认走 Modrinth（无需任何配置即可用）。
 > 两个源的协议差异由 `ContentProvider` 适配层抹平，`InstallMod` 的行为完全一致。
-
 
 ## 三套流信封
 

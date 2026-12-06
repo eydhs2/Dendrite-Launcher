@@ -11,6 +11,63 @@
 
 ---
 
+## 目录
+
+- [0. 阅读指引](#0-阅读指引)
+- [1. 为什么是这个架构（决策记录）](#1-为什么是这个架构决策记录)
+  - [为什么是 gRPC，而不是别的](#为什么是-grpc而不是别的)
+- [2. 架构总览](#2-架构总览)
+- [3. 架构可行性推演（核心章节）](#3-架构可行性推演核心章节)
+  - [3.1 风险矩阵](#31-风险矩阵)
+  - [3.2 已实测的环境结论](#32-已实测的环境结论)
+  - [3.3 尚存的开放性技术风险](#33-尚存的开放性技术风险)
+- [4. 技术栈锁定](#4-技术栈锁定)
+- [5. HMCL 级功能矩阵（硬性指标）](#5-hmcl-级功能矩阵硬性指标)
+  - [5.1 环境与实例管理](#51-环境与实例管理)
+  - [5.2 加载器矩阵（自动下载与安装）](#52-加载器矩阵自动下载与安装)
+  - [5.3 下载与镜像](#53-下载与镜像)
+  - [5.4 Modrinth / CurseForge 模组生态](#54-modrinth--curseforge-模组生态)
+  - [5.5 账号系统](#55-账号系统)
+  - [5.6 崩溃诊断（特色能力）](#56-崩溃诊断特色能力)
+  - [5.7 启动与运行时](#57-启动与运行时)
+- [6. 崩溃诊断引擎设计（独立算法模块）](#6-崩溃诊断引擎设计独立算法模块)
+- [7. 仓库结构（目标态）](#7-仓库结构目标态)
+- [8. gRPC 协议设计原则](#8-grpc-协议设计原则)
+- [9. 非功能需求](#9-非功能需求)
+  - [9.1 性能预算](#91-性能预算)
+  - [9.2 安全要求（**P0，不可妥协**）](#92-安全要求p0不可妥协)
+  - [9.3 可观测性](#93-可观测性)
+- [10. 阶段计划与验收](#10-阶段计划与验收)
+- [11. 待确认项（阻塞后续阶段，不阻塞本阶段）](#11-待确认项阻塞后续阶段不阻塞本阶段)
+- [12. 非目标（明确不做）](#12-非目标明确不做)
+- [附录 A：Proto 服务总览](#附录-aproto-服务总览)
+- [附录 B：目录规范（与 HMCL 对齐的双目录模型）](#附录-b目录规范与-hmcl-对齐的双目录模型)
+  - [B.1 启动器配置目录（`config_root`）](#b1-启动器配置目录config_root)
+  - [B.2 游戏目录（`data_root`，即 `.minecraft`）](#b2-游戏目录data_root即-minecraft)
+  - [B.3 为什么这样分](#b3-为什么这样分)
+- [附录 C：版本号与启动署名规范](#附录-c版本号与启动署名规范)
+  - [C.1 版本号](#c1-版本号)
+  - [C.2 启动署名与标记](#c2-启动署名与标记)
+- [附录 D：错误码速查](#附录-d错误码速查)
+- [附录 E：双端构建配置（已在阶段 1 实测通过）](#附录-e双端构建配置已在阶段-1-实测通过)
+  - [E.1 Java 侧 —— `core/build.gradle`](#e1-java-侧--corebuildgradle)
+  - [E.2 Rust 侧 —— `ui/src-tauri/`](#e2-rust-侧--uisrc-tauri)
+  - [E.3 阶段 1 验证记录（全部为真实执行结果）](#e3-阶段-1-验证记录全部为真实执行结果)
+- [附录 F：阶段 2 进度（下载器已完成）](#附录-f阶段-2-进度下载器已完成)
+  - [F.1 已交付](#f1-已交付)
+  - [F.2 真实网络冒烟实测结果](#f2-真实网络冒烟实测结果)
+  - [F.3 离线测试覆盖](#f3-离线测试覆盖)
+  - [F.4 阶段 2 已完成（gRPC 骨架 + GetJavaEnv + AnalyzeCrash）](#f4-阶段-2-已完成grpc-骨架--getjavaenv--analyzecrash)
+  - [F.5 阶段 2 已完成（InstallService 流式安装）](#f5-阶段-2-已完成installservice-流式安装)
+  - [F.6 阶段 2 已完成（InstallGame + GameService 启动链路）](#f6-阶段-2-已完成installgame--gameservice-启动链路)
+  - [F.7 本阶段修掉的三个真实缺陷（均由端到端测试发现）](#f7-本阶段修掉的三个真实缺陷均由端到端测试发现)
+  - [F.8 阶段 3 已完成（Tauri 外壳 + Material Design 3 界面）](#f8-阶段-3-已完成tauri-外壳--material-design-3-界面)
+  - [F.9 内容生态已完成（`ContentService`：Modrinth 搜索与模组安装）](#f9-内容生态已完成contentservicemodrinth-搜索与模组安装)
+  - [F.10 CurseForge 内容源与首个发行版（0.4.0-alpha.1）](#f10-curseforge-内容源与首个发行版040-alpha1)
+  - [F.11 UI/UX 打磨（伪 3D 头像 / 实例图标 / 选项布局）](#f11-uiux-打磨伪-3d-头像--实例图标--选项布局)
+  - [F.12 Quilt 安装器 + 整合包导入 + 材质/光影安装](#f12-quilt-安装器--整合包导入--材质光影安装)
+  - [F.13 尚未完成](#f13-尚未完成)
+
 ## 0. 阅读指引
 
 > **本文件是「为什么这么做」的设计基线**（决策记录、取舍、风险矩阵、验收标准）。
@@ -53,7 +110,7 @@
 
 ## 2. 架构总览
 
-```
+```text
 ┌──────────────────────────────────────────────────────────────┐
 │  Tauri Shell (Rust)  ── 无边框 · 毛玻璃 · 交通灯 · 原生窗口    │
 │  ┌────────────────────────────────────────────────────────┐  │
@@ -296,7 +353,7 @@ UI 只列「已支持 / 待支持」，不让用户点了才收到 UNIMPLEMENTED
 
 ## 6. 崩溃诊断引擎设计（独立算法模块）
 
-```
+```text
 core/src/main/java/org/dendrite/core/crash/
 ├── CrashAnalyzer.java         # 入口：analyze(CrashInput) → CrashAnalysis（纯函数）
 ├── model/                     # CrashInput / CrashAnalysis / Finding / Evidence / DecisionPath
@@ -310,7 +367,7 @@ core/src/main/java/org/dendrite/core/crash/
 
 **执行模型**：
 
-```
+```text
 输入(日志文本 + 退出码 + 实例元数据)
    │
    ├─ 预处理：分行、截断保护(默认上限 8MB)、提取 crash-report 段、抽取堆栈关键词(去黑名单包名)
@@ -348,7 +405,7 @@ core/src/main/java/org/dendrite/core/crash/
 
 ## 7. 仓库结构（目标态）
 
-```
+```text
 dendrite-launcher/
 ├── PROJECT_REQUIREMENTS.md      # 本文件
 ├── proto/launcher.proto         # 唯一协议源（双端生成）
@@ -480,7 +537,7 @@ Core 自身日志写 `logs/core-<date>.log`（滚动 10 份 ×10MB）；每条 g
 
 优先级：`-Ddendrite.home` / `DENDRITE_HOME` → `portable.txt` → 平台默认。
 
-```
+```text
 <config_root>/
 ├── .dendrite.lock      # 单写者锁（OS 级 FileLock，进程崩溃自动释放）
 ├── config.json        # 启动器配置（含 gameDirectory 自定义路径）
@@ -502,7 +559,7 @@ Core 自身日志写 `logs/core-<date>.log`（滚动 10 份 ×10MB）；每条 g
 
 优先级：环境变量 `DENDRITE_GAME_DIR` → `config.json` 的 `gameDirectory` → 平台默认。
 
-```
+```text
 <game>/
 ├── versions/<id>/
 │   ├── <id>.json            # 版本元数据
@@ -580,9 +637,9 @@ Core 自身日志写 `logs/core-<date>.log`（滚动 10 份 ×10MB）；每条 g
 
 ---
 
-## 附录 D：双端构建配置（已在阶段 1 实测通过）
+## 附录 E：双端构建配置（已在阶段 1 实测通过）
 
-### D.1 Java 侧 —— `core/build.gradle`
+### E.1 Java 侧 —— `core/build.gradle`
 
 ```gradle
 plugins {
@@ -649,14 +706,14 @@ System.out.flush();
 
 **jlink 裁剪所需模块（对策 R9，缺一不可）**：
 
-```
+```text
 java.base, java.logging, java.management, java.naming,
 jdk.unsupported,   // Netty 的 sun.misc.Unsafe
 jdk.crypto.ec,     // HTTPS（OAuth / 下载）
 jdk.zipfs          // 读取 jar 包（版本 JSON / mod 元数据）—— 极易被漏掉
 ```
 
-### D.2 Rust 侧 —— `ui/src-tauri/`
+### E.2 Rust 侧 —— `ui/src-tauri/`
 
 ```toml
 # Cargo.toml
@@ -707,7 +764,7 @@ pub mod proto { tonic::include_proto!("dendrite.launcher.v1"); }
 
 **流式日志送到前端**：用 Tauri v2 的 `tauri::ipc::Channel<T>`（而非 `emit`）把 `LaunchLogResponse` 逐条推给 WebView，前端按 `sequence` 做 16ms 帧合并渲染。
 
-### D.3 阶段 1 验证记录（全部为真实执行结果）
+### E.3 阶段 1 验证记录（全部为真实执行结果）
 
 | 验证项 | 方法 | 结果 |
 | --- | --- | --- |
@@ -722,9 +779,9 @@ pub mod proto { tonic::include_proto!("dendrite.launcher.v1"); }
 
 ---
 
-## 附录 E：阶段 2 进度（下载器已完成）
+## 附录 F：阶段 2 进度（下载器已完成）
 
-### E.1 已交付
+### F.1 已交付
 
 | 组件 | 位置 | 说明 |
 | --- | --- | --- |
@@ -734,9 +791,9 @@ pub mod proto { tonic::include_proto!("dendrite.launcher.v1"); }
 | 单元测试 | `core/src/test/java/.../download/` | 12 个离线测试，含续传正确性 |
 | 网络冒烟 | `NetworkSmokeTest` | 需 `DENDRITE_SMOKE=true`，见下 |
 
-### E.2 真实网络冒烟实测结果
+### F.2 真实网络冒烟实测结果
 
-```
+```text
 [1] 版本清单: https://bmclapi2.bangbang93.com/mc/game/version_manifest_v2.json
 [2] 最新正式版: 26.3
 [4] client.jar size=39.56 MiB sha1=e877b6a07acd633fb3bb475002175cec036e7b87
@@ -750,7 +807,7 @@ pub mod proto { tonic::include_proto!("dendrite.launcher.v1"); }
 `piston-data.mojang.com` 并成功 —— 这正是需求 F3.2「多源回退」在真实条件下的有效验证，
 而 `DownloadResult.sourceUrl` 让这次回退可被观测与统计。
 
-### E.3 离线测试覆盖
+### F.3 离线测试覆盖
 
 | 测试 | 断言要点 |
 | --- | --- |
@@ -760,7 +817,7 @@ pub mod proto { tonic::include_proto!("dendrite.launcher.v1"); }
 | `reusesExistingVerifiedFile` | 已存在且校验通过时 0 网络请求 |
 | `MirrorRulesTest`（8 项） | 镜像优先/官方优先/前缀后缀补全/`fallbackOnly` 永不优先/资源对象两级路径 |
 
-### E.4 阶段 2 已完成（gRPC 骨架 + GetJavaEnv + AnalyzeCrash）
+### F.4 阶段 2 已完成（gRPC 骨架 + GetJavaEnv + AnalyzeCrash）
 
 | 组件 | 位置 | 说明 |
 | --- | --- | --- |
@@ -775,7 +832,7 @@ pub mod proto { tonic::include_proto!("dendrite.launcher.v1"); }
 
 **实测冒烟输出（`./gradlew :core:smokeClient`，全部 PASS）**：
 
-```
+```text
 [PASS] 无有效令牌的调用被拒绝（UNAUTHENTICATED）
 [1] Health: ready=true version=0.2.0-alpha protocol=v1 dataLock=true
 [2] GetJavaEnv: 扫描到 7 个 Java 运行时，耗时 3744 ms
@@ -794,7 +851,7 @@ pub mod proto { tonic::include_proto!("dendrite.launcher.v1"); }
 值得注意的是探测结果里同时出现了 **JetBrains JBR** 与**官方启动器自带运行时**
 （`.minecraft/runtime/java-runtime-delta`），说明"其它启动器来源"这条路径真实有效。
 
-### E.5 阶段 2 已完成（InstallService 流式安装）
+### F.5 阶段 2 已完成（InstallService 流式安装）
 
 | 组件 | 位置 | 说明 |
 | --- | --- | --- |
@@ -804,7 +861,7 @@ pub mod proto { tonic::include_proto!("dendrite.launcher.v1"); }
 
 实测冒烟（`./gradlew :core:smokeClient`）：
 
-```
+```text
 [7] ListLoaderVersions：可用稳定版本 1 个，推荐=0.19.5
 [8] InstallLoader：
     [RESOLVING_DEPENDENCIES] 需要下载 8 个库文件
@@ -823,7 +880,7 @@ pub mod proto { tonic::include_proto!("dendrite.launcher.v1"); }
 
 这条经验说明：多源回退（F3.2）**必须配健康度降级**，否则"容错"本身会变成性能灾难。
 
-### E.6 阶段 2 已完成（InstallGame + GameService 启动链路）
+### F.6 阶段 2 已完成（InstallGame + GameService 启动链路）
 
 | 组件 | 位置 | 说明 |
 | --- | --- | --- |
@@ -835,7 +892,7 @@ pub mod proto { tonic::include_proto!("dendrite.launcher.v1"); }
 
 **实测冒烟（`./gradlew :core:smokeClient`，11 步全 PASS）**：
 
-```
+```text
 [9] InstallGame：共 67 帧，client.jar=22.0 MiB，库文件=72 个
 [10] LaunchGame：
      [PREPARING] → [JVM_LAUNCHING] → [GAME_WINDOW_OPENED] → [IN_GAME] 游戏已进入主界面
@@ -846,7 +903,7 @@ pub mod proto { tonic::include_proto!("dendrite.launcher.v1"); }
 
 **Minecraft 真的启动到了主界面**——这不是桩数据，是真实进程 + 真实日志流 + 真实停止。
 
-### E.7 本阶段修掉的三个真实缺陷（均由端到端测试发现）
+### F.7 本阶段修掉的三个真实缺陷（均由端到端测试发现）
 
 1. **`fetchJson(url)` 被传入已解析的 JSON 文本** → 把整份版本清单当 URL 去 `URI.create`，
    报 `Illegal character in scheme name`。修复方式：拆出 `parseJson(text)` 与 `fetchJson(url)`，
@@ -857,7 +914,7 @@ pub mod proto { tonic::include_proto!("dendrite.launcher.v1"); }
    写在同一帧里后写的会清掉前者，客户端**永远收不到游戏退出**。
    修复方式：拆成两帧发送（这是 proto 用 oneof 时最容易踩的坑）。
 
-### E.8 阶段 3 已完成（Tauri 外壳 + Material Design 3 界面）
+### F.8 阶段 3 已完成（Tauri 外壳 + Material Design 3 界面）
 
 **Rust 外壳**
 
@@ -892,7 +949,7 @@ pub mod proto { tonic::include_proto!("dendrite.launcher.v1"); }
 **实测**：`pnpm build`（tsc 严格模式）与 `cargo build` 均通过；实机启动后界面渲染正常，
 统计卡显示 Core 真实探测到的 **7 个 Java 运行时**。
 
-### E.9 内容生态已完成（`ContentService`：Modrinth 搜索与模组安装）
+### F.9 内容生态已完成（`ContentService`：Modrinth 搜索与模组安装）
 
 **Java 侧**
 
@@ -937,7 +994,7 @@ pub mod proto { tonic::include_proto!("dendrite.launcher.v1"); }
 
 **端到端实测（真实网络，临时游戏目录）**
 
-```
+```text
 [11] ContentService：Modrinth 搜索 + 安装模组到实例
     搜索命中 39 个项目，返回 10 个
     选中：Sodium (sodium)，下载量 253905607
@@ -958,7 +1015,7 @@ pub mod proto { tonic::include_proto!("dendrite.launcher.v1"); }
 抛 `UnsupportedOperationException`——离线用例永远发现不了。已把字段读取改成
 宽容解析（标量直取，对象取 `id`/`name`），并补 `versions[] → latest_version` 的回落。
 
-### E.10 CurseForge 内容源与首个发行版（0.4.0-alpha.1）
+### F.10 CurseForge 内容源与首个发行版（0.4.0-alpha.1）
 
 **为什么不是"直接接官方 API"**
 
@@ -1031,7 +1088,7 @@ jar 名叫固定的 `core-all.jar`（不带版本号），这样 `tauri.conf.jso
    永远等不到 —— 实际表现是冒烟挂住十几分钟并留下一个仍在运行的游戏进程。
    改为**独立看门狗线程主动 `StopGame`**，让游戏退出产生退出帧，流自然结束。
 
-### E.11 UI/UX 打磨（伪 3D 头像 / 实例图标 / 选项布局）
+### F.11 UI/UX 打磨（伪 3D 头像 / 实例图标 / 选项布局）
 
 **头像：从 WebGL 换成固定视角的伪 3D**
 
@@ -1093,7 +1150,7 @@ CPU / 内存 / OS 单开一页不值得：这些信息放在「设置 → 通用
 （绝对路径用不到它），并给 `tauri` 依赖补上 `protocol-asset` 特性 —— 否则本地图标与壁纸
 根本加载不出来。
 
-### E.12 Quilt 安装器 + 整合包导入 + 材质/光影安装
+### F.12 Quilt 安装器 + 整合包导入 + 材质/光影安装
 
 **把加载器安装器泛化，而不是复制一份**
 
@@ -1143,11 +1200,10 @@ JSON），所以新增的 `MetaLoaderInstaller` 是**一个类同时服务两家
   - **[14] 整合包导入**：实例创建成功、模组按索引落盘且 SHA1 一致、overrides 铺开、
     **路径穿越被拦下**
 
-### E.13 尚未完成
+### F.13 尚未完成
 
 - Forge / NeoForge / LiteLoader / OptiFine / Cleanroom / **Forbric** / **Morrow**
   的自动安装器（`LoaderCatalog` 已收录并给出能力描述，`install_implemented=false`）
 - `AuthService` 微软 OAuth（`StartMicrosoftLogin` 仍返回 `UNIMPLEMENTED`）
 - CurseForge 整合包（zip + `manifest.json`）导入
 - 阶段 4 剩余的离线急救包（安装程序已完成）
-

@@ -4,6 +4,23 @@
 > HMCLBoot / HMCLMultiMCBootstrap / HMCLTransformerDiscoveryService 五个模块）。
 > 本文的每一条「HMCL 有」都是从源码里查出来的，不是凭印象写的。
 
+## 目录
+
+- [0. 现状一句话](#0-现状一句话)
+- [1. HMCL 功能面盘点（源码实证）](#1-hmcl-功能面盘点源码实证)
+  - [1.1 UI 包结构 → 对应到我们的页面](#11-ui-包结构--对应到我们的页面)
+  - [1.2 设置项盘点（`org/jackhuang/hmcl/setting/*`）](#12-设置项盘点orgjackhuanghmclsetting)
+  - [1.3 核心能力盘点（`HMCLCore/org/jackhuang/hmcl/*`）](#13-核心能力盘点hmclcoreorgjackhuanghmcl)
+- [2. 里程碑计划](#2-里程碑计划)
+  - [M1 · Forge / NeoForge 安装与启动（P0，**已闭环**：两条路径均实测 IN_GAME）](#m1--forge--neoforge-安装与启动p0已闭环两条路径均实测-in_game)
+  - [M1.5 · 考古版本兼容层（Pre-Classic / Classic / Indev / Infdev / Alpha / Beta）—— 本轮新增并完成](#m15--考古版本兼容层pre-classic--classic--indev--infdev--alpha--beta-本轮新增并完成)
+  - [M2 · 微软正版登录（P0，**已实现**）](#m2--微软正版登录p0已实现)
+  - [M3 · 整合包补齐 + 本地内容管理（P1，**已完成**；只剩 CurseForge 在线浏览）](#m3--整合包补齐--本地内容管理p1已完成只剩-curseforge-在线浏览)
+  - [M4 · 设置面补齐（P1，**已完成**；两项非阻塞遗留见末尾）](#m4--设置面补齐p1已完成两项非阻塞遗留见末尾)
+  - [M5 · UI/UX 二次重构 + RC（P2，进行中）](#m5--uiux-二次重构--rcp2进行中)
+- [3. 已完成的、别再回退的约定](#3-已完成的别再回退的约定)
+- [4. 验证基线（每次里程碑都要过）](#4-验证基线每次里程碑都要过)
+
 ## 0. 现状一句话
 
 安装、启动、崩溃诊断、实例、账号（离线/外置/微软正版）、双源内容、整合包（`.mrpack` 导入 +

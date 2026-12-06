@@ -141,6 +141,46 @@ components:
 
 # Design System: Dendrite Launcher
 
+## 目录
+
+- [Overview](#overview)
+- [Colors](#colors)
+  - [Primary](#primary)
+  - [Semantic](#semantic)
+  - [Neutral](#neutral)
+  - [Brand](#brand)
+  - [Named Rules](#named-rules)
+- [Typography](#typography)
+  - [Hierarchy](#hierarchy)
+  - [Named Rules](#named-rules-1)
+- [Layout](#layout)
+- [Elevation & Depth（M1 · Fluent 材质与 elevation）](#elevation--depthm1--fluent-材质与-elevation)
+  - [Named Rules](#named-rules-2)
+- [Shapes](#shapes)
+- [Components](#components)
+  - [页面骨架组件（Phase 2 的唯一入口）](#页面骨架组件phase-2-的唯一入口)
+  - [Buttons](#buttons)
+  - [Inputs / Fields](#inputs--fields)
+  - [Cards / Containers](#cards--containers)
+  - [Chips / Badges](#chips--badges)
+  - [Lists / Tables](#lists--tables)
+  - [Segmented / Tabs / Switch / Slider](#segmented--tabs--switch--slider)
+  - [Notices / Banners](#notices--banners)
+  - [Dialogs / Drawers / Toasts](#dialogs--drawers--toasts)
+  - [Progress / Empty / Error / Loading](#progress--empty--error--loading)
+  - [Icons](#icons)
+  - [Motion](#motion)
+  - [品牌母题（M7）](#品牌母题m7)
+- [品牌、i18n 与个性化（M4–M7 最终）](#品牌i18n-与个性化m4m7-最终)
+  - [多语言（M4）](#多语言m4)
+  - [个性化与外观资源包（M5）](#个性化与外观资源包m5)
+  - [首次引导与条款（M6b）](#首次引导与条款m6b)
+  - [彩蛋与许可（M7）](#彩蛋与许可m7)
+- [Do's and Don'ts](#dos-and-donts)
+  - [Do:](#do)
+  - [Don't:](#dont)
+  - [页面巡检清单（Phase 2 子智能体的 10 条硬约束）](#页面巡检清单phase-2-子智能体的-10-条硬约束)
+
 ## Overview
 
 **Creative North Star: "石墨仪器 / Graphite Instrument"**
@@ -212,7 +252,6 @@ components:
 
 **The Measured Contrast Rule.** 正文 ≥ 4.5:1、大字 ≥ 3:1、边框对底 ≥ 1.2:1。M1 实测（Fluent 值）：正文 18.42:1、次文字 12.68:1、muted 8.21:1（对 canvas）/ 7.34:1（对 layer-1）、白字于 brand[70] 填充 6.66:1、border 对 layer-1 1.52:1、border-strong 2.11:1；浅色正文 14.24:1、浅色 muted 5.68:1。
 
-
 ## Typography
 
 **Display / Body Font:** `"Segoe UI Variable Text", "Segoe UI", "Inter", system-ui, sans-serif`（Windows 优先，中文回落 `Microsoft YaHei UI`）
@@ -252,7 +291,7 @@ components:
 
 **窗口骨架（所有页面统一）：**
 
-```
+```text
 ┌ 标题栏 40（可拖拽，surface-1 + 底部 1px border）──────────────┐
 ├ 侧栏 216 ┬ 内容区（唯一滚动区）─────────────────────────────┤
 │ 品牌标记 │ PageShell:                                        │

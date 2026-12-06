@@ -7,6 +7,28 @@
 
 ---
 
+## 目录
+
+- [0. 2026-12-06 · Refined Matrix 收口（**先读这一节**）](#0-2026-12-06--refined-matrix-收口先读这一节)
+- [1. 一句话状态](#1-一句话状态)
+  - [1.1 UI 大重构（preview.4，本轮重点）](#11-ui-大重构preview4本轮重点)
+  - [1.2 改名（preview.3）](#12-改名preview3)
+  - [1.3 上一版仍在生效的改动](#13-上一版仍在生效的改动)
+- [2. 常用验证命令（验证范围见下方结果）](#2-常用验证命令验证范围见下方结果)
+- [3. 已实现能力与验证范围（不要重做已验部分）](#3-已实现能力与验证范围不要重做已验部分)
+- [4. 剩余目标（= `docs/ROADMAP.md` 的里程碑）](#4-剩余目标-docsroadmapmd-的里程碑)
+  - [M1 · Forge / NeoForge（**已完成**：两条路径均实测 IN_GAME）](#m1--forge--neoforge已完成两条路径均实测-in_game)
+  - [M2 · 微软正版登录（**已实现**；真实账号 E2E 待用户验证，P0）](#m2--微软正版登录已实现真实账号-e2e-待用户验证p0)
+  - [M3 · 整合包补齐 + 本地内容管理（P1，**三件都已完成**；只剩 CurseForge 在线浏览）](#m3--整合包补齐--本地内容管理p1三件都已完成只剩-curseforge-在线浏览)
+  - [M4 · 设置面补齐（P1，**已完成**；只剩 HMCL 键值迁移与 provider 顺序两个非阻塞项）](#m4--设置面补齐p1已完成只剩-hmcl-键值迁移与-provider-顺序两个非阻塞项)
+  - [M5 · UI/UX 二次重构 + RC（P2，**进行中**：内容浏览 + Java 页 + 退出面板已完成）](#m5--uiux-二次重构--rcp2进行中内容浏览--java-页--退出面板已完成)
+- [5. 架构与目录（30 秒版）](#5-架构与目录30-秒版)
+- [6. 环境变量一览](#6-环境变量一览)
+- [7. 别再踩的坑（全部是真实踩过的）](#7-别再踩的坑全部是真实踩过的)
+  - [7.1 Refined Matrix（M1–M8）新增的坑（2026-12-06）](#71-refined-matrixm1m8新增的坑2026-12-06)
+- [8. 当前工作区状态（新会话先看这里）](#8-当前工作区状态新会话先看这里)
+- [9. 建议的接手顺序](#9-建议的接手顺序)
+
 ## 0. 2026-12-06 · Refined Matrix 收口（**先读这一节**）
 
 **版本 `1.0.0-preview.7`**（四端一致：`gradle.properties` / `ui/package.json` / `Cargo.toml` / `tauri.conf.json`；`:core:checkVersion` 通过）。
@@ -115,19 +137,18 @@ pwsh -File scripts/build-release.ps1           # 出安装包 + 便携版 + SHA2
 
 **本轮实测（2026-11-08，preview.2 大改）**：
 
-| 验证 | 结果 |
-| --- | --- |
-| `:core:build :core:checkVersion` | **399 项 / 失败 0 / 跳过 23**（联网用例默认跳过）；版本四端一致 `1.0.0-preview.2` |
-| 本轮新增单测 | 加载器收尾带出 41 项：`LoaderCatalogTest`、`MetaLoaderInstallerTest`（Legacy Fabric 命名空间/库/原生库）、`GitHubReleaseInstaller` 相关、`LoaderInstallRoutingTest`、`LiteLoaderInstallerTest`、`LoaderInstallSmokeTest`（联网门控） |
-| `pnpm --dir ui build` | 通过：主包 ~503 kB（gzip ~181 kB）+ AGPL 独立切块 + CSS ~107 kB |
-| 生产构建 UI 自检 | **全部 PASS（36 项）**：新增「微软登录向导」「安装页结构」「启动失败不弹崩溃面板」三条断言；令牌断言改为「深色 + 1px 描边 + 跟随 `--ui-card` / `--md-primary`」 |
-| `cargo build` | 通过（proto 改了 `GameExited` / `AuthEvent` / `LauncherSettings`，两侧重新生成） |
-| **启动链路快速复核**（loader-only，17 秒） | **PASS**：原版 1.20.1 达到 IN_GAME（1381 帧 / 失败 0），并新增断言 **「主动停止未被误判为崩溃（无 crash_hint）」** |
-| 联网加载器专项 | **未能完成**：跑 `DENDRITE_SMOKE=true --tests "*LoaderInstall*"` 时本机代理（127.0.0.1:7897）已关闭，5 项全部 `ConnectException`。**这不是代码问题**——离线用例（399 项）与上一次带代理的联网清单拉取都通过了；下次有代理时重跑即可 |
-| **UI 大重构（preview.4）** | **P0 修好**：`--ds-*` 单一令牌、页面 `rgb(11,13,15)` 不透明、卡片比页面亮（方向正确）、对话框/输入框不透明；`detect` 命中 **43 → 0**；`critique` 20/40 → **32/40**；`audit` **18/20 Excellent（P0/P1=0）** |
-| **UI 自检断言** | **85 条全 PASS**（重构前 39 条、2 条失败；旧断言 37 条原样保留通过，2 条按新系统重写，净新增 46 条） |
-| **品牌图标** | `dendrite-mark.svg` 2.3 KB + `icon.ico` 7 尺寸（16/24/32/48/64/128/256）+ 1024 PNG；`node scripts/build-icons.mjs` 幂等（两次产物 SHA-256 一致），`cargo build` 编入 Windows 资源 |
-| **三路并行重构** | 主页+实例 / 下载+安装 / 设置+账户+崩溃+关于+外壳 三路并发完成；各自独立 `vite build --outDir dist-<x>` 与端口，无改动冲突 || 版本与出包 | `1.0.0-preview.2` 四处一致；`scripts/build-release.ps1` 全程通过（产物与 SHA256 见 §8） |
+- **`:core:build :core:checkVersion`**：**399 项 / 失败 0 / 跳过 23**（联网用例默认跳过）；版本四端一致 `1.0.0-preview.2`
+- **本轮新增单测**：加载器收尾带出 41 项：`LoaderCatalogTest`、`MetaLoaderInstallerTest`（Legacy Fabric 命名空间/库/原生库）、`GitHubReleaseInstaller` 相关、`LoaderInstallRoutingTest`、`LiteLoaderInstallerTest`、`LoaderInstallSmokeTest`（联网门控）
+- **`pnpm --dir ui build`**：通过：主包 ~503 kB（gzip ~181 kB）+ AGPL 独立切块 + CSS ~107 kB
+- **生产构建 UI 自检**：**全部 PASS（36 项）**：新增「微软登录向导」「安装页结构」「启动失败不弹崩溃面板」三条断言；令牌断言改为「深色 + 1px 描边 + 跟随 `--ui-card` / `--md-primary`」
+- **`cargo build`**：通过（proto 改了 `GameExited` / `AuthEvent` / `LauncherSettings`，两侧重新生成）
+- **启动链路快速复核**（loader-only，17 秒）：**PASS**：原版 1.20.1 达到 IN_GAME（1381 帧 / 失败 0），并新增断言 **「主动停止未被误判为崩溃（无 crash_hint）」**
+- **联网加载器专项**：**未能完成**：跑 `DENDRITE_SMOKE=true --tests "*LoaderInstall*"` 时本机代理（127.0.0.1:7897）已关闭，5 项全部 `ConnectException`。**这不是代码问题**——离线用例（399 项）与上一次带代理的联网清单拉取都通过了；下次有代理时重跑即可
+- **UI 大重构（preview.4）**：**P0 修好**：`--ds-*` 单一令牌、页面 `rgb(11,13,15)` 不透明、卡片比页面亮（方向正确）、对话框/输入框不透明；`detect` 命中 **43 → 0**；`critique` 20/40 → **32/40**；`audit` **18/20 Excellent（P0/P1=0）**
+- **UI 自检断言**：**85 条全 PASS**（重构前 39 条、2 条失败；旧断言 37 条原样保留通过，2 条按新系统重写，净新增 46 条）
+- **品牌图标**：`dendrite-mark.svg` 2.3 KB + `icon.ico` 7 尺寸（16/24/32/48/64/128/256）+ 1024 PNG；`node scripts/build-icons.mjs` 幂等（两次产物 SHA-256 一致），`cargo build` 编入 Windows 资源
+- **三路并行重构**：主页+实例 / 下载+安装 / 设置+账户+崩溃+关于+外壳 三路并发完成；各自独立 `vite build --outDir dist-<x>` 与端口，无改动冲突
+- **版本与出包**：`1.0.0-preview.2` 四处一致；`scripts/build-release.ps1` 全程通过（产物与 SHA256 见 §8）
 
 历史（2026-11-01 / 11-02 轮次）实测仍可作为回归基线：Forge 47.4.28 与 NeoForge 21.1.265 安装 + IN_GAME、
 考古版本 `c0.30_01c` 专项、整合包导出专项（2 文件 / 271735 字节）、真实 JDK 17 安装（182.3 MiB / 179 秒）。
@@ -319,22 +340,20 @@ Rust `list_java_candidates` / `install_java_runtime` / `remove_java_runtime`；
 
 ## 5. 架构与目录（30 秒版）
 
-```
+```text
 Rust 外壳（Tauri 2）──gRPC(tonic)──> Java 21 Core（无 UI）
   拉起 Core 子进程                        7 个服务 / 51 RPC
   解析 stdout 握手行                      文件锁单写者 / 虚拟线程
 ```
 
-| 位置 | 作用 |
-| --- | --- |
-| `proto/launcher.proto` | **唯一协议源**，改完必须两侧重新生成 |
-| `core/src/main/java/org/dendrite/core/` | `grpc/`（7 个 ServiceImpl）、`download/`（含 `AdoptiumClient`）、`install/`、`launch/`、`crash/`、`auth/`、`instance/`、`content/`、`fs/`、`java/`（含 `JavaRuntimeInstaller`）、`smoke/` |
-| `ui/src/` | React + M3（迁移中）：`App.tsx`（标题栏/侧栏）、`pages/`（7 个一级页面 + 新建实例向导；`JavaSettings.tsx` 是设置页签、`ExitReport.tsx` 是全局排查面板）、`state/`、`ui.tsx`（基元）、`theme.tsx`（OKLCH 色板）、`nav.ts`（页面标识 + 跨页跳转）、`prefs.ts`（界面偏好）、`build-info.ts`（版本号取自 `package.json`） |
-| `ui/src-tauri/src/` | `lib.rs`（37 个命令）、`grpc_client.rs`、`core_process.rs` |
-| `scripts/` | `build-release.ps1`、`ui-check.mjs`、`screenshot.mjs`、`serve-dist.mjs` |
-| `dist/` | 发行产物（已 gitignore） |
-| `.reference/HMCL/` | HMCL 上游**完整克隆**（986 个 Java 文件，仅参考，gitignore） |
-| `docs/` | `FEATURES.md`（功能现状）、`PROTOCOL.md`（RPC 状态）、`ARCHITECTURE.md`、`DEVELOPMENT.md`、`RELEASE.md`、`ROADMAP.md`、本文件 |
+- **`proto/launcher.proto`**：**唯一协议源**，改完必须两侧重新生成
+- **`core/src/main/java/org/dendrite/core/`**：`grpc/`（7 个 ServiceImpl）、`download/`（含 `AdoptiumClient`）、`install/`、`launch/`、`crash/`、`auth/`、`instance/`、`content/`、`fs/`、`java/`（含 `JavaRuntimeInstaller`）、`smoke/`
+- **`ui/src/`**：React + M3（迁移中）：`App.tsx`（标题栏/侧栏）、`pages/`（7 个一级页面 + 新建实例向导；`JavaSettings.tsx` 是设置页签、`ExitReport.tsx` 是全局排查面板）、`state/`、`ui.tsx`（基元）、`theme.tsx`（OKLCH 色板）、`nav.ts`（页面标识 + 跨页跳转）、`prefs.ts`（界面偏好）、`build-info.ts`（版本号取自 `package.json`）
+- **`ui/src-tauri/src/`**：`lib.rs`（37 个命令）、`grpc_client.rs`、`core_process.rs`
+- **`scripts/`**：`build-release.ps1`、`ui-check.mjs`、`screenshot.mjs`、`serve-dist.mjs`
+- **`dist/`**：发行产物（已 gitignore）
+- **`.reference/HMCL/`**：HMCL 上游**完整克隆**（986 个 Java 文件，仅参考，gitignore）
+- **`docs/`**：`FEATURES.md`（功能现状）、`PROTOCOL.md`（RPC 状态）、`ARCHITECTURE.md`、`DEVELOPMENT.md`、`RELEASE.md`、`ROADMAP.md`、本文件
 
 配置与游戏目录分离：配置 `%APPDATA%\DendriteLauncher`（便携模式 `portable.txt` → `.\dendrite-data`），
 游戏目录默认 `%APPDATA%\.minecraft`，可用 `DENDRITE_GAME_DIR` 覆盖。
@@ -543,8 +562,6 @@ Rust 外壳（Tauri 2）──gRPC(tonic)──> Java 21 Core（无 UI）
     环境自检用 `pwsh -File scripts/check-dev-env.ps1`（C 盘 <5 GB 或 profile >2 GB 会告警）。
     **不要**用 `taskkill /IM`、`Stop-Process -Name msedge`、`Get-Process msedge | Stop-Process -Force`
     这类按名字全局匹配的命令，也不要为了"清端口"而杀浏览器。
-
----
 
 ### 7.1 Refined Matrix（M1–M8）新增的坑（2026-12-06）
 

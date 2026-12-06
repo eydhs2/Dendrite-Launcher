@@ -13,6 +13,51 @@
 > **◻ 仅接口**（RPC/命令存在，但返回 `UNIMPLEMENTED` 或只是占位）·
 > **✗ 未做**
 
+## 目录
+
+- [0. 先看这张表：后端能力 vs 界面接线](#0-先看这张表后端能力-vs-界面接线)
+- [1. 环境与运行时](#1-环境与运行时)
+  - [1.1 Java 环境探测 ✓](#11-java-环境探测-)
+  - [1.1.1 Java 一键下载安装 ✓（本轮）](#111-java-一键下载安装-本轮)
+  - [1.2 系统信息 ✓](#12-系统信息-)
+  - [1.3 数据目录 ✓](#13-数据目录-)
+- [2. 安装](#2-安装)
+  - [2.1 原版安装 ✓](#21-原版安装-)
+  - [2.2 加载器安装](#22-加载器安装)
+  - [2.3 整合包导入 ✓（Modrinth `.mrpack`）](#23-整合包导入-modrinth-mrpack)
+  - [2.3.1 整合包导出 ✓（实例 → Modrinth `.mrpack`）](#231-整合包导出-实例--modrinth-mrpack)
+  - [2.4 材质包 / 光影安装 ✓](#24-材质包--光影安装-)
+  - [2.5 考古版本（Pre-Classic / Classic / Indev / Infdev / Alpha / Beta）✓](#25-考古版本pre-classic--classic--indev--infdev--alpha--beta)
+  - [2.6 出站代理 ✓（含设置页入口）](#26-出站代理-含设置页入口)
+- [3. 启动与运行](#3-启动与运行)
+  - [3.1 游戏意外退出 → 排查面板 ✓（本轮）](#31-游戏意外退出--排查面板-本轮)
+- [4. 崩溃诊断](#4-崩溃诊断)
+  - [4.1 崩溃诊断的可执行化（2026-11）](#41-崩溃诊断的可执行化2026-11)
+- [5. 账号](#5-账号)
+  - [5.0 微软正版登录 ✓（2026-11 重做：自建 Azure 应用 + 标准 OAuth 2.0）](#50-微软正版登录-2026-11-重做自建-azure-应用--标准-oauth-20)
+  - [5.0.1 准入现实：为什么"填个 client id"还不够](#501-准入现实为什么填个-client-id还不够)
+  - [5.1 令牌加密落盘 ✓（`auth/TokenVault`）](#51-令牌加密落盘-authtokenvault)
+- [6. 实例管理](#6-实例管理)
+  - [6.1 新实例默认值（全局预设的轻量版）✓](#61-新实例默认值全局预设的轻量版)
+  - [6.2 多游戏目录管理 ✓（对标 `GameDirectoryManager`）](#62-多游戏目录管理-对标-gamedirectorymanager)
+  - [6.3 从其它启动器导入 ✓（只读目录结构）](#63-从其它启动器导入-只读目录结构)
+  - [6.4 加载器自动安装边界（LiteLoader / OptiFine / Forbric / Morrow）](#64-加载器自动安装边界liteloader--optifine--forbric--morrow)
+  - [6.5 Forbric / Morrow 与「升级决策树」](#65-forbric--morrow-与升级决策树)
+  - [6.6 分发边界：不内置、不缓存、不代发游戏主体](#66-分发边界不内置不缓存不代发游戏主体)
+  - [6.7 服务条款页（`?page=terms`）✓](#67-服务条款页pageterms)
+- [7. 内容生态（Modrinth + CurseForge）](#7-内容生态modrinth--curseforge)
+  - [7.1 两个源的关系](#71-两个源的关系)
+  - [7.2 实现要点](#72-实现要点)
+  - [7.3 实测](#73-实测)
+- [8. 界面与外观（Refined Matrix M1–M8 定稿）](#8-界面与外观refined-matrix-m1m8-定稿)
+  - [8.1 信息架构](#81-信息架构)
+  - [8.2 视觉体系（石墨仪器 × Fluent 2）](#82-视觉体系石墨仪器--fluent-2)
+  - [8.3 个性化与外观资源包](#83-个性化与外观资源包)
+  - [8.4 首次引导与条款](#84-首次引导与条款)
+  - [8.5 证据（M8 全量）](#85-证据m8-全量)
+- [9. 明确未做或验收未闭环的事](#9-明确未做或验收未闭环的事)
+- [10. 已知限制与偏差](#10-已知限制与偏差)
+
 ## 0. 先看这张表：后端能力 vs 界面接线
 
 UI/UX 已按 HMCL 的信息架构重构（主页启动中心 / 实例管理 / 资源下载 / 账户 / 启动器设置 / 工具页），
@@ -70,16 +115,14 @@ UI/UX 已按 HMCL 的信息架构重构（主页启动中心 / 实例管理 / �
 
 在设置 → Java 里可以直接装官方运行时，不再要求用户自己去 Oracle/Adoptium 网站下载。
 
-| 项 | 现状 |
-| --- | --- |
-| 清单来源 | Eclipse Temurin（Adoptium）公开 API `/v3/assets/latest/<major>/hotspot`，默认列 **8 / 11 / 17 / 21 / 25** 五个 LTS/常用主版本 |
-| 可信性 | 下载地址与 **SHA256 都来自官方**（清单里的 `checksum`，缺失时再读官方 `.sha256.txt`）；取不到校验值就**拒绝安装**，绝不"先下载再自算哈希自证" |
-| 落盘位置 | 配置目录 `jre/<release>/`（与 `portable.txt` 一起可整体搬走）；同时是 `JavaDiscovery` 的「启动器自带」扫描根，装完立刻可见 |
-| 安装流程 | 下载（多连接 + 断点续传，网络失败自动重试 3 次）→ **SHA256 校验** → 解压到 `.tmp`（zip-slip 防护，`../` 条目直接拒绝）→ 拍平顶层目录整体挪位 → 跑一次 `java -version` 自检（主版本必须与请求一致） |
-| 删除 | 只允许删 `jre/` 下的目录；系统安装的 Java 一律拒绝（会破坏其它软件） |
-| 实测（清单） | 真实 API 返回 5 条发布（Java 8/11/17/21/25，均带 64 位官方 SHA256，耗时约 3.5–4.2 s） |
-| **实测（真下载，2026-11-02 补验）** | 配 `DENDRITE_HTTP_PROXY` 后完整安装 **Java 17 = jdk-17.0.21+9（182.3 MiB）**：下载 179 秒 → SHA256 校验通过 → 解压 → `java -version` 自检 **17.0.21** → `JavaDiscovery` 扫到该运行时；阶段序列 RESOLVING → DOWNLOADING… → VERIFYING → EXTRACTING → PROBING → COMPLETED。**此前"GitHub 资产域不可达"是本机网络问题，配代理即通** |
-| 测试 | `AdoptiumClientTest` 9 项（真实响应结构的解析、缺 checksum 降级、非法 checksum 拒绝、归档类型推导、适用文案）；`JavaRuntimeInstallerTest` 9 项（真包下载 + SHA256 + 解压 + 拍平 + 复用 + zip-slip 拒绝 + 删除边界 + 取消）；`JavaDownloadSmokeTest`（联网 2 项：清单 + 真下载，后者需 `DENDRITE_SMOKE_JAVA_DOWNLOAD=true`） |
+- **清单来源**：Eclipse Temurin（Adoptium）公开 API `/v3/assets/latest/<major>/hotspot`，默认列 **8 / 11 / 17 / 21 / 25** 五个 LTS/常用主版本
+- **可信性**：下载地址与 **SHA256 都来自官方**（清单里的 `checksum`，缺失时再读官方 `.sha256.txt`）；取不到校验值就**拒绝安装**，绝不"先下载再自算哈希自证"
+- **落盘位置**：配置目录 `jre/<release>/`（与 `portable.txt` 一起可整体搬走）；同时是 `JavaDiscovery` 的「启动器自带」扫描根，装完立刻可见
+- **安装流程**：下载（多连接 + 断点续传，网络失败自动重试 3 次）→ **SHA256 校验** → 解压到 `.tmp`（zip-slip 防护，`../` 条目直接拒绝）→ 拍平顶层目录整体挪位 → 跑一次 `java -version` 自检（主版本必须与请求一致）
+- **删除**：只允许删 `jre/` 下的目录；系统安装的 Java 一律拒绝（会破坏其它软件）
+- **实测（清单）**：真实 API 返回 5 条发布（Java 8/11/17/21/25，均带 64 位官方 SHA256，耗时约 3.5–4.2 s）
+- **实测（真下载，2026-11-02 补验）**：配 `DENDRITE_HTTP_PROXY` 后完整安装 **Java 17 = jdk-17.0.21+9（182.3 MiB）**：下载 179 秒 → SHA256 校验通过 → 解压 → `java -version` 自检 **17.0.21** → `JavaDiscovery` 扫到该运行时；阶段序列 RESOLVING → DOWNLOADING… → VERIFYING → EXTRACTING → PROBING → COMPLETED。**此前"GitHub 资产域不可达"是本机网络问题，配代理即通**
+- **测试**：`AdoptiumClientTest` 9 项（真实响应结构的解析、缺 checksum 降级、非法 checksum 拒绝、归档类型推导、适用文案）；`JavaRuntimeInstallerTest` 9 项（真包下载 + SHA256 + 解压 + 拍平 + 复用 + zip-slip 拒绝 + 删除边界 + 取消）；`JavaDownloadSmokeTest`（联网 2 项：清单 + 真下载，后者需 `DENDRITE_SMOKE_JAVA_DOWNLOAD=true`）
 
 ### 1.2 系统信息 ✓
 
@@ -172,16 +215,14 @@ Forge / NeoForge 的 `install_implemented=true` 表示已有实现，**不表示
 
 `content/ModpackExporter`，入口是实例详情抽屉的「导出整合包」→ 原生另存为 → `ExportModpack` RPC。
 
-| 项 | 现状 |
-| --- | --- |
-| 产物 | 标准 `.mrpack`：`modrinth.index.json` + `overrides/**`，Modrinth App / Prism 可直接导入 |
-| `files[]` | **恒为空数组**。本地 jar 没有可信下载地址，编一个只会导出"别人装不上"的包；所有内容走 `overrides/` |
-| 打包范围 | `mods/` `config/` `resourcepacks/` `shaderpacks/` `defaultconfigs/` `scripts/` + `options.txt` `servers.dat` `optionsof.txt` `iris.properties` |
-| 永不打包 | `logs/`、`crash-reports/`、`.hmcl` 之类的启动器私有目录 |
-| 存档 | **默认不含**，勾「包含存档」才打 `saves/` |
-| 加载器判定 | 从版本 JSON 的 `libraries` 反推：`net.fabricmc:fabric-loader` → `fabric-loader`，`net.minecraftforge:forge:1.20.1-47.2.0` → `forge` + `47.2.0`（去掉 MC 前缀），NeoForge / Quilt 同理；原版则只声明 `minecraft` 并给一条说明性 warning |
-| 大小上限 | 单文件 `64 MiB`，超了跳过并记 warning（不做静默截断） |
-| 路径安全 | 遍历时逐项 `normalize` 校验，绝不把实例目录之外的东西读进包 |
+- **产物**：标准 `.mrpack`：`modrinth.index.json` + `overrides/**`，Modrinth App / Prism 可直接导入
+- **`files[]`**：**恒为空数组**。本地 jar 没有可信下载地址，编一个只会导出"别人装不上"的包；所有内容走 `overrides/`
+- **打包范围**：`mods/` `config/` `resourcepacks/` `shaderpacks/` `defaultconfigs/` `scripts/` + `options.txt` `servers.dat` `optionsof.txt` `iris.properties`
+- **永不打包**：`logs/`、`crash-reports/`、`.hmcl` 之类的启动器私有目录
+- **存档**：**默认不含**，勾「包含存档」才打 `saves/`
+- **加载器判定**：从版本 JSON 的 `libraries` 反推：`net.fabricmc:fabric-loader` → `fabric-loader`，`net.minecraftforge:forge:1.20.1-47.2.0` → `forge` + `47.2.0`（去掉 MC 前缀），NeoForge / Quilt 同理；原版则只声明 `minecraft` 并给一条说明性 warning
+- **大小上限**：单文件 `64 MiB`，超了跳过并记 warning（不做静默截断）
+- **路径安全**：遍历时逐项 `normalize` 校验，绝不把实例目录之外的东西读进包
 
 实测（`DENDRITE_SMOKE_EXPORT=true` 端到端）：装 `c0.30_01c` → 建隔离实例 → 往 `mods/` `config/`
 `logs/` `saves/` 分别放文件 → 导出 **2 个文件 / 271735 字节**，解包内容正好是
@@ -327,6 +368,21 @@ exit / 独立 crash_hint / EOF。主动 stop 后非零退出不应被当作早�
 | 隐私 | 建议文本**绝不泄漏**堆栈原文（有回归测试守着） |
 | 冒烟实测 | Java 版本过低 / 模组缺前置 / 内存不足 / 未知崩溃 4 类全部命中正确规则 |
 
+### 4.1 崩溃诊断的可执行化（2026-11）
+
+原来诊断只给结论 + 一串短码动作（`CHANGE_JAVA` 之类），用户看到"换 Java"还得自己回导航找。
+现在：
+
+- **动作可点击**：诊断结论里的动作是按钮，点了直接跳到能改的地方
+  （`CHANGE_JAVA/INSTALL_JAVA` → Java 管理；`REMOVE_MOD/INCREASE_MEMORY` → 实例管理；
+  `REINSTALL/UPDATE_LOADER` → 资源下载）。中文动作名（引擎与演示数据用中文）与短码都做了映射。
+- **每个动作带说明**：hover 有"点了会发生什么"，不再是裸短码。
+- **判定路径与证据保留**：`decisionPath`（规则链）与日志摘录仍在卡片里，结论可追溯。
+- **页面文案说清边界**：结论来自日志规则而非猜测，但只给「最可能」的原因，最终判断在用户手上。
+
+自检断言（崩溃诊断页）：分析后必须渲染结论、动作按钮必须带说明、判定路径与日志证据必须存在，
+且点击可跳转的动作必须真的换页。
+
 ---
 
 ## 5. 账号
@@ -464,6 +520,130 @@ refresh token 目前**明文**存在 `accounts.json`，加密落盘属于 M4 的
 **仍未做**：按目录分组的实例视图（现在实例列表是全局一份，切目录后旧实例显示「版本缺失」）；
 目录级默认 JVM / 内存覆盖也还没有。
 
+### 6.3 从其它启动器导入 ✓（只读目录结构）
+
+设置页「通用 → 游戏目录 → 从其它启动器导入」会扫描本机的 HMCL / Prism·MultiMC / 官方启动器，
+把它们的**游戏目录**列出来，点一下「加入清单」就变成我们清单里的一个目录。
+
+| 项 | 现状 |
+| --- | --- |
+| 识别方式 | 公开目录约定：HMCL `instances/<名>/.minecraft`、Prism `instances/<名>/minecraft`、官方 `%APPDATA%\.minecraft` |
+| 能导入什么 | **只有游戏目录**（加入多游戏目录清单，切过去即可复用其中的版本与存档） |
+| 不导入什么 | 它们的账号、令牌、实例元数据、代理与下载设置——**完全不读** |
+| 为什么这么保守 | 这些内部 JSON 在版本之间反复变，猜错会把一半错的东西导进来；HMCL 的令牌还可能带自己的加密。宁可少导，不能导错 |
+| 找不到时 | 明确显示「没找到其它启动器的数据目录」，而不是假装成功 |
+
+**与 HMCL `LegacyConfigMigrator` 的差距**：HMCL 能迁移旧版配置**键值**（主题、下载源、JVM 设置等），
+我们只导入目录；账号迁移需要先解密它们的存储，属于另一件事，仍未做。
+
+**实测**：`ExternalLauncherDetectorTest` 6 项（真实临时目录：HMCL/Prism 布局、缺 `.minecraft` 的实例不算、
+空 `.minecraft` 不算、根不存在、候选根必须是绝对路径）；生产 UI 断言清单里出现 HMCL 条目与「加入清单」按钮、
+且明确写着「不会读取或导入它们的账号与令牌」。
+
+### 6.4 加载器自动安装边界（LiteLoader / OptiFine / Forbric / Morrow）
+
+四种"计划收录"的加载器在目录里都有条目（`Loaders` RPC 返回 11 个），界面上也都能看到，
+但**能否一键装**取决于上游有没有可信的元数据与校验值：
+
+| 加载器 | 现状 | 依据 |
+| --- | --- | --- |
+| Fabric / Quilt | ✓ 一键装 | 官方 meta 给完整 profile + 库 SHA1 |
+| Forge / NeoForge | ✓ 一键装 | 官方 installer + `.sha1` 旁文件 |
+| **LiteLoader** | ✗ 自动安装禁用（安装器代码已就位） | 2026-11 实测：`liteloader-1.10.2.jar` 从 `dl.liteloader.com/repo` 下到 743668 字节，**实算 md5 `d9c3f8d0…` 与清单 `8a7c21f3…` 不一致**；`1.5.2/1.6.4/1.7.10/1.12.2` 的候选地址全部 404/502。不接受校验对不上的下载，所以禁用 |
+| **OptiFine** | ✗ 不再是加载器，**改为按 mod 使用** | 决策变更（2026-11）：Forge 实例把 OptiFine 的 jar 放进 `mods/`；Fabric 需要额外装 OptiFabric。启动器不代下、不代装（官方禁止第三方直链） |
+| Forbric / Morrow | △ **已接版本清单**（GitHub Releases），安装契约未接 | Forbric 发 `forbric-kernel-installer-<ver>.jar`（资产名不带 MC 版本）；Morrow 发 `morrow-client-<MC>-<ver>.jar`（可精确按 MC 过滤）。两者都是 installer/client jar，自动安装要按各自契约验证后才敢开 |
+
+LiteLoader 安装器（`install/LiteLoaderInstaller`）已经写完并带 7 项离线测试：
+读官方 `versions.json` → 解析 artefact（含 `artefacts` 与 `snapshots` 两种写法）→
+多候选下载 + **md5 门槛**（对不上就换下一个源，全对不上就报错中止，绝不"先装上再说"）→
+生成继承原版的版本 JSON（launchwrapper + `--tweakClass`）。
+等官方镜像恢复（或改指可用镜像），把 `LoaderCatalog` 里那一项改回 `implemented=true` 即可启用。
+
+### 6.5 Forbric / Morrow 与「升级决策树」
+
+这两个加载器不是"换个 number 就升级"的普通加载器，**升级前必须先判据**，否则会把实例搞坏。
+清单来自 GitHub Releases（`GitHubReleaseCatalog`），列表里会标注预发布与资产名。
+
+**Forbric**（`Ray-T-r/Minecraft-Forbric-mod-loader`）
+- 发行版：`forbric-kernel-installer-<ver>.jar`（另有 `.zip` 与 `.bat`/`.command` 包装脚本），
+  标签形如 `v0.3.1-beta2`。**资产名不带 MC 版本**，所以清单不按 MC 过滤，note 里如实写"资产未标注 MC 版本"。
+- 特殊性：一个实例里同时跑 Fabric / Forge / NeoForge 三种 mod，版本目录会被刻意标成 Fabric，
+  三种 mod 放**同一个** `mods/`，同一 mod 的多加载器版本由 `forbric-mods.txt` 记录最终选择。
+- 升级决策树（→ 表示"则"）：
+  1. 目标 MC 版本变了 → **不要原地升级**，新建实例重装（跨 MC 的 loader 二进制与 tweak 注入点都会变）。
+  2. MC 不变、只升 Forbric → 先看它 release 说明里的依赖表（Forge/NeoForge/Fabric 各自的最低版本），
+     任一项当前实例不满足 → 先升对应加载器，再升 Forbric。
+  3. 升级前把 `mods/forbric-mods.txt` 备份；升级后若出现"同一 mod 双版本"警告，说明记录失效，需要重选。
+  4. 已知坑：NeoForge 版 Sodium 缺 Fabric API 会启动即崩——升完先看崩溃诊断，不要直接回退 MC。
+
+**Morrow**（`MorrowMC/Morrow`）
+- 发行版：`morrow-client-<MC>-<ver>.jar` / `morrow-server-...`，**MC 版本写死在资产名里**，
+  所以清单能按 MC 版本精确过滤（当前实测只有 1.20.1）。
+- 特殊性：Rust 原生加载器，mod 用 Rust 写、编译成原生代码，经 Panama FFI + Java Agent + Mixin 接入；
+  **要求 JDK 21+**（Panama FFM 是 Java 21 正式特性），mod 以 `.mor` 包分发。
+- 升级决策树：
+  1. 资产名里的 MC 与实例 MC 不一致 → 直接拒绝（不是"可能不兼容"，是一定不兼容）。
+  2. MC 相同 → 比较 Morrow 版本；**跨大版本（1.x→2.x）先看 release 里有没有 breaking change**。
+  3. 实例 Java < 21 → 先换 Java 再升 Morrow，否则错在 FFM 初始化，报错信息很难懂。
+  4. 升级不覆盖 `mods/*.mor`；但**原生 mod 与 Morrow 本体是 ABI 绑定的**，升级后若 mod 加载失败，
+     先按 release 说明升对应 mod，再考虑回退。
+
+**为什么两者都还没接一键安装**：它们的发行版是 installer / client jar，安装语义（是否要跑 installer、
+写什么版本 JSON、mods 目录约定）必须按各自契约验证过才敢自动化。现在只做"如实列出版本与资产"，
+并在 note 里写明"安装契约尚未接入"——比假装能一键装更诚实。
+
+#### 加载器版本"数量不足 / 误报 0 个"（2026-11 修复）
+
+两个独立成因，都已修：
+
+1. **Core 侧按稳定版过度过滤**：`ListLoaderVersions` 把请求里的 `include_snapshots`
+   （界面默认 `false`）透传给加载器清单。但 Forge / NeoForge 的元数据**没有 stable 字段**、
+   Quilt 只能靠版本号猜，于是它们几乎所有版本都被判成"不稳定"而过滤掉 → 表现为"一个都没有"。
+   现在加载器版本**一律返回全集**（只在 `note` 里标注"不稳定构建"，把选择权交给用户）。
+2. **前端把空结果也缓存了**：TTL 缓存会把 `[]` 存 5 分钟，一次瞬时失败/清单未就绪就让界面
+   长时间显示"没有版本"。现在**空数组不缓存**，并且加载器选择器加了「重新检测」（绕过缓存重探）。
+
+### 6.6 分发边界：不内置、不缓存、不代发游戏主体
+
+**决策（2026-11）**：安装包与便携版**只含启动器自身**，绝不夹带 Minecraft 的任何游戏主体文件。
+
+| 内容 | 是否随包分发 | 说明 |
+| --- | --- | --- |
+| `dendrite-launcher.exe` / `core-all.jar` | ✓ | 启动器与 Core，AGPL-3.0，我们自己的代码 |
+| Minecraft client jar / libraries / assets | ✗ | 一律运行时从 Mojang 官方（或镜像）下载，并逐文件校验 SHA1 |
+| 加载器本体（Fabric/Quilt/Forge/NeoForge/LiteLoader…） | ✗ | 同样运行时从各自官方源下载 |
+| JRE | ✗ | 默认用系统已有 Java；只有用户自己往 `jre/` 放才"跟着走"（那是**用户行为**，不是我们分发） |
+| 模组 / 整合包内容 | ✗ | 只做下载与安装，不打包进发行物 |
+
+实测核对：`Dendrite-Launcher-1.0.0-beta.3-portable-x64.zip` 解包后只有
+`dendrite-launcher.exe`、`core-all.jar`、`README.txt` 三个文件，**没有任何 `.jar`/`assets`/`libraries`**。
+
+**为什么**：把游戏本体打进发行物，和"二次分发 Minecraft 客户端"没有实际区别，既违反 Mojang 的
+使用条款，也不是启动器该干的事。**离线急救包**（ROADMAP 阶段四）因此也限定为：
+只打包"启动器 + 用户自己的配置备份"，不含任何游戏文件。
+
+### 6.7 服务条款页（`?page=terms`）✓
+
+启动器内独立一页「Dendrite Launcher 服务条款」：左侧导航「关于」下方新增入口，关于页也有一条跳转。
+
+九节内容，每节先给一句"结论"，再列要点：
+
+| 节 | 结论（摘） |
+| --- | --- |
+| 一、是什么 | 只是本地工具；**不分发、不缓存任何游戏本体文件**，也不打包加载器/模组/整合包 |
+| 二、与 Mojang/Microsoft 的关系 | 第三方**非官方**软件，无隶属/授权/背书；商标归各自所有者 |
+| 三、EULA | **不代为同意** Minecraft EULA；需自备正版账号；离线模式连他人服务器的合规性自负 |
+| 四、第三方内容 | 模组/整合包/加载器/光影的版权与责任归作者；**崩溃、存档损坏、封号风险由使用者与内容作者承担** |
+| 五、账号与令牌 | 只存本机并加密；我们没有后端接收凭据；`vault.key` 丢失需重新登录 |
+| 六、隐私 | **不收集遥测、不上报、无统计 SDK**；诊断全本地运行 |
+| 七、无担保 | 按「现状」提供，不担保兼容性；在适用法律允许范围内不承担间接损失 |
+| 八、底线（不可突破） | 禁止：盗版/破解/绕过校验、商业转售与捆绑、去除版权声明后再发布、攻击或采集他人服务器与账号、违反模组许可证再打包 |
+| 九、许可证与变更 | AGPL-3.0（与条款并存，冲突以许可证为准）；实质变更记入发行说明 |
+
+"我已阅读并同意" 只把时间戳写进 `localStorage`（`dendrite.terms.accepted`），不上传；页面顶部显示已同意时间。
+
+**它不是法律意见**，也不替代游戏 EULA——文案里写明了这一点。
+
 ---
 
 ## 7. 内容生态（Modrinth + CurseForge）
@@ -534,7 +714,6 @@ Gradle已把DENDRITE_SMOKE纳入测试输入，切换开关不会复用离线SKI
 **限制**：未做「检测更新 / 禁用模组 / 拖拽导入 / 冲突预检」。
 Modrinth `.mrpack` 已支持本地与在线导入（见 §2.3），CurseForge zip 尚未做。
 
-
 ---
 
 ## 8. 界面与外观（Refined Matrix M1–M8 定稿）
@@ -558,29 +737,25 @@ Modrinth `.mrpack` 已支持本地与在线导入（见 §2.3），CurseForge zi
 
 ### 8.2 视觉体系（石墨仪器 × Fluent 2）
 
-| 项 | 现状 |
-| --- | --- |
-| 令牌 | 单一来源 `ui/src/styles/tokens.css`：深/浅两套 `--ds-*`；旧 `--md-*` / `--ui-*` 引用 0（断言守护） |
-| 色彩 | 深色 canvas `#141414` / layer-1 `#1F1F1F` / layer-2 `#292929` / layer-3 `#333333` / hover `#3D3D3D`；浅色 `#F5F5F5` / `#FFFFFF` / `#FAFAFA` / `#F0F0F0`。唯一强调色 Fluent 蓝（brand[100] `#479EF5`，文字档 brand[90] `#62ABF5`），面积 ≤3% |
-| 材质 | 窗口 Mica（壁纸 blur + 遮暗，默认 20%）；有壁纸时首层卡片玻璃（92% + blur 20 + e1）；浮层 Acrylic（blur 30 + saturate 1.4 + e2/e3）；性能模式一键全关 |
-| 字号 | 8 级封闭集合 11/12/13/14/16/20/24/26（24 = 页面标题，26 = 设备码大号读数）；字重只有 400/500/600 |
-| 圆角 | 只有 4（控件/输入/chip/徽标/分段）与 8（卡片/浮层）；无药丸按钮 |
-| 图标 | 24 网格 / 1.5 描边 / currentColor / 14·16·20·24 四尺寸；品牌标记例外 |
-| 动效 | 150 / 200 / 250ms（exit 100ms）+ Fluent 曲线；页面切换 200ms + 6px；浮层 250/100ms；reduced-motion 与「动效=关闭」全部归零 |
-| 头像 / 实例图标 | 伪 3D 等距头像（纯 2D canvas 三面带变换，非 WebGL）；实例图标 = 真实 PNG 材质（原版草方块 / 加载器图标）+ 自定义图片 |
-| i18n | 自研轻量 i18n（1343 key，中英类型完整），即时切换、默认跟随系统、EN 无 CJK 残留（9 页 + 引导 + 彩蛋断言） |
-| 品牌 | 树突母题三态（连接/加载/空态）、标题栏「树突信号」Canvas、空态线稿插画、4 个彩蛋（可关）；代码 AGPL-3.0 + 品牌资产 ARR |
+- **令牌**：单一来源 `ui/src/styles/tokens.css`：深/浅两套 `--ds-*`；旧 `--md-*` / `--ui-*` 引用 0（断言守护）
+- **色彩**：深色 canvas `#141414` / layer-1 `#1F1F1F` / layer-2 `#292929` / layer-3 `#333333` / hover `#3D3D3D`；浅色 `#F5F5F5` / `#FFFFFF` / `#FAFAFA` / `#F0F0F0`。唯一强调色 Fluent 蓝（brand[100] `#479EF5`，文字档 brand[90] `#62ABF5`），面积 ≤3%
+- **材质**：窗口 Mica（壁纸 blur + 遮暗，默认 20%）；有壁纸时首层卡片玻璃（92% + blur 20 + e1）；浮层 Acrylic（blur 30 + saturate 1.4 + e2/e3）；性能模式一键全关
+- **字号**：8 级封闭集合 11/12/13/14/16/20/24/26（24 = 页面标题，26 = 设备码大号读数）；字重只有 400/500/600
+- **圆角**：只有 4（控件/输入/chip/徽标/分段）与 8（卡片/浮层）；无药丸按钮
+- **图标**：24 网格 / 1.5 描边 / currentColor / 14·16·20·24 四尺寸；品牌标记例外
+- **动效**：150 / 200 / 250ms（exit 100ms）+ Fluent 曲线；页面切换 200ms + 6px；浮层 250/100ms；reduced-motion 与「动效=关闭」全部归零
+- **头像 / 实例图标**：伪 3D 等距头像（纯 2D canvas 三面带变换，非 WebGL）；实例图标 = 真实 PNG 材质（原版草方块 / 加载器图标）+ 自定义图片
+- **i18n**：自研轻量 i18n（1343 key，中英类型完整），即时切换、默认跟随系统、EN 无 CJK 残留（9 页 + 引导 + 彩蛋断言）
+- **品牌**：树突母题三态（连接/加载/空态）、标题栏「树突信号」Canvas、空态线稿插画、4 个彩蛋（可关）；代码 AGPL-3.0 + 品牌资产 ARR
 
 ### 8.3 个性化与外观资源包
 
-| 项 | 取值（全部即时生效并落盘 `dendrite.appearance.v4`，v1–v3 自动迁移） |
-| --- | --- |
-| 强调色 | 8 个预设（Fluent 蓝 / 下界 Wither / 紫水晶 / 品红 / 熔岩橙 / 红石红 / 潮蓝 / 深板岩）+ 任意自定义 HEX + 跟随系统；只改色相，L/C 锚定 Fluent 蓝并保证对比度 |
-| 明暗 | 深色 / 浅色 / 跟随系统 |
-| 背景 | 无 / 6 张 CSS/SVG 生成背景（径向、网格、噪点、像素点阵、等高线、树突线稿，单张 <2 KB，无外链）/ 本地图片 / 本地视频（循环静音） |
-| 材质强度 | Mica 模糊 0–40px、背景遮暗 0–80%、Acrylic 开关、elevation 开关、性能模式（全关 + 动效归零） |
-| 界面 | 密度（紧凑/标准/舒适）、字号 90–120%、圆角（锐利/标准/圆润）、动效（完整/精简/关闭）、品牌特效（树突信号/无）、彩蛋开关 |
-| 外观包 | `*.dendrite-theme`（zip：theme.json + assets + preview.png）；**只接受声明式 `--ds-*` 变量**，不执行 CSS/JS；校验 schemaVersion/大小 ≤20MB/单图 ≤8192²/路径穿越/资源类型，失败给具体原因；内置 4 包：Graphite（默认）/ Fluent Light / High Contrast / Performance；支持导入/启用/删除/导出 |
+- **强调色**：8 个预设（Fluent 蓝 / 下界 Wither / 紫水晶 / 品红 / 熔岩橙 / 红石红 / 潮蓝 / 深板岩）+ 任意自定义 HEX + 跟随系统；只改色相，L/C 锚定 Fluent 蓝并保证对比度
+- **明暗**：深色 / 浅色 / 跟随系统
+- **背景**：无 / 6 张 CSS/SVG 生成背景（径向、网格、噪点、像素点阵、等高线、树突线稿，单张 <2 KB，无外链）/ 本地图片 / 本地视频（循环静音）
+- **材质强度**：Mica 模糊 0–40px、背景遮暗 0–80%、Acrylic 开关、elevation 开关、性能模式（全关 + 动效归零）
+- **界面**：密度（紧凑/标准/舒适）、字号 90–120%、圆角（锐利/标准/圆润）、动效（完整/精简/关闭）、品牌特效（树突信号/无）、彩蛋开关
+- **外观包**：`*.dendrite-theme`（zip：theme.json + assets + preview.png）；**只接受声明式 `--ds-*` 变量**，不执行 CSS/JS；校验 schemaVersion/大小 ≤20MB/单图 ≤8192²/路径穿越/资源类型，失败给具体原因；内置 4 包：Graphite（默认）/ Fluent Light / High Contrast / Performance；支持导入/启用/删除/导出
 
 ### 8.4 首次引导与条款
 
@@ -612,6 +787,8 @@ Modrinth `.mrpack` 已支持本地与在线导入（见 §2.3），CurseForge zi
 | 急救包 | 尚未开始 |
 | 模组更新检测、禁用/排序 | 尚未开始 |
 
+---
+
 ## 10. 已知限制与偏差
 
 1. ~~**Forge / NeoForge 独立安装已实现，但 `.mrpack` 自动加载器补齐尚未接入**~~ → **已接线**：
@@ -629,136 +806,3 @@ Modrinth `.mrpack` 已支持本地与在线导入（见 §2.3），CurseForge zi
 6. **CurseForge 默认走免 Key 镜像**：内容可能略滞后官方；配 API Key 可切到官方源。
 7. **CurseForge 依赖只有 modId**：接口不返回依赖的目标版本，所以解析时按"同 MC 版本 + 同加载器
    的最新文件"来选，可能装到比作者测试时更新的版本（Modrinth 有精确 versionId，不受影响）。
-
-### 6.3 从其它启动器导入 ✓（只读目录结构）
-
-设置页「通用 → 游戏目录 → 从其它启动器导入」会扫描本机的 HMCL / Prism·MultiMC / 官方启动器，
-把它们的**游戏目录**列出来，点一下「加入清单」就变成我们清单里的一个目录。
-
-| 项 | 现状 |
-| --- | --- |
-| 识别方式 | 公开目录约定：HMCL `instances/<名>/.minecraft`、Prism `instances/<名>/minecraft`、官方 `%APPDATA%\.minecraft` |
-| 能导入什么 | **只有游戏目录**（加入多游戏目录清单，切过去即可复用其中的版本与存档） |
-| 不导入什么 | 它们的账号、令牌、实例元数据、代理与下载设置——**完全不读** |
-| 为什么这么保守 | 这些内部 JSON 在版本之间反复变，猜错会把一半错的东西导进来；HMCL 的令牌还可能带自己的加密。宁可少导，不能导错 |
-| 找不到时 | 明确显示「没找到其它启动器的数据目录」，而不是假装成功 |
-
-**与 HMCL `LegacyConfigMigrator` 的差距**：HMCL 能迁移旧版配置**键值**（主题、下载源、JVM 设置等），
-我们只导入目录；账号迁移需要先解密它们的存储，属于另一件事，仍未做。
-
-**实测**：`ExternalLauncherDetectorTest` 6 项（真实临时目录：HMCL/Prism 布局、缺 `.minecraft` 的实例不算、
-空 `.minecraft` 不算、根不存在、候选根必须是绝对路径）；生产 UI 断言清单里出现 HMCL 条目与「加入清单」按钮、
-且明确写着「不会读取或导入它们的账号与令牌」。
-### 6.4 加载器自动安装边界（LiteLoader / OptiFine / Forbric / Morrow）
-
-四种"计划收录"的加载器在目录里都有条目（`Loaders` RPC 返回 11 个），界面上也都能看到，
-但**能否一键装**取决于上游有没有可信的元数据与校验值：
-
-| 加载器 | 现状 | 依据 |
-| --- | --- | --- |
-| Fabric / Quilt | ✓ 一键装 | 官方 meta 给完整 profile + 库 SHA1 |
-| Forge / NeoForge | ✓ 一键装 | 官方 installer + `.sha1` 旁文件 |
-| **LiteLoader** | ✗ 自动安装禁用（安装器代码已就位） | 2026-11 实测：`liteloader-1.10.2.jar` 从 `dl.liteloader.com/repo` 下到 743668 字节，**实算 md5 `d9c3f8d0…` 与清单 `8a7c21f3…` 不一致**；`1.5.2/1.6.4/1.7.10/1.12.2` 的候选地址全部 404/502。不接受校验对不上的下载，所以禁用 |
-| **OptiFine** | ✗ 不再是加载器，**改为按 mod 使用** | 决策变更（2026-11）：Forge 实例把 OptiFine 的 jar 放进 `mods/`；Fabric 需要额外装 OptiFabric。启动器不代下、不代装（官方禁止第三方直链） |
-| Forbric / Morrow | △ **已接版本清单**（GitHub Releases），安装契约未接 | Forbric 发 `forbric-kernel-installer-<ver>.jar`（资产名不带 MC 版本）；Morrow 发 `morrow-client-<MC>-<ver>.jar`（可精确按 MC 过滤）。两者都是 installer/client jar，自动安装要按各自契约验证后才敢开 |
-
-LiteLoader 安装器（`install/LiteLoaderInstaller`）已经写完并带 7 项离线测试：
-读官方 `versions.json` → 解析 artefact（含 `artefacts` 与 `snapshots` 两种写法）→
-多候选下载 + **md5 门槛**（对不上就换下一个源，全对不上就报错中止，绝不"先装上再说"）→
-生成继承原版的版本 JSON（launchwrapper + `--tweakClass`）。
-等官方镜像恢复（或改指可用镜像），把 `LoaderCatalog` 里那一项改回 `implemented=true` 即可启用。
-### 6.5 Forbric / Morrow 与「升级决策树」
-
-这两个加载器不是"换个 number 就升级"的普通加载器，**升级前必须先判据**，否则会把实例搞坏。
-清单来自 GitHub Releases（`GitHubReleaseCatalog`），列表里会标注预发布与资产名。
-
-**Forbric**（`Ray-T-r/Minecraft-Forbric-mod-loader`）
-- 发行版：`forbric-kernel-installer-<ver>.jar`（另有 `.zip` 与 `.bat`/`.command` 包装脚本），
-  标签形如 `v0.3.1-beta2`。**资产名不带 MC 版本**，所以清单不按 MC 过滤，note 里如实写"资产未标注 MC 版本"。
-- 特殊性：一个实例里同时跑 Fabric / Forge / NeoForge 三种 mod，版本目录会被刻意标成 Fabric，
-  三种 mod 放**同一个** `mods/`，同一 mod 的多加载器版本由 `forbric-mods.txt` 记录最终选择。
-- 升级决策树（→ 表示"则"）：
-  1. 目标 MC 版本变了 → **不要原地升级**，新建实例重装（跨 MC 的 loader 二进制与 tweak 注入点都会变）。
-  2. MC 不变、只升 Forbric → 先看它 release 说明里的依赖表（Forge/NeoForge/Fabric 各自的最低版本），
-     任一项当前实例不满足 → 先升对应加载器，再升 Forbric。
-  3. 升级前把 `mods/forbric-mods.txt` 备份；升级后若出现"同一 mod 双版本"警告，说明记录失效，需要重选。
-  4. 已知坑：NeoForge 版 Sodium 缺 Fabric API 会启动即崩——升完先看崩溃诊断，不要直接回退 MC。
-
-**Morrow**（`MorrowMC/Morrow`）
-- 发行版：`morrow-client-<MC>-<ver>.jar` / `morrow-server-...`，**MC 版本写死在资产名里**，
-  所以清单能按 MC 版本精确过滤（当前实测只有 1.20.1）。
-- 特殊性：Rust 原生加载器，mod 用 Rust 写、编译成原生代码，经 Panama FFI + Java Agent + Mixin 接入；
-  **要求 JDK 21+**（Panama FFM 是 Java 21 正式特性），mod 以 `.mor` 包分发。
-- 升级决策树：
-  1. 资产名里的 MC 与实例 MC 不一致 → 直接拒绝（不是"可能不兼容"，是一定不兼容）。
-  2. MC 相同 → 比较 Morrow 版本；**跨大版本（1.x→2.x）先看 release 里有没有 breaking change**。
-  3. 实例 Java < 21 → 先换 Java 再升 Morrow，否则错在 FFM 初始化，报错信息很难懂。
-  4. 升级不覆盖 `mods/*.mor`；但**原生 mod 与 Morrow 本体是 ABI 绑定的**，升级后若 mod 加载失败，
-     先按 release 说明升对应 mod，再考虑回退。
-
-**为什么两者都还没接一键安装**：它们的发行版是 installer / client jar，安装语义（是否要跑 installer、
-写什么版本 JSON、mods 目录约定）必须按各自契约验证过才敢自动化。现在只做"如实列出版本与资产"，
-并在 note 里写明"安装契约尚未接入"——比假装能一键装更诚实。
-#### 加载器版本"数量不足 / 误报 0 个"（2026-11 修复）
-
-两个独立成因，都已修：
-
-1. **Core 侧按稳定版过度过滤**：`ListLoaderVersions` 把请求里的 `include_snapshots`
-   （界面默认 `false`）透传给加载器清单。但 Forge / NeoForge 的元数据**没有 stable 字段**、
-   Quilt 只能靠版本号猜，于是它们几乎所有版本都被判成"不稳定"而过滤掉 → 表现为"一个都没有"。
-   现在加载器版本**一律返回全集**（只在 `note` 里标注"不稳定构建"，把选择权交给用户）。
-2. **前端把空结果也缓存了**：TTL 缓存会把 `[]` 存 5 分钟，一次瞬时失败/清单未就绪就让界面
-   长时间显示"没有版本"。现在**空数组不缓存**，并且加载器选择器加了「重新检测」（绕过缓存重探）。
-### 6.6 分发边界：不内置、不缓存、不代发游戏主体
-
-**决策（2026-11）**：安装包与便携版**只含启动器自身**，绝不夹带 Minecraft 的任何游戏主体文件。
-
-| 内容 | 是否随包分发 | 说明 |
-| --- | --- | --- |
-| `dendrite-launcher.exe` / `core-all.jar` | ✓ | 启动器与 Core，AGPL-3.0，我们自己的代码 |
-| Minecraft client jar / libraries / assets | ✗ | 一律运行时从 Mojang 官方（或镜像）下载，并逐文件校验 SHA1 |
-| 加载器本体（Fabric/Quilt/Forge/NeoForge/LiteLoader…） | ✗ | 同样运行时从各自官方源下载 |
-| JRE | ✗ | 默认用系统已有 Java；只有用户自己往 `jre/` 放才"跟着走"（那是**用户行为**，不是我们分发） |
-| 模组 / 整合包内容 | ✗ | 只做下载与安装，不打包进发行物 |
-
-实测核对：`Dendrite-Launcher-1.0.0-beta.3-portable-x64.zip` 解包后只有
-`dendrite-launcher.exe`、`core-all.jar`、`README.txt` 三个文件，**没有任何 `.jar`/`assets`/`libraries`**。
-
-**为什么**：把游戏本体打进发行物，和"二次分发 Minecraft 客户端"没有实际区别，既违反 Mojang 的
-使用条款，也不是启动器该干的事。**离线急救包**（ROADMAP 阶段四）因此也限定为：
-只打包"启动器 + 用户自己的配置备份"，不含任何游戏文件。
-### 6.7 服务条款页（`?page=terms`）✓
-
-启动器内独立一页「Dendrite Launcher 服务条款」：左侧导航「关于」下方新增入口，关于页也有一条跳转。
-
-九节内容，每节先给一句"结论"，再列要点：
-
-| 节 | 结论（摘） |
-| --- | --- |
-| 一、是什么 | 只是本地工具；**不分发、不缓存任何游戏本体文件**，也不打包加载器/模组/整合包 |
-| 二、与 Mojang/Microsoft 的关系 | 第三方**非官方**软件，无隶属/授权/背书；商标归各自所有者 |
-| 三、EULA | **不代为同意** Minecraft EULA；需自备正版账号；离线模式连他人服务器的合规性自负 |
-| 四、第三方内容 | 模组/整合包/加载器/光影的版权与责任归作者；**崩溃、存档损坏、封号风险由使用者与内容作者承担** |
-| 五、账号与令牌 | 只存本机并加密；我们没有后端接收凭据；`vault.key` 丢失需重新登录 |
-| 六、隐私 | **不收集遥测、不上报、无统计 SDK**；诊断全本地运行 |
-| 七、无担保 | 按「现状」提供，不担保兼容性；在适用法律允许范围内不承担间接损失 |
-| 八、底线（不可突破） | 禁止：盗版/破解/绕过校验、商业转售与捆绑、去除版权声明后再发布、攻击或采集他人服务器与账号、违反模组许可证再打包 |
-| 九、许可证与变更 | AGPL-3.0（与条款并存，冲突以许可证为准）；实质变更记入发行说明 |
-
-"我已阅读并同意" 只把时间戳写进 `localStorage`（`dendrite.terms.accepted`），不上传；页面顶部显示已同意时间。
-
-**它不是法律意见**，也不替代游戏 EULA——文案里写明了这一点。
-### 4.x 崩溃诊断的可执行化（2026-11）
-
-原来诊断只给结论 + 一串短码动作（`CHANGE_JAVA` 之类），用户看到"换 Java"还得自己回导航找。
-现在：
-
-- **动作可点击**：诊断结论里的动作是按钮，点了直接跳到能改的地方
-  （`CHANGE_JAVA/INSTALL_JAVA` → Java 管理；`REMOVE_MOD/INCREASE_MEMORY` → 实例管理；
-  `REINSTALL/UPDATE_LOADER` → 资源下载）。中文动作名（引擎与演示数据用中文）与短码都做了映射。
-- **每个动作带说明**：hover 有"点了会发生什么"，不再是裸短码。
-- **判定路径与证据保留**：`decisionPath`（规则链）与日志摘录仍在卡片里，结论可追溯。
-- **页面文案说清边界**：结论来自日志规则而非猜测，但只给「最可能」的原因，最终判断在用户手上。
-
-自检断言（崩溃诊断页）：分析后必须渲染结论、动作按钮必须带说明、判定路径与日志证据必须存在，
-且点击可跳转的动作必须真的换页。

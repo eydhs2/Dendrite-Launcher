@@ -1,5 +1,24 @@
 # 开发指南
 
+## 目录
+
+- [1. 环境要求](#1-环境要求)
+- [2. 构建](#2-构建)
+- [3. 测试](#3-测试)
+- [3.5 界面自检（断言式，不需要人眼看截图）](#35-界面自检断言式不需要人眼看截图)
+- [4. 端到端冒烟](#4-端到端冒烟)
+  - [4.1 快速启动冒烟（quicksmoke）与 NeoForge 专项](#41-快速启动冒烟quicksmoke与-neoforge-专项)
+  - [4.2 考古版本专项（Pre-Classic～Beta 兼容层）](#42-考古版本专项pre-classicbeta-兼容层)
+  - [4.3 整合包导出专项（`ExportModpack` 端到端）](#43-整合包导出专项exportmodpack-端到端)
+- [5. 环境变量一览](#5-环境变量一览)
+- [6. 改代码的规矩](#6-改代码的规矩)
+  - [6.1 协议变更](#61-协议变更)
+  - [6.2 目录结构](#62-目录结构)
+  - [6.3 崩溃规则](#63-崩溃规则)
+  - [6.4 前端](#64-前端)
+- [7. 排错清单](#7-排错清单)
+- [8. 提交前自检](#8-提交前自检)
+
 ## 1. 环境要求
 
 | 组件 | 版本 | 备注 |
@@ -406,7 +425,8 @@ assertTrue(game.root().startsWith(tmp.toAbsolutePath().normalize()));   // 守�
 | `pnpm install` 报代理错误 | 全局 pnpm 配置里的 `proxy`/`httpsProxy` 指向了未启动的代理 |
 | 安装版报「找不到 Core jar」 | 确认 `<安装目录>/resources/core-all.jar` 存在；先用 `gradlew :core:stageCoreJar` 暂存再打包 |
 | 单测跑完真实 `.minecraft` 里多了奇怪目录 | 测试用了 `GameDirectory.resolve(root, null)`，它会回落到平台默认目录。改用 `LauncherConfig.setGameDirectory(tmp)` + 断言 root 在临时目录内（见 §6.2） |
-| 大文件被改成了一行 | PowerShell 里 `$a[0] + $a[1..n]` 会 join 字符串与数组（空格分隔），一次手滑就把整个源文件折成一行。用 `edit` 精确替换，或 `[System.IO.File]::ReadAllLines/WriteAllLines` 逐行处理 || 对话框的「关闭 / 取消 / 知道了」点了没反应 | 旧实现只在动作带 `onClick` 时才关窗，已修：任何动作点完都关闭，需要留住时让 `onClick` 返回 `false` |
+| 大文件被改成了一行 | PowerShell 里 `$a[0] + $a[1..n]` 会 join 字符串与数组（空格分隔），一次手滑就把整个源文件折成一行。用 `edit` 精确替换，或 `[System.IO.File]::ReadAllLines/WriteAllLines` 逐行处理 |
+| 对话框的「关闭 / 取消 / 知道了」点了没反应 | 旧实现只在动作带 `onClick` 时才关窗，已修：任何动作点完都关闭，需要留住时让 `onClick` 返回 `false` |
 | `cargo build` 报 `unknown field 'requireLiteralLeadingDot'` | 本地 `tauri-build` 比 `@tauri-apps/cli` 旧。该字段属较新版本，当前 Rust 侧不认识，已从 `tauri.conf.json` 移除；改用 `assetProtocol.enable + scope` 即可（绝对路径不需要它） |
 | 配置了 `assetProtocol.enable` 却报 `Please add the protocol-asset feature` | `Cargo.toml` 的 `tauri` 依赖必须带 `features = ["protocol-asset"]`，否则本地图片/图标显示不出来 |
 | CurseForge 搜索报 403 / 无结果 | 官方接口要 API Key。不配 Key 时应自动走免 Key 镜像；若镜像也不可用，配 `DENDRITE_CURSEFORGE_KEY` |
