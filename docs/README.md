@@ -18,7 +18,7 @@
 | **[RELEASE.md](RELEASE.md)** | 怎么出安装包、产物布局、发版检查清单 | 发版的人 |
 | **[ROADMAP.md](ROADMAP.md)** | HMCL 功能面盘点、差距分析与里程碑（到 RC） | 想知道下一步做什么的人 |
 | **[MCE-APPID-JUSTIFICATION.md](MCE-APPID-JUSTIFICATION.md)** | 提交 Minecraft Java Edition App ID 审核表用的 Justification（英文正文可直接粘贴） | 提交审核时看 |
-| **[OPTIMIZATION-GOALS.md](OPTIMIZATION-GOALS.md)** | 后续优化目标（下载速度 / 流畅性 / 观感 / 用户体验），只列目标不含实现 | 排期前看 |
+| **[OPTIMIZATION-GOALS.md](OPTIMIZATION-GOALS.md)** | **下一阶段目标（对标 HMCL 并超越）**：实例识别重构 / 账户入侧栏 / 实例页与下载页布局 / 主页 / 个性化收敛 / 对标矩阵 / 角色与验收 | 排期前必读 |
 | **[../DESIGN.md](../DESIGN.md)** | **设计系统唯一真相**：石墨仪器世界、色彩/字号/间距/圆角/动效、组件、页面骨架、Do's & Don'ts | 改 UI 前必读 |
 | **[../PRODUCT.md](../PRODUCT.md)** | 产品上下文（给谁用、要完成什么、约束） | 设计与需求判断 |
 | **[design/WORLD-BRIEF.md](design/WORLD-BRIEF.md)** | 世界说明（用户拍板的视觉方向 + 12 条 AI 味禁止项） | 视觉决策依据 |
