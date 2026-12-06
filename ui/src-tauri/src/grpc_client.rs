@@ -422,6 +422,18 @@ impl CoreClient {
             .map_err(status_to_string)
     }
 
+    /// 只读扫描的「识别问题」列表（坏 JSON / 半装版本 / 非法目录等）。
+    pub async fn list_instance_scan_issues(
+        &self,
+    ) -> Result<proto::InstanceScanIssueList, String> {
+        let mut client = self.instance_client();
+        client
+            .list_instance_scan_issues(self.with_token(()))
+            .await
+            .map(|response| response.into_inner())
+            .map_err(status_to_string)
+    }
+
     /// 实例详情。
     pub async fn get_instance(&self, instance_id: String) -> Result<proto::InstanceInfo, String> {
         let mut client = self.instance_client();
@@ -484,14 +496,24 @@ impl CoreClient {
         name: String,
         game_version: String,
         max_memory_mb: i32,
+        isolation: Option<bool>,
+        icon_path: Option<String>,
     ) -> Result<proto::InstanceInfo, String> {
         let mut client = self.instance_client();
-        let request = proto::CreateInstanceRequest {
+        let mut request = proto::CreateInstanceRequest {
             name,
             game_version,
             max_memory_mb,
+            icon_path: icon_path.unwrap_or_default(),
             ..Default::default()
         };
+        if let Some(isolated) = isolation {
+            request.isolation = if isolated {
+                proto::InstanceIsolationMode::Isolated as i32
+            } else {
+                proto::InstanceIsolationMode::Shared as i32
+            };
+        }
         client
             .create_instance(self.with_token(request))
             .await

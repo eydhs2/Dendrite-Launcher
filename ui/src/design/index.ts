@@ -10,6 +10,8 @@
  *   EmptyState    空态（品牌标记 48 + 标题 + 说明 + 一个主操作）
  *   LoadingState  加载态（surface-2→3 脉冲骨架行，不用转圈）
  *   ErrorState    错误态（左 2px danger 条 + 原因 + 恢复动作）
+ *   AccountAvatar 2D 平面头像容器（圆角 8 + 轻微阴影 + 状态环/离线点）
+ *   SidebarAccountCard / AccountMenu  侧栏账户卡与右键快速切换
  */
 export { PageShell, type PageShellProps } from "./PageShell";
 export { SectionHeader, type SectionHeaderProps } from "./SectionHeader";
@@ -17,3 +19,14 @@ export { Card, type CardProps } from "./Card";
 export { EmptyState, type EmptyStateProps } from "./EmptyState";
 export { LoadingState, type LoadingStateProps } from "./LoadingState";
 export { ErrorState, type ErrorStateProps } from "./ErrorState";
+export {
+  AccountAvatar,
+  AccountMenu,
+  SidebarAccountCard,
+  ACCOUNT_ROW_AVATAR_SIZE,
+  accountKindText,
+  accountSubtitle,
+  type AccountAvatarProps,
+  type AccountMenuProps,
+  type SidebarAccountCardProps,
+} from "./AccountCard";

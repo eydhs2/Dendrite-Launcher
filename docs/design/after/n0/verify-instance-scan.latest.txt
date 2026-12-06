@@ -1,0 +1,133 @@
+=== Dendrite 实例扫描验证（P0-B）2026-12-06 17:39:06 ===
+jar  : C:\Users\zyr\Desktop\Minecraft\core\build\libs\core-1.0.0-preview.8-all.jar
+java : C:\Program Files\Java\jdk-21.0.10\bin\java.exe
+
+[1/3] fixture 契约（正常/多 json/坏 JSON/非法 ID/缺 jar/空目录/继承链/环/嵌套/Classic/加载器表）
+SCAN gameDir=C:\Users\zyr\AppData\Local\Temp\dendrite-scan-0508845c\fixture\game dirs=17 entries=15 issues=8 blocking=3 cacheHits=0 incremental=false classic=1 elapsedMs=57
+LOADERS fabric=1 forbric=1 neoforge=1 optifine=1 vanilla=11
+ENTRY id=1.20.1 game=1.20.1 loader=vanilla loaderVersion= manifest=1.20.1.json conventional=true jar=1.20.1.jar hasJar=true optifine=false classic=false lastModified=1796549946395
+ENTRY id=1.20.1-forbric game=1.20.1 loader=forbric loaderVersion= manifest=1.20.1-forbric.json conventional=true jar=1.20.1-forbric.jar hasJar=false optifine=false classic=false lastModified=1796549946410
+ENTRY id=1.21.1 game=1.21.1 loader=vanilla loaderVersion= manifest=1.21.1.json conventional=true jar=1.21.1.jar hasJar=true optifine=false classic=false lastModified=1796549946402
+ENTRY id=Classic game= loader=vanilla loaderVersion= manifest= conventional=false jar=minecraft.jar hasJar=true optifine=false classic=true lastModified=1796549946410
+ENTRY id=broken-chain game=9.9.9 loader=vanilla loaderVersion= manifest=broken-chain.json conventional=true jar=broken-chain.jar hasJar=false optifine=false classic=false lastModified=1796549946408
+ENTRY id=cycle-a game=cycle-b loader=vanilla loaderVersion= manifest=cycle-a.json conventional=true jar=cycle-a.jar hasJar=false optifine=false classic=false lastModified=1796549946409
+ENTRY id=cycle-b game=cycle-a loader=vanilla loaderVersion= manifest=cycle-b.json conventional=true jar=cycle-b.jar hasJar=false optifine=false classic=false lastModified=1796549946410
+ENTRY id=fabric-loader-0.15.7-1.20.1 game=1.20.1 loader=fabric loaderVersion=0.15.7 manifest=fabric-loader-0.15.7-1.20.1.json conventional=true jar=fabric-loader-0.15.7-1.20.1.jar hasJar=false optifine=false classic=false lastModified=1796549946402
+ENTRY id=fallback-profile game=manifest-claims-different-id loader=vanilla loaderVersion= manifest=custom-name.json conventional=false jar=custom-name.jar hasJar=true optifine=false classic=false lastModified=1796549946404
+ENTRY id=missing-jar game=missing-jar loader=vanilla loaderVersion= manifest=missing-jar.json conventional=true jar=missing-jar.jar hasJar=false optifine=false classic=false lastModified=1796549946406
+ENTRY id=multi-json game=multi-json loader=vanilla loaderVersion= manifest=zz-valid.json conventional=false jar=zz-valid.jar hasJar=true optifine=false classic=false lastModified=1796549946404
+ENTRY id=my-custom-profile game=1.20.1 loader=vanilla loaderVersion= manifest=my-custom-profile.json conventional=true jar=my-custom-profile.jar hasJar=false optifine=false classic=false lastModified=1796549946408
+ENTRY id=neoforge-21.1.216 game=1.21.1 loader=neoforge loaderVersion=21.1.216 manifest=neoforge-21.1.216.json conventional=true jar=neoforge-21.1.216.jar hasJar=false optifine=false classic=false lastModified=1796549946410
+ENTRY id=nested game=nested loader=vanilla loaderVersion= manifest=nested.json conventional=true jar=nested.jar hasJar=true optifine=false classic=false lastModified=1796549946410
+ENTRY id=optifine-profile game=1.20.1 loader=optifine loaderVersion=1.20.1_HD_U_I6 manifest=optifine-profile.json conventional=true jar=optifine-profile.jar hasJar=false optifine=true classic=false lastModified=1796549946410
+ISSUE kind=MALFORMED_MANIFEST blocking=true dirId=bad-json dir=C:\Users\zyr\AppData\Local\Temp\dendrite-scan-0508845c\fixture\game\versions\bad-json message=版本清单 JSON 无法解析：C:\Users\zyr\AppData\Local\Temp\dendrite-scan-0508845c\fixture\game\versions\bad-json\bad-json.json detail=com.google.gson.JsonSyntaxException: com.google.gson.stream.MalformedJsonException: Expected ':' at line 1 column 8 path $.bad
+See https://github.com/google/gson/blob/main/Troubleshooting.md#malformed-json
+ISSUE kind=MISSING_PARENT blocking=false dirId=broken-chain dir=C:\Users\zyr\AppData\Local\Temp\dendrite-scan-0508845c\fixture\game\versions\broken-chain message=inheritsFrom 指向的版本不存在：9.9.9 detail=
+ISSUE kind=PARENT_CYCLE blocking=false dirId=cycle-a dir=C:\Users\zyr\AppData\Local\Temp\dendrite-scan-0508845c\fixture\game\versions\cycle-a message=版本清单的 inheritsFrom 形成环：cycle-a → cycle-b → cycle-a detail=
+ISSUE kind=PARENT_CYCLE blocking=false dirId=cycle-b dir=C:\Users\zyr\AppData\Local\Temp\dendrite-scan-0508845c\fixture\game\versions\cycle-b message=版本清单的 inheritsFrom 形成环：cycle-b → cycle-a → cycle-b detail=
+ISSUE kind=EMPTY_DIRECTORY blocking=true dirId=empty-dir dir=C:\Users\zyr\AppData\Local\Temp\dendrite-scan-0508845c\fixture\game\versions\empty-dir message=空版本目录：C:\Users\zyr\AppData\Local\Temp\dendrite-scan-0508845c\fixture\game\versions\empty-dir detail=
+ISSUE kind=MISSING_PRIMARY_JAR blocking=false dirId=missing-jar dir=C:\Users\zyr\AppData\Local\Temp\dendrite-scan-0508845c\fixture\game\versions\missing-jar message=缺少主 jar：C:\Users\zyr\AppData\Local\Temp\dendrite-scan-0508845c\fixture\game\versions\missing-jar\missing-jar.jar detail=
+ISSUE kind=NESTED_VERSION blocking=false dirId=nested dir=C:\Users\zyr\AppData\Local\Temp\dendrite-scan-0508845c\fixture\game\versions\nested message=版本目录里嵌套了 versions/ 子目录，扫描不会递归进去：C:\Users\zyr\AppData\Local\Temp\dendrite-scan-0508845c\fixture\game\versions\nested detail=
+ISSUE kind=NO_MANIFEST blocking=true dirId=not-json dir=C:\Users\zyr\AppData\Local\Temp\dendrite-scan-0508845c\fixture\game\versions\not-json message=目录里没有版本清单（缺少 not-json.json）：C:\Users\zyr\AppData\Local\Temp\dendrite-scan-0508845c\fixture\game\versions\not-json detail=
+CHECK PASS entries=15（含 Classic）实际=15
+CHECK PASS issues=8 实际=8
+CHECK PASS blocking=3 实际=3
+CHECK PASS scannedDirectories=17 实际=17
+CHECK PASS classic=1
+CHECK PASS 缺少条目：1.20.1
+CHECK PASS 1.20.1 应为 vanilla
+CHECK PASS 1.20.1 gameVersion
+CHECK PASS 1.20.1 清单应为约定名
+CHECK PASS 1.20.1 应识别到主 jar
+CHECK PASS 缺少条目：fabric-loader-0.15.7-1.20.1
+CHECK PASS fabric 判定
+CHECK PASS fabric loaderVersion=0.15.7
+CHECK PASS fabric gameVersion
+CHECK PASS 缺少条目：fallback-profile
+CHECK PASS 回退清单应标记 conventional=false
+CHECK PASS 回退清单路径 = custom-name.json
+CHECK PASS 不得用清单 id 当条目身份
+CHECK PASS 缺少条目：multi-json
+CHECK PASS 多 json 应选第一个可用清单，实际=zz-valid.json
+CHECK PASS 缺少条目：missing-jar
+CHECK PASS missing-jar 应报缺 jar
+CHECK PASS 缺少条目：my-custom-profile
+CHECK PASS inheritsFrom 推出 gameVersion，实际=1.20.1
+CHECK PASS 缺少条目：broken-chain
+CHECK PASS 断链时 gameVersion 取 inheritsFrom，实际=9.9.9
+CHECK PASS 断链仍可列出
+CHECK PASS 缺少条目：neoforge-21.1.216
+CHECK PASS neoforge 判定
+CHECK PASS 缺少条目：1.20.1-forbric
+CHECK PASS forbric 判定
+CHECK PASS 缺少条目：optifine-profile
+CHECK PASS 纯 OptiFine 判定
+CHECK PASS hasOptifine
+CHECK PASS 缺少条目：Classic
+CHECK PASS Classic 布局
+CHECK PASS 空目录应进问题列表
+CHECK PASS 坏 JSON 应进问题列表
+CHECK PASS 无清单应进问题列表
+CHECK PASS 缺 jar 应进问题列表
+CHECK PASS 断链应进问题列表
+CHECK PASS 环应进问题列表
+CHECK PASS 嵌套 versions 应进问题列表
+CHECK PASS 第二次扫描应全部命中缓存，实际=17
+CHECK PASS 缓存命中后条目数不变
+FIXTURE_COUNTS entries=15 issues=8 blocking=3 dirs=17 classic=1
+FIXTURE_CACHE hits=17 dirs=17 elapsedMs=17
+FIXTURE_RESULT PASS (failures=0)
+fixture 统计：entries=15 issues=8 blocking=3
+fixture 增量缓存：hits=17/17
+
+[2/3] 性能：1000 个版本目录（首屏 / 第二次缓存命中）
+BENCH dirs=1001 entries=1001 issues=0 firstMs=334 cachedMs=289 cacheHits=1001 firstScanReportedMs=334
+BENCH_RESULT PASS
+性能：dirs=1001 first=334ms cached=289ms cacheHits=1001
+
+[3/3] 真实游戏目录只读扫描
+只读扫描：C:\Users\zyr\AppData\Roaming\.minecraft
+SCAN gameDir=C:\Users\zyr\AppData\Roaming\.minecraft dirs=79 entries=79 issues=35 blocking=0 cacheHits=0 incremental=false classic=0 elapsedMs=268
+LOADERS fabric=11 forge=4 neoforge=2 optifine=1 vanilla=61
+ISSUE kind=MISSING_PRIMARY_JAR blocking=false dirId=1.21.10-rc1 dir=C:\Users\zyr\AppData\Roaming\.minecraft\versions\1.21.10-rc1 message=缺少主 jar：C:\Users\zyr\AppData\Roaming\.minecraft\versions\1.21.10-rc1\1.21.10-rc1.jar detail=
+ISSUE kind=MISSING_PRIMARY_JAR blocking=false dirId=1.21.11-pre3 dir=C:\Users\zyr\AppData\Roaming\.minecraft\versions\1.21.11-pre3 message=缺少主 jar：C:\Users\zyr\AppData\Roaming\.minecraft\versions\1.21.11-pre3\1.21.11-pre3.jar detail=
+ISSUE kind=MISSING_PRIMARY_JAR blocking=false dirId=1.21.5 dir=C:\Users\zyr\AppData\Roaming\.minecraft\versions\1.21.5 message=缺少主 jar：C:\Users\zyr\AppData\Roaming\.minecraft\versions\1.21.5\1.21.5.jar detail=
+ISSUE kind=MISSING_PRIMARY_JAR blocking=false dirId=1.21.9-pre2 dir=C:\Users\zyr\AppData\Roaming\.minecraft\versions\1.21.9-pre2 message=缺少主 jar：C:\Users\zyr\AppData\Roaming\.minecraft\versions\1.21.9-pre2\1.21.9-pre2.jar detail=
+ISSUE kind=MISSING_PRIMARY_JAR blocking=false dirId=1.21.9-rc1 dir=C:\Users\zyr\AppData\Roaming\.minecraft\versions\1.21.9-rc1 message=缺少主 jar：C:\Users\zyr\AppData\Roaming\.minecraft\versions\1.21.9-rc1\1.21.9-rc1.jar detail=
+ISSUE kind=MISSING_PRIMARY_JAR blocking=false dirId=14w02b dir=C:\Users\zyr\AppData\Roaming\.minecraft\versions\14w02b message=缺少主 jar：C:\Users\zyr\AppData\Roaming\.minecraft\versions\14w02b\14w02b.jar detail=
+ISSUE kind=MISSING_PRIMARY_JAR blocking=false dirId=25w33a dir=C:\Users\zyr\AppData\Roaming\.minecraft\versions\25w33a message=缺少主 jar：C:\Users\zyr\AppData\Roaming\.minecraft\versions\25w33a\25w33a.jar detail=
+ISSUE kind=MISSING_PRIMARY_JAR blocking=false dirId=25w34b dir=C:\Users\zyr\AppData\Roaming\.minecraft\versions\25w34b message=缺少主 jar：C:\Users\zyr\AppData\Roaming\.minecraft\versions\25w34b\25w34b.jar detail=
+ISSUE kind=MISSING_PRIMARY_JAR blocking=false dirId=25w36b dir=C:\Users\zyr\AppData\Roaming\.minecraft\versions\25w36b message=缺少主 jar：C:\Users\zyr\AppData\Roaming\.minecraft\versions\25w36b\25w36b.jar detail=
+ISSUE kind=MISSING_PRIMARY_JAR blocking=false dirId=25w37a dir=C:\Users\zyr\AppData\Roaming\.minecraft\versions\25w37a message=缺少主 jar：C:\Users\zyr\AppData\Roaming\.minecraft\versions\25w37a\25w37a.jar detail=
+ISSUE kind=MISSING_PRIMARY_JAR blocking=false dirId=25w42a dir=C:\Users\zyr\AppData\Roaming\.minecraft\versions\25w42a message=缺少主 jar：C:\Users\zyr\AppData\Roaming\.minecraft\versions\25w42a\25w42a.jar detail=
+ISSUE kind=MISSING_PRIMARY_JAR blocking=false dirId=25w43a dir=C:\Users\zyr\AppData\Roaming\.minecraft\versions\25w43a message=缺少主 jar：C:\Users\zyr\AppData\Roaming\.minecraft\versions\25w43a\25w43a.jar detail=
+ISSUE kind=MISSING_PRIMARY_JAR blocking=false dirId=25w44a dir=C:\Users\zyr\AppData\Roaming\.minecraft\versions\25w44a message=缺少主 jar：C:\Users\zyr\AppData\Roaming\.minecraft\versions\25w44a\25w44a.jar detail=
+ISSUE kind=MISSING_PRIMARY_JAR blocking=false dirId=25w45a dir=C:\Users\zyr\AppData\Roaming\.minecraft\versions\25w45a message=缺少主 jar：C:\Users\zyr\AppData\Roaming\.minecraft\versions\25w45a\25w45a.jar detail=
+ISSUE kind=MISSING_PRIMARY_JAR blocking=false dirId=25w46a dir=C:\Users\zyr\AppData\Roaming\.minecraft\versions\25w46a message=缺少主 jar：C:\Users\zyr\AppData\Roaming\.minecraft\versions\25w46a\25w46a.jar detail=
+ISSUE kind=MISSING_PRIMARY_JAR blocking=false dirId=26.1-rc-2 dir=C:\Users\zyr\AppData\Roaming\.minecraft\versions\26.1-rc-2 message=缺少主 jar：C:\Users\zyr\AppData\Roaming\.minecraft\versions\26.1-rc-2\26.1-rc-2.jar detail=
+ISSUE kind=MISSING_PRIMARY_JAR blocking=false dirId=26.1-snapshot-1 dir=C:\Users\zyr\AppData\Roaming\.minecraft\versions\26.1-snapshot-1 message=缺少主 jar：C:\Users\zyr\AppData\Roaming\.minecraft\versions\26.1-snapshot-1\26.1-snapshot-1.jar detail=
+ISSUE kind=MISSING_PRIMARY_JAR blocking=false dirId=26.1-snapshot-10 dir=C:\Users\zyr\AppData\Roaming\.minecraft\versions\26.1-snapshot-10 message=缺少主 jar：C:\Users\zyr\AppData\Roaming\.minecraft\versions\26.1-snapshot-10\26.1-snapshot-10.jar detail=
+ISSUE kind=MISSING_PRIMARY_JAR blocking=false dirId=26.1-snapshot-11 dir=C:\Users\zyr\AppData\Roaming\.minecraft\versions\26.1-snapshot-11 message=缺少主 jar：C:\Users\zyr\AppData\Roaming\.minecraft\versions\26.1-snapshot-11\26.1-snapshot-11.jar detail=
+ISSUE kind=MISSING_PRIMARY_JAR blocking=false dirId=26.1-snapshot-2 dir=C:\Users\zyr\AppData\Roaming\.minecraft\versions\26.1-snapshot-2 message=缺少主 jar：C:\Users\zyr\AppData\Roaming\.minecraft\versions\26.1-snapshot-2\26.1-snapshot-2.jar detail=
+ISSUE kind=MISSING_PRIMARY_JAR blocking=false dirId=26.1-snapshot-4 dir=C:\Users\zyr\AppData\Roaming\.minecraft\versions\26.1-snapshot-4 message=缺少主 jar：C:\Users\zyr\AppData\Roaming\.minecraft\versions\26.1-snapshot-4\26.1-snapshot-4.jar detail=
+ISSUE kind=MISSING_PRIMARY_JAR blocking=false dirId=26.1-snapshot-5 dir=C:\Users\zyr\AppData\Roaming\.minecraft\versions\26.1-snapshot-5 message=缺少主 jar：C:\Users\zyr\AppData\Roaming\.minecraft\versions\26.1-snapshot-5\26.1-snapshot-5.jar detail=
+ISSUE kind=MISSING_PRIMARY_JAR blocking=false dirId=26.1-snapshot-6 dir=C:\Users\zyr\AppData\Roaming\.minecraft\versions\26.1-snapshot-6 message=缺少主 jar：C:\Users\zyr\AppData\Roaming\.minecraft\versions\26.1-snapshot-6\26.1-snapshot-6.jar detail=
+ISSUE kind=MISSING_PRIMARY_JAR blocking=false dirId=26.1-snapshot-7 dir=C:\Users\zyr\AppData\Roaming\.minecraft\versions\26.1-snapshot-7 message=缺少主 jar：C:\Users\zyr\AppData\Roaming\.minecraft\versions\26.1-snapshot-7\26.1-snapshot-7.jar detail=
+ISSUE kind=MISSING_PRIMARY_JAR blocking=false dirId=26.1-snapshot-9 dir=C:\Users\zyr\AppData\Roaming\.minecraft\versions\26.1-snapshot-9 message=缺少主 jar：C:\Users\zyr\AppData\Roaming\.minecraft\versions\26.1-snapshot-9\26.1-snapshot-9.jar detail=
+ISSUE kind=MISSING_PRIMARY_JAR blocking=false dirId=26.1.2 dir=C:\Users\zyr\AppData\Roaming\.minecraft\versions\26.1.2 message=缺少主 jar：C:\Users\zyr\AppData\Roaming\.minecraft\versions\26.1.2\26.1.2.jar detail=
+ISSUE kind=MISSING_PRIMARY_JAR blocking=false dirId=26.2 dir=C:\Users\zyr\AppData\Roaming\.minecraft\versions\26.2 message=缺少主 jar：C:\Users\zyr\AppData\Roaming\.minecraft\versions\26.2\26.2.jar detail=
+ISSUE kind=MISSING_PRIMARY_JAR blocking=false dirId=26.2-rc-2 dir=C:\Users\zyr\AppData\Roaming\.minecraft\versions\26.2-rc-2 message=缺少主 jar：C:\Users\zyr\AppData\Roaming\.minecraft\versions\26.2-rc-2\26.2-rc-2.jar detail=
+ISSUE kind=MISSING_PRIMARY_JAR blocking=false dirId=26.2-snapshot-3 dir=C:\Users\zyr\AppData\Roaming\.minecraft\versions\26.2-snapshot-3 message=缺少主 jar：C:\Users\zyr\AppData\Roaming\.minecraft\versions\26.2-snapshot-3\26.2-snapshot-3.jar detail=
+ISSUE kind=MISSING_PRIMARY_JAR blocking=false dirId=26.2-snapshot-4 dir=C:\Users\zyr\AppData\Roaming\.minecraft\versions\26.2-snapshot-4 message=缺少主 jar：C:\Users\zyr\AppData\Roaming\.minecraft\versions\26.2-snapshot-4\26.2-snapshot-4.jar detail=
+ISSUE kind=MISSING_PRIMARY_JAR blocking=false dirId=26.3 dir=C:\Users\zyr\AppData\Roaming\.minecraft\versions\26.3 message=缺少主 jar：C:\Users\zyr\AppData\Roaming\.minecraft\versions\26.3\26.3.jar detail=
+ISSUE kind=MISSING_PRIMARY_JAR blocking=false dirId=26.3-snapshot-10 dir=C:\Users\zyr\AppData\Roaming\.minecraft\versions\26.3-snapshot-10 message=缺少主 jar：C:\Users\zyr\AppData\Roaming\.minecraft\versions\26.3-snapshot-10\26.3-snapshot-10.jar detail=
+ISSUE kind=MISSING_PRIMARY_JAR blocking=false dirId=26.3-snapshot-3 dir=C:\Users\zyr\AppData\Roaming\.minecraft\versions\26.3-snapshot-3 message=缺少主 jar：C:\Users\zyr\AppData\Roaming\.minecraft\versions\26.3-snapshot-3\26.3-snapshot-3.jar detail=
+ISSUE kind=MISSING_PRIMARY_JAR blocking=false dirId=26.4-pre-2 dir=C:\Users\zyr\AppData\Roaming\.minecraft\versions\26.4-pre-2 message=缺少主 jar：C:\Users\zyr\AppData\Roaming\.minecraft\versions\26.4-pre-2\26.4-pre-2.jar detail=
+ISSUE kind=MISSING_PRIMARY_JAR blocking=false dirId=26.4-snapshot-7 dir=C:\Users\zyr\AppData\Roaming\.minecraft\versions\26.4-snapshot-7 message=缺少主 jar：C:\Users\zyr\AppData\Roaming\.minecraft\versions\26.4-snapshot-7\26.4-snapshot-7.jar detail=
+SCAN_CACHED elapsedMs=60 cacheHits=79 dirs=79 entries=79
+SCAN_RESULT OK
+加载器分布：fabric=11 forge=4 neoforge=2 optifine=1 vanilla=61
+真实目录缓存重扫：elapsed=60ms cacheHits=79/79
+跳过（没有 versions/ 目录）：C:\Users\zyr\Desktop\MC
+
+=== RESULT PASS ===

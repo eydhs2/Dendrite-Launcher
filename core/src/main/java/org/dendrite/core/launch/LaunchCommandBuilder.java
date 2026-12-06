@@ -3,16 +3,15 @@ package org.dendrite.core.launch;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.dendrite.core.fs.GameDirectory;
 import org.dendrite.core.install.MavenCoords;
 import org.dendrite.core.install.MetaLoaderInstaller;
+import org.dendrite.core.instance.VersionManifestLocator;
 import org.dendrite.core.java.JavaSuitability;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -149,7 +148,7 @@ public final class LaunchCommandBuilder {
         placeholders.put("natives_directory", nativesDir.toString());
         placeholders.put("library_directory", game.librariesDir().toString());
         placeholders.put("libraries_directory", game.librariesDir().toString());
-        Path primaryJar = versionsDir.resolve(rootVersionId).resolve(rootVersionId + ".jar");
+        Path primaryJar = resolvePrimaryJar(versionsDir, rootVersionId);
         placeholders.put("primary_jar", primaryJar.toString());
         placeholders.put("primary_jar_name", primaryJar.getFileName().toString());
         placeholders.put("file_separator", java.io.File.separator);
@@ -397,12 +396,38 @@ public final class LaunchCommandBuilder {
         return merged;
     }
 
+    /**
+     * 读取版本清单：走 {@link VersionManifestLocator} 的回退规则。
+     *
+     * <p>为什么启动也要走回退：扫描优先后，列表里可能出现「清单名不是 &lt;id&gt;.json」
+     * 的版本（HMCL/PCL/手动拷贝留下的）。如果启动器还只认约定名，就会出现
+     * 「列表能看到、点启动说找不到版本配置」的自相矛盾。
+     */
     private static JsonObject readVersionJson(Path versionsDir, String versionId) throws IOException {
-        Path json = versionsDir.resolve(versionId).resolve(versionId + ".json");
-        if (!Files.isRegularFile(json)) {
-            throw new IOException("找不到版本配置：" + json);
+        try {
+            VersionManifestLocator.Found found = VersionManifestLocator.find(versionsDir, versionId);
+            return VersionManifestLocator.read(found.manifestPath());
+        } catch (VersionManifestLocator.LocateException
+                 | VersionManifestLocator.ManifestException e) {
+            throw new IOException("找不到可用的版本配置：" + versionsDir.resolve(versionId)
+                    + "（" + e.getMessage() + "）", e);
         }
-        return JsonParser.parseString(Files.readString(json, StandardCharsets.UTF_8)).getAsJsonObject();
+    }
+
+    /**
+     * 根版本的主 jar：清单 {@code jar} 字段优先，否则 manifest 同名 sibling。
+     * 路径**不保证存在**（调用方自己判断并降级为警告）。
+     */
+    private static Path resolvePrimaryJar(Path versionsDir, String versionId) {
+        try {
+            VersionManifestLocator.Found found = VersionManifestLocator.find(versionsDir, versionId);
+            JsonObject manifest = VersionManifestLocator.read(found.manifestPath());
+            return VersionManifestLocator.primaryJar(versionsDir, found.manifestPath(),
+                    VersionManifestLocator.summarize(manifest)).path();
+        } catch (VersionManifestLocator.LocateException
+                 | VersionManifestLocator.ManifestException e) {
+            return versionsDir.resolve(versionId).resolve(versionId + ".jar");
+        }
     }
 
     private static JsonArray concatArrays(JsonObject child, JsonObject parent, String field) {
@@ -442,7 +467,8 @@ public final class LaunchCommandBuilder {
         LinkedHashSet<Path> classpath = new LinkedHashSet<>();
 
         // 1) 版本自身的 jar（根版本的 jar 才是含游戏本体的那个）
-        Path clientJar = versionsDir.resolve(rootVersionId).resolve(rootVersionId + ".jar");
+        //    扫描优先后 jar 名不一定等于版本目录名：清单 jar 字段 / manifest 同名 sibling 优先。
+        Path clientJar = resolvePrimaryJar(versionsDir, rootVersionId);
         if (Files.isRegularFile(clientJar)) {
             classpath.add(clientJar);
         } else {
@@ -504,4 +530,3 @@ public final class LaunchCommandBuilder {
         return Files.isRegularFile(javaw) ? javaw.toString() : javaPath;
     }
 }
-

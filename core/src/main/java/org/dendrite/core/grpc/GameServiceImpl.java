@@ -58,21 +58,26 @@ import java.util.concurrent.atomic.AtomicLong;
  *       直接把结论塞进 {@code CrashHint}，省掉一次往返。</li>
  * </ul>
  *
- * <p><b>临时约定</b>：{@code InstanceService} 尚未实现，因此
- * {@code LaunchRequest.instance.instance_id} 目前直接当作**版本 ID** 使用，
- * 游戏目录落在 {@code <data>/instances/<id>/.minecraft}。待实例管理落地后替换。
+ * <p><b>实例解析</b>：{@code LaunchRequest.instance.instance_id} 先按实例库解析
+ * （拿到绑定的版本 + 隔离/Java/内存配置）；解析不到时按 P0-B 的「扫描优先」语义
+ * 当成**版本目录名**（纯扫描条目）使用，见 {@link #DEFAULT_ISOLATION}。
  */
 public final class GameServiceImpl extends GameServiceGrpc.GameServiceImplBase {
 
     private static final Logger LOG = LoggerFactory.getLogger(GameServiceImpl.class);
 
     /**
-     * 默认隔离模式。
+     * {@code instance_id} 在实例库里找不到时的隔离模式（P0-B「扫描优先」语义）。
      *
-     * <p>待 InstanceService 落地后由实例自己的配置决定（{@code InstanceInfo.isolation}）。
+     * <p>为什么会走到这里：纯扫描条目的 {@code instance_id} 就是版本目录名，
+     * 磁盘上有版本但还没有任何叠加层配置。这种版本是「游戏目录里已经存在的东西」，
+     * 它的 mods/saves 通常就在 `.minecraft` 根目录——按共享模式启动才能看到用户已有的数据；
+     * 若按隔离模式启动，会偷偷换到 `versions/<id>` 空目录，用户会以为存档/模组丢了。
+     *
+     * <p>要隔离请走「转为独立实例」（创建叠加层，isolation=ISOLATED）。
      */
     private static final GameDirectory.Isolation DEFAULT_ISOLATION =
-            GameDirectory.Isolation.ISOLATED;
+            GameDirectory.Isolation.SHARED;
 
     private final GameDirectory game;
     private final JavaDiscovery javaDiscovery;
@@ -862,8 +867,6 @@ public final class GameServiceImpl extends GameServiceGrpc.GameServiceImplBase {
     }
 
 }
-
-
 
 
 

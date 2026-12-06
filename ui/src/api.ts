@@ -118,6 +118,75 @@ export interface Instance {
   defaultIconKey?: string;
   /** 该实例绑定的版本在当前生效的游戏目录里是否存在；切换目录后旧实例会变 false。 */
   versionInstalled?: boolean;
+  // ---- 扫描优先 / 清单叠加（P0-B 新增；旧 Core 不返回时全部缺省） ----
+  /** 扫到的/绑定的版本目录名（versions/<versionId>）；等于旧模型里的版本 ID。 */
+  versionId?: string;
+  /** 磁盘上是否找到该版本。missing = 叠加层引用的版本已被删除，UI 应显示「缺失」并允许移除配置。 */
+  availability?: "available" | "missing" | "unknown";
+  /** 图标真实来源；version = 没有真图标，应画「版本色块 + 首字母」，不要当成图片。 */
+  iconSource?: "userCustom" | "directory" | "loader" | "version" | "unknown";
+  /** 版本目录绝对路径（扫描条目的来源目录）。 */
+  sourceDir?: string;
+  /** 实际使用的清单路径；可能不是 `<versionId>.json`（识别只读，不重命名磁盘文件）。 */
+  manifestPath?: string;
+  /** 清单是否就是约定名 `<versionId>.json`；false = 回退规则找到的其它 json。 */
+  manifestIsConventional?: boolean;
+  /** 主 jar 是否存在（manifest 同名 sibling；清单 jar 字段优先）。 */
+  hasPrimaryJar?: boolean;
+  /** 是否有叠加层配置。false = 纯扫描条目：磁盘上的版本直接可玩，改设置时 Core 自动建叠加层。 */
+  hasOverlay?: boolean;
+  /** 清单 mainClass（加载器识别不出时的诊断信息）。 */
+  mainClass?: string;
+  /** 版本目录最近修改时间（epoch 毫秒）。 */
+  lastModifiedMs?: number;
+  /** 是否为 bin/minecraft.jar 的 Classic 老布局条目。 */
+  isClassic?: boolean;
+  /** 是否含 OptiFine 组件（作为组件而非主加载器时也 true）。 */
+  hasOptifine?: boolean;
+}
+
+/** 一条「识别问题」：坏 JSON / 半装版本 / 非法目录 / 缺主 jar 等（扫描只读，不自动修复）。 */
+export interface InstanceScanProblem {
+  directoryPath: string;
+  directoryId: string;
+  /** 已定位到某个清单时非空。 */
+  manifestPath: string;
+  kind:
+    | "invalidId"
+    | "emptyDirectory"
+    | "noManifest"
+    | "malformedManifest"
+    | "missingPrimaryJar"
+    | "missingParent"
+    | "parentCycle"
+    | "nestedVersion"
+    | "ioError"
+    | "unknown";
+  /** Core 给的中文说明（含文件名，可直接展示）。 */
+  message: string;
+  /** 技术细节（异常消息，可放「查看原因/复制诊断」）。 */
+  detail: string;
+  /** true = 该目录不会出现在实例列表；false = 仍可玩，只是有缺陷提示。 */
+  blocking: boolean;
+}
+
+/** 一次扫描的统计（UI 可显示「已扫描 N 个目录 · 耗时 X ms · 缓存命中 M」）。 */
+export interface InstanceScanStats {
+  gameDirectory: string;
+  scannedDirectories: number;
+  cacheHits: number;
+  failedDirectories: number;
+  elapsedMs: number;
+  scannedAtMs: number;
+  /** true = 至少一个目录命中增量缓存，说明不是首次全量解析。 */
+  incremental: boolean;
+  classicInstances: number;
+}
+
+/** 识别问题列表（含统计）。 */
+export interface InstanceScanIssues {
+  problems: InstanceScanProblem[];
+  stats?: InstanceScanStats;
 }
 
 export interface RunState {
@@ -704,9 +773,29 @@ export const cancelTask = (taskId: string, cleanup = true) =>
 
 // 实例
 export const listInstances = () => invoke<Instance[]>("list_instances");
+/** 只读扫描的「识别问题」：坏 JSON / 半装版本 / 非法目录 / 缺主 jar 等。 */
+export const listInstanceScanIssues = () =>
+  invoke<InstanceScanIssues>("list_instance_scan_issues");
 export const getInstance = (instanceId: string) => invoke<Instance>("get_instance", { instanceId });
-export const createInstance = (name: string, gameVersion: string, maxMemoryMb: number) =>
-  invoke<Instance>("create_instance", { name, gameVersion, maxMemoryMb });
+/**
+ * 新建实例（绑定一个已安装的版本）。
+ *
+ * 「转为独立实例」= 对扫描条目调用本函数并传 `{ isolation: true }`；
+ * 不传 `isolation` 时跟随设置里的「新实例默认值」。
+ */
+export const createInstance = (
+  name: string,
+  gameVersion: string,
+  maxMemoryMb: number,
+  options?: { isolation?: boolean; iconPath?: string },
+) =>
+  invoke<Instance>("create_instance", {
+    name,
+    gameVersion,
+    maxMemoryMb,
+    isolation: options?.isolation,
+    iconPath: options?.iconPath,
+  });
 export const updateInstance = (instanceId: string, patch: InstancePatch) =>
   invoke<Instance>("update_instance", { instanceId, ...patch });
 export const deleteInstance = (instanceId: string, deleteGameFiles: boolean) =>

@@ -613,6 +613,10 @@ service InstanceService {
   rpc DeleteInstance(DeleteInstanceRequest) returns (DeleteInstanceResponse);
   /// 克隆实例（生产环境常用：留一份纯净的备份）。
   rpc CloneInstance(CloneInstanceRequest) returns (InstanceInfo);
+  /// 列出「识别问题」：坏 JSON / 半装版本 / 非法目录 / 缺主 jar 等。
+  ///
+  /// 扫描是**只读**的：本接口不修复、不改名、不写任何磁盘文件；修复动作必须由用户确认。
+  rpc ListInstanceScanIssues(google.protobuf.Empty) returns (InstanceScanIssueList);
 }
 
 message InstanceRef {
@@ -680,6 +684,55 @@ enum InstanceIsolationMode {
   INSTANCE_ISOLATION_MODE_SHARED = 2;
 }
 
+/// 扫描/叠加层模型下，一个条目在当前游戏目录里是否真的可玩。
+///
+/// 为什么不能继续只靠 `version_installed`：扫描优先后，
+/// 「磁盘上有、只是清单名不规范」与「叠加层引用的版本已被删除」是两种不同的修复路径，
+/// UI 必须能区分（前者照常可玩；后者显示「缺失」并允许移除配置）。
+enum InstanceAvailability {
+  INSTANCE_AVAILABILITY_UNSPECIFIED = 0;
+  /// 磁盘上扫描到了对应版本目录（常规清单或回退清单都算）。
+  INSTANCE_AVAILABILITY_AVAILABLE = 1;
+  /// 叠加层引用的版本在当前游戏目录里不存在 —— 列表显示「缺失」，可移除配置。
+  INSTANCE_AVAILABILITY_MISSING = 2;
+}
+
+/// 实例图标的真实来源：决定 UI 显示图片还是「版本类型色块」，禁止伪造图标。
+enum InstanceIconSource {
+  INSTANCE_ICON_SOURCE_UNSPECIFIED = 0;
+  /// 用户自定义图标（叠加层 icon_path，且文件可安全解码）。
+  INSTANCE_ICON_SOURCE_USER_CUSTOM = 1;
+  /// 版本目录里的 icon.png / icon.jpg / ...（HMCL 布局约定的实例图标）。
+  INSTANCE_ICON_SOURCE_DIRECTORY = 2;
+  /// 加载器官方图形（Fabric / Forge / NeoForge / Quilt … 的内置图形）。
+  INSTANCE_ICON_SOURCE_LOADER = 3;
+  /// 没有真实图标：UI 应渲染「版本类型色块 + 首字母」，不要显示伪造的默认图。
+  INSTANCE_ICON_SOURCE_VERSION = 4;
+}
+
+/// 识别问题类型。UI 按 kind 本地化；message / detail 是「查看原因/复制诊断」的兜底。
+enum InstanceScanProblemKind {
+  INSTANCE_SCAN_PROBLEM_KIND_UNSPECIFIED = 0;
+  /// 目录名不是合法的版本 ID（空、"."、".." 或含路径分隔符）。
+  INSTANCE_SCAN_PROBLEM_KIND_INVALID_ID = 1;
+  /// 空目录：没有清单，也没有可识别的布局。
+  INSTANCE_SCAN_PROBLEM_KIND_EMPTY_DIRECTORY = 2;
+  /// 目录非空，但找不到任何可用清单（含「多个 json 都不可用」）。
+  INSTANCE_SCAN_PROBLEM_KIND_NO_MANIFEST = 3;
+  /// 清单存在但无法解析，或顶层不是 JSON 对象。
+  INSTANCE_SCAN_PROBLEM_KIND_MALFORMED_MANIFEST = 4;
+  /// 根版本（无 inheritsFrom）缺少主 jar（manifest 同名 sibling / jar 字段）。
+  INSTANCE_SCAN_PROBLEM_KIND_MISSING_PRIMARY_JAR = 5;
+  /// inheritsFrom 指向的版本目录/清单不存在（半装或外部删除）。
+  INSTANCE_SCAN_PROBLEM_KIND_MISSING_PARENT = 6;
+  /// inheritsFrom 形成环（损坏的清单链）。
+  INSTANCE_SCAN_PROBLEM_KIND_PARENT_CYCLE = 7;
+  /// 版本目录里嵌套了另一个 versions/ 目录（不会递归扫描）。
+  INSTANCE_SCAN_PROBLEM_KIND_NESTED_VERSION = 8;
+  /// 文件系统错误（权限、I/O）：目录暂时读不了。
+  INSTANCE_SCAN_PROBLEM_KIND_IO_ERROR = 9;
+}
+
 message InstanceInfo {
   string instance_id = 1;
   string name = 2;
@@ -715,12 +768,46 @@ message InstanceInfo {
   string default_icon_key = 23;
   /// 只读：该实例绑定的版本在当前生效的游戏目录里是否存在。
   /// 切换游戏目录后，旧实例可能指向本目录没有的版本——界面据此提示，而不是让用户点启动才看到报错。
+  /// 注意：这是**旧语义**（只看 `<id>.json` 是否存在）；新代码请用 `availability`。
   bool version_installed = 24;
+
+  // -------------------------------------------------------------------
+  //  扫描优先 / 清单叠加（P0-B 新增，全部使用新 tag；旧客户端忽略即可）
+  // -------------------------------------------------------------------
+
+  /// 该条目是否真的可玩；MISSING = 叠加层指向的版本已不在当前游戏目录。
+  InstanceAvailability availability = 25;
+  /// 绑定/扫描到的版本目录名（`versions/<version_id>`）；= 旧模型里的版本 ID。
+  string version_id = 26;
+  /// 版本目录绝对路径（扫描条目的「来源目录」）。
+  string source_dir = 27;
+  /// 实际使用的清单路径。可能不是 `<version_id>.json`：识别只读，**不重命名磁盘文件**。
+  string manifest_path = 28;
+  /// 清单是否就是约定名 `<version_id>.json`；false = 回退规则找到的其它 json。
+  bool manifest_is_conventional = 29;
+  /// 主 jar 是否存在（manifest 同名 sibling；清单 `jar` 字段优先）。
+  bool has_primary_jar = 30;
+  /// 图标的真实来源；VERSION 表示 UI 应画「版本色块 + 首字母」而不是图片。
+  InstanceIconSource icon_source = 31;
+  /// 是否存在叠加层配置（显示名/图标/隔离/Java/内存/参数）。
+  /// false = 纯扫描条目（磁盘上的版本直接可玩）；用户改任一设置时 Core 会自动建叠加层。
+  bool has_overlay = 32;
+  /// 清单里的 mainClass（诊断用：加载器识别不出时保留原始值）。
+  string main_class = 33;
+  /// 版本目录最近修改时间（epoch 毫秒），「最近变更」排序的兜底依据。
+  int64 last_modified_ms = 34;
+  /// 是否为 `bin/minecraft.jar` 的 Classic 老布局条目。
+  bool is_classic = 35;
+  /// 是否含 OptiFine 组件（作为组件而非主加载器时也置 true）。
+  bool has_optifine = 36;
 }
 
 message InstanceList {
   repeated InstanceInfo instances = 1;
   string default_instance_id = 2;
+  /// 本次列表背后的扫描问题（不想再调 ListInstanceScanIssues 的调用方可直接用）。
+  repeated InstanceScanProblem scan_problems = 3;
+  InstanceScanStats scan_stats = 4;
 }
 
 message CreateInstanceRequest {
@@ -766,6 +853,49 @@ message CloneInstanceRequest {
   bool copy_mods = 3;
   bool copy_saves = 4;
   bool copy_config = 5;
+}
+
+/// 一个「识别问题」：磁盘上有东西，但按契约不能变成一个可玩条目。
+message InstanceScanProblem {
+  /// 出问题的目录绝对路径。
+  string directory_path = 1;
+  /// 目录名（版本 ID 候选；非法 ID 时是原始目录名）。
+  string directory_id = 2;
+  /// 涉及的清单路径（已定位到某个 json 时非空）。
+  string manifest_path = 3;
+  InstanceScanProblemKind kind = 4;
+  /// 面向用户的短说明（中文，含文件名等关键信息）。
+  string message = 5;
+  /// 技术细节（异常消息），给「查看原因 / 复制诊断」；可能为空。
+  string detail = 6;
+  /// true = 该目录不会出现在实例列表里（阻断）；false = 仍可玩，只是有缺陷提示。
+  bool blocking = 7;
+}
+
+/// 一次扫描的统计。UI 可显示「已扫描 N 个目录 · 耗时 X ms · 缓存命中 M」。
+message InstanceScanStats {
+  /// 本次扫描的游戏目录绝对路径。
+  string game_directory = 1;
+  /// versions/ 下参与扫描的子目录数量（不含 Classic 布局）。
+  int32 scanned_directories = 2;
+  /// 命中增量缓存（mtime/size 未变）而跳过重新解析的数量。
+  int32 cache_hits = 3;
+  /// 产生阻断性问题的目录数。
+  int32 failed_directories = 4;
+  /// 扫描耗时（毫秒，含并行解析）。
+  int64 elapsed_ms = 5;
+  /// 扫描完成时间（epoch 毫秒）。
+  int64 scanned_at_ms = 6;
+  /// true = 至少有一个目录走了增量缓存（说明不是首次全量解析）。
+  bool incremental = 7;
+  /// 识别出的 Classic（bin/minecraft.jar）布局条目数（0 或 1）。
+  int32 classic_instances = 8;
+}
+
+/// 识别问题列表（ListInstanceScanIssues 的返回值）。
+message InstanceScanIssueList {
+  repeated InstanceScanProblem problems = 1;
+  InstanceScanStats stats = 2;
 }
 
 // =============================================================================

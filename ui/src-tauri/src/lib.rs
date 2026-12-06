@@ -1544,6 +1544,31 @@ pub struct InstanceDto {
     pub extra_jvm_args: Vec<String>,
     pub extra_game_args: Vec<String>,
     pub created_at_ms: i64,
+    // ---- 扫描优先 / 清单叠加（P0-B 新字段） ----
+    /// 绑定的版本目录名（`versions/<version_id>`）；= 旧模型里的版本 ID。
+    pub version_id: String,
+    /// "available" = 磁盘上找到该版本；"missing" = 叠加层指向的版本已不在当前游戏目录。
+    pub availability: String,
+    /// "userCustom" | "directory" | "loader" | "version"（version = UI 应画版本色块，不伪造图片）。
+    pub icon_source: String,
+    /// 版本目录绝对路径（扫描条目的「来源目录」）。
+    pub source_dir: String,
+    /// 实际使用的清单路径；可能不是 `<version_id>.json`。
+    pub manifest_path: String,
+    /// 清单是否就是约定名 `<version_id>.json`。
+    pub manifest_is_conventional: bool,
+    /// 主 jar 是否存在（manifest 同名 sibling；清单 `jar` 字段优先）。
+    pub has_primary_jar: bool,
+    /// 是否有叠加层配置。false = 纯扫描条目（改任一设置时 Core 自动建叠加层）。
+    pub has_overlay: bool,
+    /// 清单 mainClass（加载器识别不出时的诊断信息）。
+    pub main_class: String,
+    /// 版本目录最近修改时间（epoch 毫秒）。
+    pub last_modified_ms: i64,
+    /// 是否为 `bin/minecraft.jar` 的 Classic 老布局条目。
+    pub is_classic: bool,
+    /// 是否含 OptiFine 组件（作为组件而非主加载器时也 true）。
+    pub has_optifine: bool,
 }
 fn loader_name(value: i32) -> String {
     match proto::LoaderKind::try_from(value) {
@@ -1582,6 +1607,42 @@ fn loader_from_name(name: &str) -> Option<proto::LoaderKind> {
 /// `loader_name` 的逆映射（供 update/clone 命令重建 proto 消息用）。
 fn loader_kind_from_name(name: &str) -> proto::LoaderKind {
     loader_from_name(name).unwrap_or(proto::LoaderKind::Vanilla)
+}
+/// 扫描/叠加层可用性 → 前端字符串（前端据此显示「缺失」态）。
+fn instance_availability_name(value: i32) -> String {
+    match proto::InstanceAvailability::try_from(value) {
+        Ok(proto::InstanceAvailability::Available) => "available",
+        Ok(proto::InstanceAvailability::Missing) => "missing",
+        _ => "unknown",
+    }
+    .to_string()
+}
+/// 图标真实来源 → 前端字符串；`version` 表示 UI 应画版本色块而不是图片。
+fn instance_icon_source_name(value: i32) -> String {
+    match proto::InstanceIconSource::try_from(value) {
+        Ok(proto::InstanceIconSource::UserCustom) => "userCustom",
+        Ok(proto::InstanceIconSource::Directory) => "directory",
+        Ok(proto::InstanceIconSource::Loader) => "loader",
+        Ok(proto::InstanceIconSource::Version) => "version",
+        _ => "unknown",
+    }
+    .to_string()
+}
+/// 识别问题类型 → 前端字符串（前端按它做本地化，message/detail 做兜底）。
+fn scan_problem_kind_name(value: i32) -> String {
+    match proto::InstanceScanProblemKind::try_from(value) {
+        Ok(proto::InstanceScanProblemKind::InvalidId) => "invalidId",
+        Ok(proto::InstanceScanProblemKind::EmptyDirectory) => "emptyDirectory",
+        Ok(proto::InstanceScanProblemKind::NoManifest) => "noManifest",
+        Ok(proto::InstanceScanProblemKind::MalformedManifest) => "malformedManifest",
+        Ok(proto::InstanceScanProblemKind::MissingPrimaryJar) => "missingPrimaryJar",
+        Ok(proto::InstanceScanProblemKind::MissingParent) => "missingParent",
+        Ok(proto::InstanceScanProblemKind::ParentCycle) => "parentCycle",
+        Ok(proto::InstanceScanProblemKind::NestedVersion) => "nestedVersion",
+        Ok(proto::InstanceScanProblemKind::IoError) => "ioError",
+        _ => "unknown",
+    }
+    .to_string()
 }
 fn error_code_name(value: i32) -> String {
     match proto::ErrorCode::try_from(value) {
@@ -1639,6 +1700,18 @@ fn to_instance_dto(info: proto::InstanceInfo) -> InstanceDto {
         extra_jvm_args: info.extra_jvm_args,
         extra_game_args: info.extra_game_args,
         created_at_ms: info.created_at_ms,
+        version_id: info.version_id,
+        availability: instance_availability_name(info.availability),
+        icon_source: instance_icon_source_name(info.icon_source),
+        source_dir: info.source_dir,
+        manifest_path: info.manifest_path,
+        manifest_is_conventional: info.manifest_is_conventional,
+        has_primary_jar: info.has_primary_jar,
+        has_overlay: info.has_overlay,
+        main_class: info.main_class,
+        last_modified_ms: info.last_modified_ms,
+        is_classic: info.is_classic,
+        has_optifine: info.has_optifine,
     }
 }
 /// 启动事件：日志 / 状态 / 退出 / 崩溃诊断 / 错误。
@@ -1835,17 +1908,95 @@ async fn list_instances(state: State<'_, AppState>) -> Result<Vec<InstanceDto>, 
     let list = client.list_instances().await?;
     Ok(list.instances.into_iter().map(to_instance_dto).collect())
 }
-/// 新建实例（绑定一个已安装的版本）。
+/// 一条「识别问题」：坏 JSON / 半装版本 / 非法目录 / 缺主 jar 等。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstanceScanProblemDto {
+    pub directory_path: String,
+    pub directory_id: String,
+    pub manifest_path: String,
+    /// "invalidId" | "emptyDirectory" | "noManifest" | "malformedManifest" |
+    /// "missingPrimaryJar" | "missingParent" | "parentCycle" | "nestedVersion" | "ioError"
+    pub kind: String,
+    pub message: String,
+    pub detail: String,
+    /// true = 该目录不会出现在实例列表（阻断）；false = 仍可玩，只是有缺陷提示。
+    pub blocking: bool,
+}
+/// 一次扫描的统计（UI 可显示「已扫描 N 个目录 · 耗时 X ms · 缓存命中 M」）。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstanceScanStatsDto {
+    pub game_directory: String,
+    pub scanned_directories: i32,
+    pub cache_hits: i32,
+    pub failed_directories: i32,
+    pub elapsed_ms: i64,
+    pub scanned_at_ms: i64,
+    pub incremental: bool,
+    pub classic_instances: i32,
+}
+/// 识别问题列表（含统计）。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstanceScanIssuesDto {
+    pub problems: Vec<InstanceScanProblemDto>,
+    pub stats: Option<InstanceScanStatsDto>,
+}
+fn to_scan_problem_dto(problem: proto::InstanceScanProblem) -> InstanceScanProblemDto {
+    InstanceScanProblemDto {
+        directory_path: problem.directory_path,
+        directory_id: problem.directory_id,
+        manifest_path: problem.manifest_path,
+        kind: scan_problem_kind_name(problem.kind),
+        message: problem.message,
+        detail: problem.detail,
+        blocking: problem.blocking,
+    }
+}
+fn to_scan_stats_dto(stats: proto::InstanceScanStats) -> InstanceScanStatsDto {
+    InstanceScanStatsDto {
+        game_directory: stats.game_directory,
+        scanned_directories: stats.scanned_directories,
+        cache_hits: stats.cache_hits,
+        failed_directories: stats.failed_directories,
+        elapsed_ms: stats.elapsed_ms,
+        scanned_at_ms: stats.scanned_at_ms,
+        incremental: stats.incremental,
+        classic_instances: stats.classic_instances,
+    }
+}
+/// 只读扫描的「识别问题」列表（坏 JSON / 半装版本 / 非法目录等，可查具体原因）。
 #[tauri::command]
+async fn list_instance_scan_issues(
+    state: State<'_, AppState>,
+) -> Result<InstanceScanIssuesDto, String> {
+    let client = session(&state).await?;
+    let list = client.list_instance_scan_issues().await?;
+    Ok(InstanceScanIssuesDto {
+        problems: list.problems.into_iter().map(to_scan_problem_dto).collect(),
+        stats: list.stats.map(to_scan_stats_dto),
+    })
+}
+/// 新建实例（绑定一个已安装的版本）。
+///
+/// 「转为独立实例」= 对扫描条目调用本命令并传 `isolation: true`：Core 会为它生成
+/// 叠加层配置与隔离目录；不传 `isolation` 时跟随设置里的「新实例默认值」。
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn create_instance(
     state: State<'_, AppState>,
     name: String,
     game_version: String,
     max_memory_mb: i32,
+    // true = 隔离；false = 共享；None = 跟随全局新实例默认值。
+    isolation: Option<bool>,
+    // 自定义图标路径；空 = 自动发现。
+    icon_path: Option<String>,
 ) -> Result<InstanceDto, String> {
     let client = session(&state).await?;
     client
-        .create_instance(name, game_version, max_memory_mb)
+        .create_instance(name, game_version, max_memory_mb, isolation, icon_path)
         .await
         .map(to_instance_dto)
 }
@@ -2870,6 +3021,7 @@ pub fn run() {
             add_external_account,
             remove_external_server,
             list_instances,
+            list_instance_scan_issues,
             get_instance,
             update_instance,
             create_instance,

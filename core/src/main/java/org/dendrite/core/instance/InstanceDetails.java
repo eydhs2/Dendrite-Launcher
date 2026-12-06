@@ -1,24 +1,23 @@
 package org.dendrite.core.instance;
 
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import org.dendrite.core.fs.GameDirectory;
 import org.dendrite.proto.v1.LoaderKind;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Locale;
 
 /**
  * 从磁盘上的版本配置推断实例的展示信息（游戏版本、加载器、模组数）。
  *
  * <p>这些信息不单独存进实例配置——**以版本 JSON 为唯一事实来源**，
  * 避免出现"实例说自己是 Fabric，实际装的是 Forge"这种不一致。
+ *
+ * <p>清单定位走 {@link VersionManifestLocator} 的回退规则（与扫描器/启动器同一套），
+ * 加载器判定走 {@link InstanceLoaderDetector}（inherit 链 + libraries + mainClass 三重判定），
+ * 因此「HMCL/PCL 装的、清单名不规范的版本」也能被正确识别。
  */
 public final class InstanceDetails {
 
@@ -37,126 +36,34 @@ public final class InstanceDetails {
     }
 
     public static Details resolve(GameDirectory game, Instance instance) {
-        String versionId = instance.versionId();
-        JsonObject versionJson = readVersionJson(game, versionId);
-
-        String gameVersion = versionId;
-        LoaderKind loader = LoaderKind.LOADER_KIND_VANILLA;
-        String loaderVersion = "";
-
-        if (versionJson != null) {
-            if (versionJson.has("inheritsFrom")) {
-                gameVersion = versionJson.get("inheritsFrom").getAsString();
-            }
-        }
-
-        // 1) 先从版本 ID 推断（Fabric/Quilt/NeoForge 的 ID 自带版本信息，最可靠）
-        String lower = versionId.toLowerCase(Locale.ROOT);
-        if (lower.startsWith("fabric-loader-")) {
-            loader = LoaderKind.LOADER_KIND_FABRIC;
-            // fabric-loader-<loaderVer>-<gameVer>
-            String rest = versionId.substring("fabric-loader-".length());
-            int dash = rest.indexOf('-');
-            if (dash > 0) {
-                loaderVersion = rest.substring(0, dash);
-                gameVersion = rest.substring(dash + 1);
-            }
-        } else if (lower.startsWith("quilt-loader-")) {
-            loader = LoaderKind.LOADER_KIND_QUILT;
-            String rest = versionId.substring("quilt-loader-".length());
-            int dash = rest.indexOf('-');
-            if (dash > 0) {
-                loaderVersion = rest.substring(0, dash);
-                gameVersion = rest.substring(dash + 1);
-            }
-        } else if (lower.startsWith("neoforge-")) {
-            loader = LoaderKind.LOADER_KIND_NEOFORGE;
-            loaderVersion = versionId.substring("neoforge-".length());
-        } else if (lower.startsWith("forge-") || lower.contains("-forge-")) {
-            loader = LoaderKind.LOADER_KIND_FORGE;
-            int at = lower.indexOf("forge-");
-            loaderVersion = versionId.substring(at + "forge-".length());
-        } else if (lower.startsWith("legacyfabric")) {
-            loader = LoaderKind.LOADER_KIND_LEGACY_FABRIC;
-        } else if (lower.contains("optifine")) {
-            loader = LoaderKind.LOADER_KIND_OPTIFINE;
-        }
-
-        // 2) 版本 ID 认不出来时，用库声明兜底（覆盖用户自定义命名的版本）
-        if (loader == LoaderKind.LOADER_KIND_VANILLA && versionJson != null) {
-            JsonObject detected = detectFromLibraries(versionJson);
-            if (detected != null) {
-                loader = LoaderKind.forNumber(detected.get("kind").getAsInt());
-                loaderVersion = detected.get("version").getAsString();
-            }
-        }
-
-        return new Details(gameVersion, loader, loaderVersion, countMods(game, instance));
+        InstanceLoaderDetector.Detection detection = detect(game.versionsDir(), instance.versionId());
+        return new Details(detection.gameVersion(), detection.loader(), detection.loaderVersion(),
+                countMods(game, instance));
     }
 
-    /** 从 libraries 里的坐标识别加载器。 */
-    private static JsonObject detectFromLibraries(JsonObject versionJson) {
-        if (!versionJson.has("libraries")) {
-            return null;
-        }
-        for (JsonElement element : versionJson.getAsJsonArray("libraries")) {
-            if (!element.isJsonObject()) {
-                continue;
-            }
-            JsonObject library = element.getAsJsonObject();
-            if (!library.has("name")) {
-                continue;
-            }
-            String name = library.get("name").getAsString();
-            JsonObject result = matchLibrary(name);
-            if (result != null) {
-                return result;
-            }
-        }
-        return null;
-    }
-
-    private static JsonObject matchLibrary(String coordinate) {
-        // coordinate 形如 net.fabricmc:fabric-loader:0.19.5
-        String[] parts = coordinate.split(":");
-        if (parts.length < 3) {
-            return null;
-        }
-        String artifact = parts[1];
-        String version = parts[2];
-        LoaderKind kind = switch (artifact) {
-            case "fabric-loader" -> LoaderKind.LOADER_KIND_FABRIC;
-            case "quilt-loader" -> LoaderKind.LOADER_KIND_QUILT;
-            case "forge" -> LoaderKind.LOADER_KIND_FORGE;
-            case "neoforge" -> LoaderKind.LOADER_KIND_NEOFORGE;
-            default -> null;
-        };
-        if (kind == null) {
-            return null;
-        }
-        JsonObject result = new JsonObject();
-        result.addProperty("kind", kind.getNumber());
-        result.addProperty("version", version);
-        return result;
-    }
-
-    private static JsonObject readVersionJson(GameDirectory game, String versionId) {
-        Path json = game.versionJson(versionId);
-        if (!Files.isRegularFile(json)) {
-            return null;
-        }
+    /** 只推断元数据（不统计 mods），供启动/内容等只需要加载器信息的调用方使用。 */
+    public static InstanceLoaderDetector.Detection detect(Path versionsDir, String versionId) {
         try {
-            return JsonParser.parseString(Files.readString(json, StandardCharsets.UTF_8))
-                    .getAsJsonObject();
-        } catch (IOException | RuntimeException e) {
-            LOG.debug("读取版本配置失败：{}（{}）", json, e.toString());
-            return null;
+            VersionManifestLocator.Chain chain = VersionManifestLocator.chain(versionsDir, versionId);
+            return InstanceLoaderDetector.detect(versionId, chain);
+        } catch (VersionManifestLocator.LocateException e) {
+            LOG.debug("读取版本配置失败，退回按版本 ID 推断：{}（{}）", versionId, e.getMessage());
+            return InstanceLoaderDetector.detectFromVersionId(versionId);
+        } catch (RuntimeException e) {
+            LOG.debug("推断实例详情失败：{}（{}）", versionId, e.toString());
+            return InstanceLoaderDetector.detectFromVersionId(versionId);
         }
     }
 
     /** 统计实例 mods 目录里的 jar 数量（隔离模式下在 versions/&lt;id&gt;/mods）。 */
     static int countMods(GameDirectory game, Instance instance) {
-        Path mods = game.modsDir(instance.versionId(), instance.isolation());
+        return countMods(game, instance.versionId(), instance.isolation());
+    }
+
+    /** 按版本 ID + 隔离模式统计 mods（扫描条目还没有 {@link Instance} 时使用）。 */
+    public static int countMods(GameDirectory game, String versionId,
+                                GameDirectory.Isolation isolation) {
+        Path mods = game.modsDir(versionId, isolation);
         if (!Files.isDirectory(mods)) {
             return 0;
         }

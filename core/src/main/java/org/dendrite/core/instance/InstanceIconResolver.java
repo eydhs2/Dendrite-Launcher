@@ -16,9 +16,16 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Base64;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
-/** 独立的只读图标解析：不改配置，不信任扩展名，不让坏图标中断实例列表。 */
+/**
+ * 独立的只读图标解析：不改配置，不信任扩展名，不让坏图标中断实例列表。
+ *
+ * <p>图标优先级（与计划 P0-B 契约一致，**不伪造**）：
+ * 用户自定义 → 版本目录 {@code icon.*} → 加载器官方图形 → 无（UI 画版本色块）。
+ * {@link Origin} 会如实告知「这一张图到底从哪来」，让 UI 能区分「真图标」与「兜底占位」。
+ */
 public final class InstanceIconResolver {
     static final int MAX_FILE_BYTES = 2 * 1024 * 1024;
     static final int MAX_DIMENSION = 4096;
@@ -30,38 +37,95 @@ public final class InstanceIconResolver {
     public record Icon(String dataUrl, String defaultKey) {
     }
 
+    /** 图标的真实来源。 */
+    public enum Origin {
+        /** 用户自定义（叠加层 icon_path）。 */
+        USER_CUSTOM,
+        /** 版本目录内的 icon.png/jpg/...。 */
+        DIRECTORY,
+        /** 加载器自带的官方图形（Fabric/Forge/NeoForge/...）。 */
+        LOADER,
+        /** 没有真实图标（原版兜底 grass 也算这一类）：UI 应画版本色块。 */
+        NONE
+    }
+
+    /** 解析结果：图标 + 来源。 */
+    public record Resolved(Icon icon, Origin origin) {
+    }
+
+    /**
+     * 类路径默认图形的解码缓存。
+     *
+     * <p>为什么要缓存：扫描优先后列表可能有 1000 个条目，每个条目都要默认图；
+     * 不缓存就会把同一张 grass.png 解码 1000 次（实测是列表首屏的主要开销之一）。
+     * 资源是只读常量，按 key 缓存安全。
+     */
+    private static final ConcurrentHashMap<String, String> RESOURCE_CACHE = new ConcurrentHashMap<>();
+
     private InstanceIconResolver() {
     }
 
     public static Icon resolveIcon(String iconPath, Path versionDir, LoaderKind loader) {
-        return resolveIcon(iconPath, versionDir, loader,
-                key -> InstanceIconResolver.class.getResourceAsStream(RESOURCE_ROOT + key + ".png"));
+        return resolveWithOrigin(iconPath, versionDir, loader).icon();
+    }
+
+    /** 解析图标并如实标注来源（叠加层/扫描条目共用）。 */
+    public static Resolved resolveWithOrigin(String iconPath, Path versionDir, LoaderKind loader) {
+        return resolveWithOrigin(iconPath, versionDir, loader,
+                key -> InstanceIconResolver.class.getResourceAsStream(RESOURCE_ROOT + key + ".png"),
+                true);
     }
 
     static Icon resolveIcon(String iconPath, Path versionDir, LoaderKind loader,
                             Function<String, InputStream> resources) {
+        return resolveWithOrigin(iconPath, versionDir, loader, resources, false).icon();
+    }
+
+    static Resolved resolveWithOrigin(String iconPath, Path versionDir, LoaderKind loader,
+                                      Function<String, InputStream> resources,
+                                      boolean cacheResources) {
         String key = defaultIconKey(loader);
         if (iconPath != null && !iconPath.isBlank()) {
             try {
                 String data = readFile(Path.of(iconPath));
                 if (!data.isEmpty()) {
-                    return new Icon(data, key);
+                    return new Resolved(new Icon(data, key), Origin.USER_CUSTOM);
                 }
             } catch (RuntimeException ignored) {
                 // 无效路径同样按普通读取失败回退。
             }
         }
-        for (String name : VERSION_ICONS) {
-            String data = readFile(versionDir.resolve(name));
-            if (!data.isEmpty()) {
-                return new Icon(data, key);
+        if (versionDir != null) {
+            for (String name : VERSION_ICONS) {
+                String data = readFile(versionDir.resolve(name));
+                if (!data.isEmpty()) {
+                    return new Resolved(new Icon(data, key), Origin.DIRECTORY);
+                }
             }
         }
-        String data = readResource(resources, key);
+        String data = cacheResources ? readResourceCached(resources, key)
+                : readResource(resources, key);
+        Origin origin = data.isEmpty() ? Origin.NONE : Origin.LOADER;
         if (data.isEmpty() && !key.equals("grass")) {
-            data = readResource(resources, "grass");
+            data = cacheResources ? readResourceCached(resources, "grass")
+                    : readResource(resources, "grass");
+            origin = Origin.NONE;
         }
-        return new Icon(data, key);
+        if (key.equals("grass")) {
+            // 原版兜底的 grass 是「版本类型色块」的替代，不算加载器真图标。
+            origin = Origin.NONE;
+        }
+        return new Resolved(new Icon(data, key), origin);
+    }
+
+    private static String readResourceCached(Function<String, InputStream> resources, String key) {
+        String cached = RESOURCE_CACHE.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        String data = readResource(resources, key);
+        RESOURCE_CACHE.putIfAbsent(key, data);
+        return data;
     }
 
     public static String defaultIconKey(LoaderKind loader) {

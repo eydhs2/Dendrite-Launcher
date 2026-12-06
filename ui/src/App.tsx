@@ -1,7 +1,6 @@
-import { Suspense, lazy, useEffect, useState, type ComponentType } from "react";
+import { Suspense, lazy, useCallback, useEffect, useState, type ComponentType } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
-  navigate,
   onNavigate,
   settingsAnchorFromLocation,
   settingsAnchorFromTab,
@@ -18,8 +17,9 @@ import { DialogProvider, SnackbarProvider, useDialog, useSnackbar } from "./ui";
 import { LaunchProvider } from "./state/launch";
 import { StoreProvider } from "./state/store";
 import { ThemeProvider } from "./theme";
-import { PlayerHead } from "./PlayerHead";
 import { I18nProvider, t, useI18n, type MessageKey } from "./i18n";
+import { setActiveAccount, type Account } from "./api";
+import { AccountMenu, SidebarAccountCard } from "./design";
 import {
   installConsoleSignature,
   LogoEasterEggContent,
@@ -51,14 +51,15 @@ const OnboardingGate = lazy(() =>
 /**
  * 外壳（Graphite Instrument / 石墨仪器）。
  *
- * 结构固定（见 /DESIGN.md「Layout」与 REFINED-MATRIX §3.2）：
- *   标题栏 40（可拖拽：品牌标记 + 账户胶囊 + Core 状态 + 窗口控制）
- *   ├ 侧栏 216（一级导航 4 项：36 高行、选中 = layer-3 + 2px accent 左条）
+ * 结构固定（N1 起，见 docs/OPTIMIZATION-GOALS.md P1）：
+ *   标题栏 40（可拖拽：品牌标记 + Core 状态 + 窗口控制）
+ *   ├ 侧栏 216（账户分类 + 账户卡 + 一级导航 4 项：36 高行、
+ *   │            选中 = layer-3 + 2px accent 左条）
  *   └ 内容区（唯一滚动容器；PageShell 负责页面标题与内容宽 1120）
  *
  * 一级导航只保留「任务对象」四项（PCL 式扁平）：主页 / 实例 / 下载 / 设置。
- * 账户、崩溃诊断、关于、服务条款不占一级入口，而是收进设置页的锚点分区
- * （账户 / 关于），崩溃诊断同时保留主页快捷入口；对应页面仍可深链直达。
+ * 账户从标题栏胶囊移到侧栏最上方（用户「最重要」）：账户卡点击进账户页、
+ * 右键快速切换；崩溃诊断 / 关于 / 条款仍收在设置页锚点或旁路入口。
  *
  * 外壳不做页面级排版：标题、padding、最大宽都在 PageShell 里；
  * 这里只放"窗口是什么"——品牌、身份、进程状态、导航。
@@ -92,8 +93,8 @@ interface NavItem {
  * 一级导航 4 项（REFINED-MATRIX §3.2 硬规则：一级页面 ≤4，不新增一级页面）。
  *
  * 之前 7 个入口分「游戏 / 工具 / 说明」三组，视觉上像内容平台的频道列表；
- * 现在只留任务对象本身。账户/诊断/关于/条款没有消失：它们是设置页里的分区，
- * 账户胶囊与崩溃横幅仍是一键直达的旁路。
+ * 现在只留任务对象本身。账户是侧栏「账户」分类下的独立账户卡（不是第 5 个
+ * 一级页面）；诊断/关于/条款是设置页里的分区，崩溃横幅仍是一键直达的旁路。
  */
 const NAV_ITEMS: NavItem[] = [
   { id: "home", labelKey: "nav.pageHome", icon: "gamepad" },
@@ -108,7 +109,6 @@ const NAV_ITEMS: NavItem[] = [
  */
 const NAV_PARENT: Partial<Record<PageId, PageId>> = {
   install: "download",
-  accounts: "settings",
   crash: "settings",
   about: "settings",
   terms: "settings",
@@ -280,7 +280,7 @@ function ActivePage({
 }
 
 // ---------------------------------------------------------------------------
-//  标题栏 40：品牌 + 账户胶囊 + Core 状态 + 窗口控制
+//  标题栏 40：品牌 + Core 状态 + 窗口控制（N1 起账户入口移到侧栏账户卡）
 // ---------------------------------------------------------------------------
 
 function TitleBar() {
@@ -321,8 +321,6 @@ function TitleBar() {
         </span>
         <span className="brand-name">Dendrite Launcher</span>
       </div>
-
-      <AccountCapsule />
 
       <div className="title-bar-drag" data-tauri-drag-region />
 
@@ -388,52 +386,63 @@ function TitleBar() {
   );
 }
 
+// ---------------------------------------------------------------------------
+//  导航侧栏 216：账户分类 + 账户卡（第一项）+ 一级导航 4 项 + 36 高导航行
+//
+//  折叠（窄窗口 / 用户选择紧凑）时只留头像与图标：
+//   · 窄窗口阈值与页面边距断点一致（1040px，见 layout.css 末尾）；
+//   · 账户名走 title 悬停提示 + aria-label（折叠后 DOM 里不再渲染文字）；
+//   · 右键账户卡 → 快速切换弹层（列出各账户头像 + 名字 + 当前账户勾选）。
+// ---------------------------------------------------------------------------
+
 /**
- * 标题栏上的账户胶囊（全站唯一账户入口）。
- *
- * 未登录时不画头像：没有皮肤会渲染成一块棕色占位块，看着像贴图丢了。
- * 放在标题栏左上角：头部区域一眼能看到"当前是谁在玩"，换账户只需要点一下。
+ * 窗口是否窄到需要折叠侧栏。只监听一条媒体查询，不轮询 resize。
+ * 用 matchMedia 而不是 CSS 规则：折叠后要真的少渲染文字（字号/可访问性都干净），
+ * 而不是靠 display:none 把 DOM 留在那里。
  */
-function AccountCapsule() {
-  const { activeAccount } = useStore();
-  const notify = useSnackbar();
+const NARROW_RAIL_QUERY = "(max-width: 1040px)";
 
-  return (
-    <button
-      type="button"
-      className="title-account"
-      title={
-        activeAccount
-          ? t("app.currentAccountClickToManage", { username: activeAccount.username, value: accountKindLabel(activeAccount.kind) })
-          : t("app.notSignedInClickTo")
-      }
-      onClick={() => {
-        navigate("accounts");
-        notify(activeAccount ? t("app.openedAccountManagement") : t("app.addAnAccount"));
-      }}
-    >
-      <span className="title-account-avatar">
-        {activeAccount ? (
-          <PlayerHead size={24} skinUrl={activeAccount.skinUrl} />
-        ) : (
-          <span className="title-account-avatar-empty" aria-hidden="true">
-            <Icon name="user" size={16} />
-          </span>
-        )}
-      </span>
-      <span className="title-account-name">{activeAccount?.username ?? t("app.notSignedIn")}</span>
-    </button>
+function useNarrowWindow(): boolean {
+  const [narrow, setNarrow] = useState(
+    () => typeof window !== "undefined" && window.matchMedia(NARROW_RAIL_QUERY).matches,
   );
+  useEffect(() => {
+    const query = window.matchMedia(NARROW_RAIL_QUERY);
+    const sync = () => setNarrow(query.matches);
+    sync();
+    query.addEventListener("change", sync);
+    return () => query.removeEventListener("change", sync);
+  }, []);
+  return narrow;
 }
-
-// ---------------------------------------------------------------------------
-//  导航侧栏 216：一级导航 4 项 + 36 高导航行
-// ---------------------------------------------------------------------------
 
 function NavRail({ page, onNavigate }: { page: PageId; onNavigate: (page: PageId) => void }) {
   const { appearance } = useTheme();
-  const labeled = appearance.navStyle === "labeled";
+  const { accounts, activeAccount, reloadAccounts } = useStore();
+  const notify = useSnackbar();
+  const narrow = useNarrowWindow();
+  // 用户在外观设置里选「紧凑」也走同一套折叠渲染；窄窗口自动折叠优先。
+  const collapsed = appearance.navStyle === "compact" || narrow;
   const activePage = NAV_PARENT[page] ?? page;
+  // 右键弹层位置（视口坐标）；null = 关闭
+  const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
+  // 切换账户 / 刷新令牌进行中：账户卡头像叠 2px 环形进度
+  const [switchingTo, setSwitchingTo] = useState<string | null>(null);
+
+  const closeMenu = useCallback(() => setMenuAt(null), []);
+
+  const switchAccount = (account: Account) => {
+    setMenuAt(null);
+    if (account.isActive) return;
+    setSwitchingTo(account.accountId);
+    void setActiveAccount(account.accountId)
+      .then(() => reloadAccounts())
+      .then(() => notify(t("accounts.switchedTo", { username: account.username })))
+      .catch((error: unknown) =>
+        notify(t("accounts.switchFailed", { value: String(error) }), "error"),
+      )
+      .finally(() => setSwitchingTo(null));
+  };
 
   const renderItem = (item: NavItem) => {
     const active = item.id === activePage;
@@ -444,35 +453,49 @@ function NavRail({ page, onNavigate }: { page: PageId; onNavigate: (page: PageId
         className={`nav-item${active ? " active" : ""}`}
         onClick={() => onNavigate(item.id)}
         aria-current={active ? "page" : undefined}
-        title={labeled ? undefined : t(item.labelKey)}
+        title={collapsed ? t(item.labelKey) : undefined}
       >
         <span className="nav-indicator" />
         <span className="nav-icon">
-          <Icon name={item.icon} size={labeled ? 20 : 20} />
+          <Icon name={item.icon} size={20} />
         </span>
-        {labeled && <span className="nav-label">{t(item.labelKey)}</span>}
+        {!collapsed && <span className="nav-label">{t(item.labelKey)}</span>}
       </button>
     );
   };
 
   return (
-    <aside className={`nav-rail${labeled ? "" : " nav-compact"}`} aria-label={t("app.mainNavigation")}>
+    <aside className={`nav-rail${collapsed ? " nav-compact" : ""}`} aria-label={t("app.mainNavigation")}>
+      <div className="nav-account-group">
+        {/* 分类标题：一眼看出上面这块是「账户」而不是第 5 个页面 */}
+        <div className="nav-group-title">{t("nav.pageAccounts")}</div>
+        <SidebarAccountCard
+          account={activeAccount}
+          collapsed={collapsed}
+          active={page === "accounts"}
+          pending={Boolean(switchingTo)}
+          onClick={() => onNavigate("accounts")}
+          onRequestMenu={setMenuAt}
+        />
+      </div>
       <nav className="nav-group" aria-label={t("app.primaryNavigation")}>
         {NAV_ITEMS.map(renderItem)}
       </nav>
+      {menuAt && accounts.length > 0 && (
+        <AccountMenu
+          accounts={accounts}
+          activeAccountId={activeAccount?.accountId}
+          x={menuAt.x}
+          y={menuAt.y}
+          pendingAccountId={switchingTo}
+          onSwitch={switchAccount}
+          onManage={() => {
+            setMenuAt(null);
+            onNavigate("accounts");
+          }}
+          onClose={closeMenu}
+        />
+      )}
     </aside>
   );
-}
-
-function accountKindLabel(kind: string | undefined): string {
-  switch (kind) {
-    case "offline":
-      return t("app.offlineAccount");
-    case "microsoft":
-      return t("app.microsoftAccount");
-    case "external":
-      return t("app.externalAccount");
-    default:
-      return t("app.clickToAdd");
-  }
 }

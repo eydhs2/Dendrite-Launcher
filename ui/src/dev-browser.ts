@@ -410,6 +410,37 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
     if (Object.keys(preset).length > 0) {
       localStorage.setItem("dendrite.appearance.v4", JSON.stringify(preset));
     }
+
+    /*
+     * N1 侧栏账户联调：
+     *   ?accounts=none  清空演示账户 → 未登录态（默认皮肤 +「未登录 / 点击添加账户」）
+     *   ?accountMenu=1  首帧后自动在账户卡上打开右键切换弹层（截图用；真实交互由
+     *                   App.tsx 的 onContextMenu 触发，这里只是替用户按右键）
+     */
+    if (params.get("accounts") === "none") fakeAccounts.length = 0;
+    if (params.get("accountMenu") === "1") {
+      let attempts = 0;
+      const openAccountMenu = () => {
+        attempts += 1;
+        const card = document.querySelector<HTMLElement>(".nav-rail .nav-account");
+        if (card) {
+          const rect = card.getBoundingClientRect();
+          card.dispatchEvent(
+            new MouseEvent("contextmenu", {
+              bubbles: true,
+              cancelable: true,
+              button: 2,
+              clientX: Math.round(rect.left + rect.width / 2),
+              clientY: Math.round(rect.bottom - 12),
+            }),
+          );
+          return;
+        }
+        // React 首屏还没挂载完就再等一拍（最多 4s，避免截图脚本一直等）
+        if (attempts < 40) window.setTimeout(openAccountMenu, 100);
+      };
+      window.setTimeout(openAccountMenu, 300);
+    }
     /*
      * 截图/预览用：?onboarding=done 视为「已完成首次引导」。
      *

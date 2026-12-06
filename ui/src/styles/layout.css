@@ -2,6 +2,7 @@
    layout — 外壳（Mica 窗口层 / 标题栏 / 侧栏 / 内容区）与页面骨架
    --------------------------------------------------------------------------
    窗口：标题栏 40（可拖拽）+ 侧栏 216 + 内容区（唯一滚动容器）。
+   侧栏从上到下：账户分类（标题 + 账户卡）+ 一级导航 4 项；窄窗口折叠成 64。
    窗口底 = Mica 材质：壁纸层（--ds-bg-image）模糊 + 遮暗 + 浅色白蒙版，
    面板（标题栏/侧栏）保持实心 layer-1，壁纸只在内容区空隙与首层半透明卡片下透出。
    页面骨架：PageShell（h1 24/600 + 副标题 12/muted + 右侧操作区 + 内容 1120）。
@@ -71,9 +72,9 @@
 }
 
 /* --------------------------------------------------------------------------
-   标题栏 40：品牌标记 + 账户胶囊 + Core 状态 + 窗口控制
+   标题栏 40：品牌标记 + Core 状态 + 窗口控制（N1 起账户入口在侧栏账户卡）
    品牌标记是「物品」，不加 accent 底色；交互强调留给 Fluent 蓝。
-   -------------------------------------------------------------------------- */
+    -------------------------------------------------------------------------- */
 .title-bar {
   display: flex;
   flex: 0 0 auto;
@@ -198,64 +199,10 @@
   color: var(--ds-canvas);
 }
 
-/* 标题栏左侧账户胶囊：只此一处账户入口 */
-.title-account {
-  display: flex;
-  align-items: center;
-  gap: var(--ds-space-2);
-  height: var(--ds-control-md);
-  margin-left: var(--ds-space-2);
-  padding: 0 var(--ds-space-2) 0 0;
-  border-radius: var(--ds-radius-control);
-  color: var(--ds-text);
-  font-size: var(--ds-text-12);
-  font-weight: var(--ds-weight-medium);
-  cursor: pointer;
-  transition: background var(--ds-dur-fast) var(--ds-ease);
-  -webkit-app-region: no-drag;
-}
-
-.title-account:hover {
-  background: var(--ds-layer-hover);
-}
-
-.title-account:focus-visible {
-  outline: 2px solid var(--ds-focus-color);
-  outline-offset: 2px;
-}
-
-.title-account-avatar {
-  display: grid;
-  place-items: center;
-  flex: 0 0 24px;
-  width: 24px;
-  height: 24px;
-  overflow: visible;
-  border-radius: var(--ds-radius-sm);
-  background: transparent;
-}
-
-.title-account-avatar-empty {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border: 1px solid var(--ds-border);
-  border-radius: var(--ds-radius-sm);
-  color: var(--ds-text-muted);
-}
-
-.title-account-name {
-  max-width: 132px;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
 /* --------------------------------------------------------------------------
-   侧栏 216：一级导航 4 项（PCL 式扁平，无分组小标题）+ 36 高导航行
+   侧栏 216：账户分类（标题 + 账户卡）+ 一级导航 4 项 + 36 高导航行
    选中 = layer-3 底 + 左侧 2px accent 条 + accent 图标/文字
-   -------------------------------------------------------------------------- */
+    -------------------------------------------------------------------------- */
 .nav-rail {
   display: flex;
   flex: 0 0 auto;
@@ -277,6 +224,254 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+/* --------------------------------------------------------------------------
+   侧栏账户（N1）：账户分类 + 账户卡 + 右键快速切换弹层
+   -------------------------------------------------------------------------- */
+
+/* 账户分类：分类标题 + 账户卡（侧栏第一项），与下面的一级导航留 8 间距 */
+.nav-account-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: var(--ds-space-3);
+}
+
+/* 账户卡：40 头像 + 名称 13/500 + 登录类型 11/muted；与导航行同一套选中语言 */
+.nav-account {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+  width: 100%;
+  min-height: 56px;
+  padding: var(--ds-space-2);
+  border: 0;
+  border-radius: var(--ds-radius-control);
+  background: transparent;
+  color: var(--ds-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--ds-dur-fast) var(--ds-ease);
+}
+
+.nav-account:hover {
+  background: var(--ds-layer-hover);
+}
+
+.nav-account.active {
+  background: var(--ds-layer-3);
+}
+
+.nav-account.active .nav-account-name {
+  color: var(--ds-accent-text);
+}
+
+.nav-account-avatar {
+  display: grid;
+  place-items: center;
+  flex: 0 0 40px;
+}
+
+/* 选中左条：与一级导航一致的 2px accent（16/20 高），不是整行包边 */
+.nav-account-rail {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 2px;
+  height: 0;
+  border-radius: 0 2px 2px 0;
+  background: var(--ds-accent);
+  transform: translateY(-50%);
+  transition: height var(--ds-dur-base) var(--ds-ease);
+}
+
+.nav-account.active .nav-account-rail {
+  height: 20px;
+}
+
+.nav-account-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.nav-account-name {
+  overflow: hidden;
+  color: var(--ds-text);
+  font-size: var(--ds-text-13);
+  font-weight: var(--ds-weight-medium);
+  line-height: var(--ds-leading-list);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.nav-account-kind {
+  overflow: hidden;
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-11);
+  font-weight: var(--ds-weight-regular);
+  line-height: var(--ds-leading-list);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/*
+ * 2D 平面头像容器：圆角 8 + 轻微阴影（用户确认的规格）。
+ * 深色：`0 1px 2px rgb(0 0 0/.35), 0 0 0 1px var(--ds-border)`（黑描边让头像从
+ * layer-1 侧栏上浮起 1px）；浅色只保留 `0 1px 2px rgb(0 0 0/.12)`——浅底上
+ * 黑描边会显脏。画布本身由 PlayerHead 做最近邻像素放大。
+ */
+.account-avatar {
+  position: relative;
+  display: block;
+  flex: 0 0 auto;
+  overflow: visible;
+  background: var(--ds-layer-2);
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.35),
+    0 0 0 1px var(--ds-border);
+}
+
+:root[data-scheme="light"] .account-avatar {
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+}
+
+.account-avatar canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  image-rendering: pixelated;
+}
+
+/* 登录 / 刷新 / 切换中：头像上叠 2px 环形进度（旋转的 accent 圆弧） */
+.account-avatar-ring {
+  position: absolute;
+  inset: 0;
+  border: 2px solid transparent;
+  border-top-color: var(--ds-accent);
+  border-left-color: var(--ds-accent);
+  border-radius: inherit;
+  pointer-events: none;
+  animation: spin 0.8s linear infinite;
+}
+
+/* 离线账户：右下角 8px 灰色状态点（1px layer-1 描边保证在任意皮肤上可辨） */
+.account-avatar-offline {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 8px;
+  height: 8px;
+  border: 1px solid var(--ds-layer-1);
+  border-radius: 50%;
+  background: var(--ds-text-muted);
+}
+
+/* 右键快速切换弹层：浮层语言（Acrylic + e2），与实例行内菜单同一套规格 */
+.account-menu {
+  position: fixed;
+  z-index: var(--ds-z-overlay);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--ds-space-1);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-overlay);
+  background: var(--ds-acrylic-layer-2);
+  -webkit-backdrop-filter: var(--ds-acrylic-filter);
+  backdrop-filter: var(--ds-acrylic-filter);
+  box-shadow: var(--ds-elevation-2);
+}
+
+.account-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--ds-space-1) var(--ds-space-2);
+  border: 0;
+  border-radius: var(--ds-radius-control);
+  background: transparent;
+  color: var(--ds-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--ds-dur-fast) var(--ds-ease);
+}
+
+.account-menu-item:hover {
+  background: var(--ds-layer-hover);
+}
+
+.account-menu-item.is-active {
+  background: var(--ds-layer-3);
+}
+
+.account-menu-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.account-menu-name {
+  overflow: hidden;
+  font-size: var(--ds-text-13);
+  font-weight: var(--ds-weight-medium);
+  line-height: var(--ds-leading-list);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.account-menu-kind {
+  overflow: hidden;
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-11);
+  font-weight: var(--ds-weight-regular);
+  line-height: var(--ds-leading-list);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.account-menu-check {
+  flex: 0 0 auto;
+  color: var(--ds-accent-text);
+}
+
+.account-menu-glyph {
+  display: grid;
+  place-items: center;
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  color: var(--ds-text-secondary);
+}
+
+.account-menu-sep {
+  height: 1px;
+  margin: var(--ds-space-1) 0;
+  background: var(--ds-border-soft);
+}
+
+/* 折叠（64）：账户卡只留 40px 头像，姓名靠 title 悬停提示；分类标题由
+   pages-system.css 的同名规则隐藏（nav-compact 下 display:none）。 */
+.nav-compact .nav-account {
+  justify-content: center;
+  min-height: 48px;
+  padding: var(--ds-space-1);
+}
+
+.nav-compact .nav-account-text,
+.nav-compact .nav-account-rail {
+  display: none;
 }
 
 .nav-sep {

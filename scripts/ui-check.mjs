@@ -917,15 +917,15 @@ const CLICK_DEPTH_CHECK = `
   };
   await sleep(900);
 
-  // A. 账户：标题栏胶囊 1 次点击 → 账户页
-  const capsule = document.querySelector(".title-account");
-  if (!capsule) problems.push("标题栏缺少账户胶囊");
+  // A. 账户：侧栏账户卡 1 次点击 → 账户页（标题栏胶囊已按用户要求移除）
+  const accountCard = document.querySelector(".nav-rail .nav-account");
+  if (!accountCard) problems.push("侧栏缺少账户卡");
   else {
-    capsule.click();
+    accountCard.click();
     await sleep(1100);
     const title = document.querySelector(".ds-page-title");
-    measure("账户管理（标题栏胶囊）", 1, Boolean(title) && norm(title.textContent) === "账户",
-      "账户胶囊没有 1 次点击到账户页");
+    measure("账户管理（侧栏账户卡）", 1, Boolean(title) && norm(title.textContent) === "账户",
+      "侧栏账户卡没有 1 次点击到账户页");
   }
 
   // B. 主页最近实例行内「日志」：1 次点击直接展开控制台
@@ -1008,7 +1008,7 @@ const CLICK_DEPTH_CHECK = `
   return {
     ok: problems.length === 0,
     detail: problems.join("；") ||
-      "代表性路径均 ≤2 次导航点击：账户胶囊 1 / 主页行内日志 1 / Java 下载 2 / 实例抽屉 2 / 版本安装 2 / 重新查看引导 2",
+      "代表性路径均 ≤2 次导航点击：侧栏账户卡 1 / 主页行内日志 1 / Java 下载 2 / 实例抽屉 2 / 版本安装 2 / 重新查看引导 2",
   };
 `;
 
@@ -1198,9 +1198,6 @@ const TOKEN_CHECK = `
   for (const legacy of ['--md-primary', '--md-surface', '--ui-card', '--ui-background']) {
     if (rootStyle.getPropertyValue(legacy).trim() !== '') problems.push('旧令牌仍在定义：' + legacy);
   }
-  const avatar = document.querySelector('.title-account-avatar');
-  if (avatar && getComputedStyle(avatar).overflow === 'hidden') problems.push('胶囊仍裁切方块头像');
-
   return {
     ok: problems.length === 0,
     detail: problems.join('；') ||
@@ -1753,96 +1750,343 @@ const INSTANCES_CHECK = `
 `;
 
 /**
- * 头像：伪 3D 必须真的画出三块面（正面/顶面/侧面明暗不同），且不再有旋转动画。
- * 直接读画布像素，比看截图可靠。
+ * 头像（用户规格：二维平面 + 轻微阴影）：读画布像素证明是「正脸铺满」的
+ * 最近邻像素头像，而不是旧的伪 3D 三面投影。
+ *   · 画布四角不透明（伪 3D 有透明斜边/三角）；
+ *   · 同一皮肤像素块内相邻像素颜色完全一致（最近邻放大，没有插值灰边）；
+ *   · 画布 CSS 尺寸只允许 24/32/40。
  */
 const AVATAR_CHECK = `
+  const problems = [];
   const canvases = [...document.querySelectorAll('canvas[aria-label="玩家头像"]')];
   if (canvases.length === 0) return { ok: false, detail: '页面上没有找到玩家头像画布' };
-  const canvas = canvases[0];
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return { ok: false, detail: '头像画布不是 2D 上下文' };
-  const w = canvas.width, h = canvas.height;
-
-  const lum = (x, y) => {
-    const d = ctx.getImageData(x, y, 1, 1).data;
-    return d[3] === 0 ? -1 : 0.2126 * d[0] + 0.7152 * d[1] + 0.0722 * d[2];
-  };
-  // 正面取中心偏下（脸颊区），顶面取上方 1/6，右侧面取最右 1/8
-  const front = lum(Math.round(w * 0.34), Math.round(h * 0.55));
-  const top = lum(Math.round(w * 0.42), Math.round(h * 0.18));
-  const side = lum(Math.round(w * 0.84), Math.round(h * 0.52));
-
-  const problems = [];
-  if (front < 0 || top < 0 || side < 0) problems.push('头像画布有大片透明区域（三面没铺满）');
-  if (front >= 0 && side >= 0 && Math.abs(front - side) < 12) {
-    problems.push('正面与侧面亮度差过小（' + front.toFixed(1) + ' vs ' + side.toFixed(1) + '），不像伪 3D');
-  }
-  if (front >= 0 && top >= 0 && Math.abs(front - top) < 8) {
-    problems.push('正面与顶面亮度差过小（' + front.toFixed(1) + ' vs ' + top.toFixed(1) + '）');
+  const allowedSizes = [24, 32, 40];
+  for (const canvas of canvases.slice(0, 4)) {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) { problems.push('头像画布不是 2D 上下文'); continue; }
+    const w = canvas.width, h = canvas.height;
+    if (w !== h) problems.push('头像画布不是正方形：' + w + 'x' + h);
+    const cssSize = Math.round(canvas.getBoundingClientRect().width);
+    if (!allowedSizes.includes(cssSize)) problems.push('头像 CSS 尺寸不在 24/32/40：' + cssSize);
+    const pixel = (x, y) => [...ctx.getImageData(x, y, 1, 1).data];
+    // 2D 正脸铺满画布：四角与边中点必须不透明（伪 3D 投影会留透明区域）
+    const corners = [[0, 0], [w - 1, 0], [0, h - 1], [w - 1, h - 1]];
+    if (corners.some(([x, y]) => pixel(x, y)[3] !== 255)) problems.push('头像画布四角透明（仍是伪 3D 投影？）');
+    if (pixel(Math.round(w / 2), 0)[3] !== 255 || pixel(0, Math.round(h / 2))[3] !== 255) {
+      problems.push('头像画布边缘不透明区域不完整');
+    }
+    // 最近邻：8×8 皮肤块内取两点颜色必须完全一致；插值放大在这里会出现渐变
+    if (w % 8 === 0) {
+      const step = w / 8;
+      const midY = Math.round(4 * step + Math.floor(step / 2));
+      for (let block = 0; block < 8; block += 1) {
+        const a = pixel(Math.round(block * step + 1), midY);
+        const b = pixel(Math.round(block * step + step - 2), midY);
+        if (a.join(',') !== b.join(',')) {
+          problems.push('皮肤块内出现插值渐变（不是最近邻放大）：块 ' + block);
+        }
+      }
+    }
   }
   return {
     ok: problems.length === 0,
     detail: problems.join('；') ||
-      ('伪 3D 三面明暗分明：正面 ' + front.toFixed(1) + ' / 顶面 ' + top.toFixed(1) + ' / 侧面 ' + side.toFixed(1)),
+      ('2D 平面头像：' + canvases.length + ' 个画布均为正脸铺满（四角不透明）、8×8 皮肤块最近邻硬切，尺寸 24/32/40'),
   };
 `;
 
-/** 账户入口只能有一个（此前侧栏胶囊 + 主页迷你卡重复出现）。 */
+/** 账户入口只有一个：侧栏账户卡（N1 起标题栏胶囊已移除，主页迷你卡不再存在）。 */
 const ACCOUNT_CAPSULE_CHECK = `
   const counts = {
-    titlebar: document.querySelectorAll('.title-account').length,
-    sidebar: document.querySelectorAll('.nav-account').length,
+    titlebar: document.querySelectorAll('.title-bar .title-account').length,
+    sidebar: document.querySelectorAll('.nav-rail .nav-account').length,
     homeCard: document.querySelectorAll('.account-mini').length,
   };
   const total = counts.titlebar + counts.sidebar + counts.homeCard;
   return {
-    ok: counts.titlebar === 1 && total === 1,
-    detail: '账户入口：标题栏 ' + counts.titlebar + ' / 侧栏 ' + counts.sidebar
-      + ' / 主页卡 ' + counts.homeCard,
+    ok: counts.titlebar === 0 && counts.sidebar === 1 && total === 1,
+    detail: '账户入口：标题栏 ' + counts.titlebar + ' / 侧栏账户卡 ' + counts.sidebar
+      + ' / 主页卡 ' + counts.homeCard + '（应为 0 / 1 / 0）',
   };
 `;
 
+/**
+ * 头部渲染函数回归（2D 平面版）：
+ *   · 头部 8×8 正脸放大后四象限颜色精确对应，且铺满画布（无透明边）；
+ *   · 帽子层 8×8 叠在正脸上（半透明正常混合）；overlay=false 时只剩基础层；
+ *   · 64×32 / 高清整数倍皮肤按宽度缩放 UV；非法尺寸被拒绝。
+ */
 const SKIN_RENDER_CHECK = `
   ${headRuntime}
   const problems = [];
   const skin = document.createElement('canvas'); skin.width = skin.height = 64;
   const s = skin.getContext('2d');
-  for (const [color, x, y] of [['#ff0000',8,8], ['#00ff00',16,8], ['#0000ff',8,0]]) {
-    s.fillStyle = color; s.fillRect(x,y,8,8);
+  // 头部 8×8 = 四个 4×4 象限（红/绿/蓝/白）；帽子层 8×8（UV 40,8）= 半透明黄
+  for (const [color, x, y] of [['#ff0000',8,8], ['#00ff00',12,8], ['#0000ff',8,12], ['#ffffff',12,12]]) {
+    s.fillStyle = color; s.fillRect(x, y, 4, 4);
   }
   const out = document.createElement('canvas'); out.width = out.height = 128;
   const g = out.getContext('2d');
-  const pixel = (x,y) => [...g.getImageData(x,y,1,1).data];
-  renderHead(g, skin, 64, 128);
-  const front = pixel(40,80), left = pixel(108,74), top = pixel(64,26);
-  if (front[0] !== 255 || left[1] < 180 || top[2] < 230) problems.push('三面UV取样错误');
-  const clearBase = front.join(',');
-  renderHead(g, skin, 64, 128, false);
-  if (pixel(40,80).join(',') !== clearBase) problems.push('透明外层污染基础层');
-  s.fillStyle = 'rgba(255,255,0,0.5)'; s.fillRect(40,8,8,8);
-  renderHead(g, skin, 64, 128);
-  const alpha = pixel(40,80);
-  if (alpha[0] !== 255 || alpha[1] < 120 || alpha[1] > 135 || alpha[2] !== 0) problems.push('半透明外层未正常叠加');
-  for (const [w,h] of [[64,32],[64,64],[128,64],[128,128]]) {
-    if (!isValidHeadSkin(w,h)) problems.push('拒绝合法皮肤尺寸 '+w+'x'+h);
-    const hd = document.createElement('canvas'); hd.width=w; hd.height=h;
-    const hdg=hd.getContext('2d'); hdg.imageSmoothingEnabled=false;
-    hdg.drawImage(skin,0,0,64,32,0,0,w,w/2);
-    renderHead(g,hd,w,128);
-    if (pixel(40,80).join(',') !== alpha.join(',')) problems.push('高清/旧版UV比例错误');
-  }
-  for (const [w,h] of [[32,32],[65,65],[64,48]]) {
-    if (isValidHeadSkin(w,h)) problems.push('接受非法皮肤尺寸');
-  }
-  for (let i=0;i<128;i++) {
-    if (pixel(i,0)[3] || pixel(i,127)[3] || pixel(0,i)[3] || pixel(127,i)[3]) {
-      problems.push('配饰触及画布边界'); break;
+  const pixel = (x, y) => [...g.getImageData(x, y, 1, 1).data];
+  const expectColor = (x, y, rgb, label) => {
+    const got = pixel(x, y);
+    if (got[0] !== rgb[0] || got[1] !== rgb[1] || got[2] !== rgb[2]) {
+      problems.push(label + ' 取样 ' + got.slice(0, 3).join(',') + ' ≠ ' + rgb.join(','));
     }
+  };
+  renderHead(g, skin, 64, 128);
+  // 每个 4×4 象限放大成 64×64 硬块
+  expectColor(32, 32, [255, 0, 0], '左上象限');
+  expectColor(96, 32, [0, 255, 0], '右上象限');
+  expectColor(32, 96, [0, 0, 255], '左下象限');
+  expectColor(96, 96, [255, 255, 255], '右下象限');
+  // 象限边界硬切：x=63 与 x=64 必须是不同颜色（最近邻，不是插值糊开）
+  if (pixel(63, 32).join(',') === pixel(64, 32).join(',')) {
+    problems.push('象限边界没有硬切（2D 放大出现了插值）');
   }
-  return {ok: !problems.length, detail: problems.join('；') || '真实渲染函数通过：三面UV、透明/半透明外层、64/128与旧版皮肤、安全边距'};
+  // 画布四角铺满（没有伪 3D 的透明安全边距）
+  for (const [x, y] of [[0, 0], [127, 0], [0, 127], [127, 127]]) {
+    if (pixel(x, y)[3] !== 255) { problems.push('2D 头像画布四角透明'); break; }
+  }
+  // overlay=false：不画帽子层；默认：半透明黄正常叠在红脸上
+  renderHead(g, skin, 64, 128, false);
+  expectColor(32, 32, [255, 0, 0], 'overlay=false');
+  s.fillStyle = 'rgba(255,255,0,0.5)';
+  s.fillRect(40, 8, 8, 8);
+  renderHead(g, skin, 64, 128);
+  const hat = pixel(32, 32);
+  if (hat[0] !== 255 || hat[1] < 120 || hat[1] > 135 || hat[2] !== 0) {
+    problems.push('帽子层半透明叠加错误：' + hat.slice(0, 4).join(','));
+  }
+  // 64×32（旧版）/ 64×64 / 128 高清：UV 按宽度缩放
+  for (const [w, h] of [[64,32],[64,64],[128,64],[128,128]]) {
+    if (!isValidHeadSkin(w, h)) problems.push('拒绝合法皮肤尺寸 ' + w + 'x' + h);
+    const hd = document.createElement('canvas'); hd.width = w; hd.height = h;
+    const hdg = hd.getContext('2d'); hdg.imageSmoothingEnabled = false;
+    hdg.drawImage(skin, 0, 0, 64, 64, 0, 0, w, w);
+    // 尺寸循环只验证基础层 UV 缩放：帽子层已在上面写过半透明黄，这里用 overlay=false
+    renderHead(g, hd, w, 128, false);
+    expectColor(32, 32, [255, 0, 0], '皮肤 ' + w + 'x' + h + ' 左上象限');
+    expectColor(96, 96, [255, 255, 255], '皮肤 ' + w + 'x' + h + ' 右下象限');
+  }
+  for (const [w, h] of [[32,32],[65,65],[64,48],[96,96]]) {
+    if (isValidHeadSkin(w, h)) problems.push('接受非法皮肤尺寸 ' + w + 'x' + h);
+  }
+  return { ok: !problems.length, detail: problems.join('；') ||
+    '2D 头像渲染函数通过：正脸 UV 四象限、帽子层叠加、overlay 开关、64/128 与旧版皮肤、画布铺满、非法尺寸拒绝' };
 `;
 
+/**
+ * 标题栏（N1）：账户胶囊已移除，只留品牌标记 + Core 状态 + 3 个窗口控制。
+ */
+const TITLEBAR_NO_ACCOUNT_CHECK = `
+  const bar = document.querySelector('.title-bar');
+  if (!bar) return { ok: false, detail: '缺少标题栏 .title-bar' };
+  const problems = [];
+  if (bar.querySelector('.title-account, .title-account-avatar, .title-account-name')) {
+    problems.push('标题栏仍有账户胶囊');
+  }
+  if (bar.querySelector('.account-avatar, canvas[aria-label="玩家头像"]')) {
+    problems.push('标题栏仍渲染账户头像');
+  }
+  if (!bar.querySelector('.brand-mark')) problems.push('标题栏缺少品牌标记');
+  if (!bar.querySelector('.core-pill')) problems.push('标题栏缺少 Core 状态胶囊');
+  const windows = bar.querySelectorAll('.window-controls .window-btn');
+  if (windows.length !== 3) problems.push('标题栏窗口控制应为 3 个，实际 ' + windows.length);
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      '标题栏只有品牌标记 + Core 状态胶囊 + 3 个窗口控制，无账户胶囊/头像',
+  };
+`;
+
+/**
+ * 侧栏账户卡（N1）：一级导航之前的第一项，40×40 二维头像（圆角 8 + 轻微阴影 +
+ * 像素最近邻），账户名 + 登录类型，aria-label 含账户名与类型。
+ */
+const SIDEBAR_ACCOUNT_CHECK = `
+  ${DS_HELPERS}
+  const problems = [];
+  const rail = document.querySelector('.nav-rail');
+  if (!rail) return { ok: false, detail: '缺少侧栏 .nav-rail' };
+  const card = rail.querySelector('.nav-account');
+  if (!card) return { ok: false, detail: '侧栏缺少账户卡 .nav-account（应在侧栏第一项）' };
+  const nav = rail.querySelector('.nav-group');
+  if (nav && !(card.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+    problems.push('账户卡没有排在一级导航之前');
+  }
+  if (!rail.querySelector('.nav-group-title')) problems.push('缺少账户分类标题');
+  const avatar = card.querySelector('.account-avatar');
+  if (!avatar) problems.push('账户卡缺少头像容器 .account-avatar');
+  else {
+    const rect = avatar.getBoundingClientRect();
+    if (Math.round(rect.width) !== 40 || Math.round(rect.height) !== 40) {
+      problems.push('侧栏头像不是 40×40：' + Math.round(rect.width) + '×' + Math.round(rect.height));
+    }
+    const style = getComputedStyle(avatar);
+    if (px(style.borderRadius) !== 8) problems.push('头像圆角不是 8：' + style.borderRadius);
+    const shadow = style.boxShadow;
+    if (shadow === 'none' || !/1px/.test(shadow) || !/2px/.test(shadow)) {
+      problems.push('头像缺少轻微阴影：' + shadow);
+    }
+    const canvas = avatar.querySelector('canvas');
+    if (!canvas) problems.push('账户卡头像不是 PlayerHead 画布');
+    else if (getComputedStyle(canvas).imageRendering !== 'pixelated') {
+      problems.push('头像没有像素最近邻放大（image-rendering=' + getComputedStyle(canvas).imageRendering + '）');
+    }
+  }
+  const name = card.querySelector('.nav-account-name');
+  const kind = card.querySelector('.nav-account-kind');
+  const nameText = (name?.textContent || '').trim();
+  const kindText = (kind?.textContent || '').trim();
+  if (!nameText) problems.push('账户卡缺少账户名');
+  if (!kindText) problems.push('账户卡缺少登录类型');
+  const aria = card.getAttribute('aria-label') || '';
+  if (!aria.includes(nameText) || !aria.includes(kindText.split(' · ')[0])) {
+    problems.push('aria-label 未包含账户名 + 登录类型：' + aria);
+  }
+  if (!(card.getAttribute('title') || '').trim()) problems.push('账户卡缺少 title（折叠态悬停显示名字）');
+  const height = Math.round(card.getBoundingClientRect().height);
+  if (height % 4 !== 0) problems.push('账户卡高度不是 4 的倍数：' + height);
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      ('侧栏账户卡：一级导航之前 / 头像 40×40 圆角 8 + 轻微阴影 + 最近邻 / 名称「'
+        + nameText + '」类型「' + kindText + '」/ aria-label 完整'),
+  };
+`;
+
+/**
+ * 右键快速切换：账户卡上派发 contextmenu → 弹层列出各账户头像 + 名字 +
+ * 当前账户唯一勾选 + 管理入口；Esc 关闭。
+ */
+const SIDEBAR_ACCOUNT_MENU_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const card = document.querySelector('.nav-rail .nav-account');
+  if (!card) return { ok: false, detail: '侧栏缺少账户卡，无法验证右键切换' };
+  const rect = card.getBoundingClientRect();
+  card.dispatchEvent(new MouseEvent('contextmenu', {
+    bubbles: true, cancelable: true, button: 2,
+    clientX: Math.round(rect.right), clientY: Math.round(rect.top + rect.height / 2),
+  }));
+  await sleep(150);
+  const menu = document.querySelector('.account-menu');
+  if (!menu) return { ok: false, detail: '右键账户卡没有出现切换菜单 .account-menu' };
+  if (menu.getAttribute('role') !== 'menu') problems.push('切换菜单缺少 role=menu');
+  if (!(menu.getAttribute('aria-label') || '').includes('切换')) problems.push('切换菜单缺少 aria-label');
+  const items = [...menu.querySelectorAll('[role="menuitemradio"]')];
+  if (items.length < 1) problems.push('切换菜单没有列出任何账户');
+  for (const item of items) {
+    if (!item.querySelector('.account-avatar canvas')) problems.push('切换菜单账户行缺少头像');
+    if (!(item.querySelector('.account-menu-name')?.textContent || '').trim()) {
+      problems.push('切换菜单账户行缺少名字');
+    }
+  }
+  const checked = [...menu.querySelectorAll('[aria-checked="true"]')];
+  if (checked.length !== 1) problems.push('切换菜单里当前账户没有唯一勾选（' + checked.length + '）');
+  if (!menu.querySelector('.account-menu-item[role="menuitem"]')) problems.push('切换菜单缺少「管理账户」入口');
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  await sleep(150);
+  if (document.querySelector('.account-menu')) problems.push('Escape 没有关闭切换菜单');
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      ('右键快速切换：' + items.length + ' 个账户行（头像 + 名字 + 当前账户唯一勾选）+ 管理账户入口，Esc 可关'),
+  };
+`;
+
+/** 点击账户卡 → 账户页，且账户卡显示选中态（与一级导航同一套选中语言）。 */
+const SIDEBAR_ACCOUNT_CLICK_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const card = document.querySelector('.nav-rail .nav-account');
+  if (!card) return { ok: false, detail: '侧栏缺少账户卡' };
+  card.click();
+  await sleep(1100);
+  const title = document.querySelector('.ds-page-title');
+  if (!title || (title.textContent || '').trim() !== '账户') {
+    problems.push('点击账户卡没有进入账户页（标题=' + (title?.textContent || '') + '）');
+  }
+  const active = document.querySelector('.nav-rail .nav-account.active');
+  if (!active) problems.push('账户页上账户卡没有选中态');
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') || '点击侧栏账户卡 1 次进入账户页，账户卡显示选中态',
+  };
+`;
+
+/**
+ * 未登录态（浏览器演示 ?accounts=none）：默认皮肤 +「未登录」+「点击添加账户」，
+ * 点击直达账户页（登录/添加入口）。
+ */
+const SIDEBAR_ACCOUNT_EMPTY_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const card = document.querySelector('.nav-rail .nav-account');
+  if (!card) return { ok: false, detail: '侧栏缺少账户卡' };
+  const name = (card.querySelector('.nav-account-name')?.textContent || '').trim();
+  const kind = (card.querySelector('.nav-account-kind')?.textContent || '').trim();
+  if (name !== '未登录') problems.push('未登录态主文案不是「未登录」：' + name);
+  if (kind !== '点击添加账户') problems.push('未登录态副文案不是「点击添加账户」：' + kind);
+  const canvas = card.querySelector('.account-avatar canvas');
+  if (!canvas) problems.push('未登录态没有默认皮肤头像');
+  else {
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width, h = canvas.height;
+    if (ctx) {
+      const d = ctx.getImageData(Math.round(w / 2), Math.round(h / 2), 1, 1).data;
+      if (d[3] !== 255) problems.push('未登录态默认皮肤头像中心是透明的（没有画出默认皮肤）');
+    }
+  }
+  const aria = card.getAttribute('aria-label') || '';
+  if (!aria.includes('未登录')) problems.push('未登录态 aria-label 不完整：' + aria);
+  card.click();
+  await sleep(1100);
+  if (!document.querySelector('.accounts-layout')) {
+    problems.push('未登录时点击账户卡没有直达账户页（登录/添加入口）');
+  }
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      '未登录态：默认 Steve 皮肤 +「未登录 / 点击添加账户」，点击 1 次进入账户页',
+  };
+`;
+
+/**
+ * 窄窗口（960×620）折叠：侧栏 64、账户卡只留 40×40 头像（DOM 不渲染文字）、
+ * 一级导航只留图标、悬停名字走 title 属性。
+ */
+const SIDEBAR_COLLAPSE_CHECK = `
+  ${DS_HELPERS}
+  const problems = [];
+  const rail = document.querySelector('.nav-rail');
+  if (!rail) return { ok: false, detail: '缺少侧栏 .nav-rail' };
+  if (!rail.classList.contains('nav-compact')) problems.push('窄窗口侧栏没有折叠（缺 nav-compact）');
+  const width = Math.round(rail.getBoundingClientRect().width);
+  if (width !== 64) problems.push('折叠态侧栏宽度不是 64：' + width);
+  const card = rail.querySelector('.nav-account');
+  if (!card) problems.push('折叠态缺少账户卡');
+  else {
+    const avatar = card.querySelector('.account-avatar');
+    const rect = avatar?.getBoundingClientRect();
+    if (!rect || Math.round(rect.width) !== 40) problems.push('折叠态头像不是 40×40：' + (rect ? rect.width : '?'));
+    if (card.querySelector('.nav-account-text')) problems.push('折叠态仍渲染账户文字（应只留头像）');
+    const title = card.getAttribute('title') || '';
+    if (!title.trim()) problems.push('折叠态账户卡没有 title（悬停无法看到名字）');
+    const cardRect = card.getBoundingClientRect();
+    if (cardRect.right > width + 1) problems.push('折叠态账户卡溢出侧栏');
+  }
+  if (rail.querySelector('.nav-label')) problems.push('折叠态仍渲染一级导航文字');
+  const groupTitle = rail.querySelector('.nav-group-title');
+  if (groupTitle && getComputedStyle(groupTitle).display !== 'none') problems.push('折叠态仍显示账户分类标题');
+  if (document.documentElement.scrollWidth > window.innerWidth + 2) problems.push('960×620 出现横向溢出');
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      '窄窗口折叠：侧栏 64 / 账户卡只留 40×40 头像 + 名字走 title 悬停 / 一级导航只留图标 / 分类标题隐藏',
+  };
+`;
 
 /** 下载页考古视图：分级徽标、[已失传] 行与介绍必须都在，且失传行不许出现安装按钮。 */
 const ARCHAEOLOGY_CHECK = `
@@ -3796,7 +4040,7 @@ const CASES = [
     name: "账户页",
     checks: [
       { label: "无横向溢出", script: COMMON },
-      { label: "伪 3D 头像", script: AVATAR_CHECK },
+      { label: "2D 平面头像", script: AVATAR_CHECK },
       { label: "微软登录向导", script: ACCOUNTS_MSA_CHECK },
       { label: "对话框输入", script: DIALOG_INPUT_CHECK },
       { label: "页面骨架", script: SHELL_CHECK },
@@ -3891,8 +4135,11 @@ const CASES = [
     name: "主页布局",
     checks: [
       { label: "无横向溢出", script: COMMON },
-      { label: "伪 3D 头像", script: AVATAR_CHECK },
+      { label: "2D 平面头像", script: AVATAR_CHECK },
       { label: "账户入口唯一", script: ACCOUNT_CAPSULE_CHECK },
+      { label: "标题栏无账户胶囊", script: TITLEBAR_NO_ACCOUNT_CHECK },
+      { label: "侧栏账户卡", script: SIDEBAR_ACCOUNT_CHECK },
+      { label: "右键账户切换菜单", script: SIDEBAR_ACCOUNT_MENU_CHECK },
       { label: "皮肤渲染回归", script: SKIN_RENDER_CHECK },
       { label: "设计令牌一致", script: TOKEN_CHECK },
       { label: "页面骨架", script: SHELL_CHECK },
@@ -3904,6 +4151,15 @@ const CASES = [
       { label: "图标尺寸", script: ICON_CHECK },
       { label: "一级导航 4 项", script: NAV_IA_CHECK },
       { label: "行内操作", script: HOME_ROW_ACTIONS_CHECK },
+      { label: "账户卡点击进账户页", script: SIDEBAR_ACCOUNT_CLICK_CHECK },
+    ],
+  },
+  {
+    page: "home",
+    query: "accounts=none",
+    name: "侧栏 · 未登录",
+    checks: [
+      { label: "未登录账户卡", script: SIDEBAR_ACCOUNT_EMPTY_CHECK },
     ],
   },
   {
@@ -4116,6 +4372,14 @@ async function main() {
       "--disable-gpu",
       "--no-sandbox",
       "--hide-scrollbars",
+      // 时序类断言（下载分级提示 / 抽屉与引导的退出态 / 进度信号）依赖 rAF 与
+      // 页面定时器。Windows 上浏览器窗若被判定「被遮挡/后台」，Chromium 会把
+      // 页面标成 hidden（rAF 停、定时器节流），这些断言会假失败——真实 UI 不受影响。
+      // 这里关掉遮挡计算与后台化，保证自检可复现。
+      "--disable-features=CalculateNativeWinOcclusion",
+      "--disable-backgrounding-occluded-windows",
+      "--disable-renderer-backgrounding",
+      "--disable-background-timer-throttling",
       `--remote-debugging-port=${PORT}`,
       `--user-data-dir=${profile}`,
       `--window-size=${WIDTH},${HEIGHT}`,
@@ -4131,6 +4395,9 @@ async function main() {
     await session.send("Page.enable");
     await session.send("Runtime.enable");
     await session.send("Network.enable");
+    // 无头窗口没有真实焦点：显式模拟「页面聚焦」，:focus / 输入框断言才稳定。
+    await session.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+    await session.send("Page.bringToFront");
     await session.send("Emulation.setDeviceMetricsOverride", {
       width: WIDTH,
       height: HEIGHT,
@@ -4142,6 +4409,7 @@ async function main() {
       const consoleBase = session.consoleErrors.length;
       const lang = item.lang ?? DEFAULT_LANG;
       const query = item.query ? `&${item.query}` : "";
+      await session.send("Page.bringToFront");
       await session.send("Page.navigate", { url: `${BASE}/?page=${item.page}${query}&lang=${lang}` });
       await sleep(1500);
       console.log(`\n[${item.name}] ?page=${item.page}${query}&lang=${lang}`);
@@ -4171,6 +4439,28 @@ async function main() {
     await sleep(400);
     await runCheck(session, "减少动效归零", REDUCED_MOTION_CHECK);
     await session.send("Emulation.setEmulatedMedia", { features: [] });
+
+    // -------------------------------------------------------------------------
+    //  窄窗口（960×620）折叠：侧栏 64，账户卡只留 40×40 头像
+    //  窗口尺寸变化走真实 matchMedia 监听（App 的 useNarrowWindow），不是 CSS 假折叠。
+    // -------------------------------------------------------------------------
+    console.log("\n[窄窗折叠] ?page=home 960×620");
+    await session.send("Emulation.setDeviceMetricsOverride", {
+      width: 960,
+      height: 620,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await session.send("Page.navigate", { url: `${BASE}/?page=home&lang=${DEFAULT_LANG}` });
+    await sleep(1800);
+    await runCheck(session, "960×620 折叠侧栏只留头像", SIDEBAR_COLLAPSE_CHECK);
+    // 恢复标准视口，避免影响后续「全站控制台 / 404」的收尾读数
+    await session.send("Emulation.setDeviceMetricsOverride", {
+      width: WIDTH,
+      height: HEIGHT,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
 
     // -------------------------------------------------------------------------
     //  全站控制台 + 静态资源 404

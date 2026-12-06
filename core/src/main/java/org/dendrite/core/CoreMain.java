@@ -133,10 +133,10 @@ public final class CoreMain {
                             ? "未配置（微软登录不可用）"
                             : "已配置（来源 " + launcherConfig.microsoftClientIdSource() + "）");
 
-            // 实例：首次运行按已安装版本自动补齐，让"有版本就能玩"成立
+            // 实例：扫描优先（P0-B）。磁盘 versions/ 里的每个目录会直接出现在列表里，
+            // 不再在启动时批量 seed 成 instances.json 条目——叠加层只存用户真正改过的配置。
             org.dendrite.core.instance.InstanceStore instanceStore =
                     org.dendrite.core.instance.InstanceStore.open(configDir.root());
-            instanceStore.seedFromVersions(game);
 
             CoreServiceImpl coreService =
                     new CoreServiceImpl(javaDiscovery, configDir, game, launcherConfig, CORE_VERSION);
@@ -212,4 +212,3 @@ public final class CoreMain {
         }
     }
 }
-

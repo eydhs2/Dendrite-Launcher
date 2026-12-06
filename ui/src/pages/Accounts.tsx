@@ -20,7 +20,14 @@ import {
 import { Icon } from "../icons";
 import { navigate } from "../nav";
 import { useStore } from "../state/store";
-import { EmptyState as DesignEmptyState, PageShell, LoadingState, SectionHeader } from "../design";
+import {
+  ACCOUNT_ROW_AVATAR_SIZE,
+  AccountAvatar,
+  EmptyState as DesignEmptyState,
+  PageShell,
+  LoadingState,
+  SectionHeader,
+} from "../design";
 import {
   Badge,
   Button,
@@ -31,7 +38,6 @@ import {
   useDialog,
   useSnackbar,
 } from "../ui";
-import { PlayerHead } from "../PlayerHead";
 import { t, type MessageKey } from "../i18n";
 
 /**
@@ -688,7 +694,7 @@ function AccountRow({
   return (
     <div className={`account-row${account.isActive ? " active" : ""}`}>
       <span className="account-row-avatar">
-        <PlayerHead size={40} skinUrl={account.skinUrl} />
+        <AccountAvatar account={account} size={ACCOUNT_ROW_AVATAR_SIZE} />
       </span>
       <span className="account-row-main">
         <span className="account-row-name">
