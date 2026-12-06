@@ -5,9 +5,16 @@ import {
   installModpack,
   listGameVersions,
   listModVersions,
+  loadGameVersions,
   loaderLabel,
+  peekGameVersions,
+  readDownloadSourcePreference,
+  revealPath,
   searchMods,
+  writeDownloadSourcePreference,
+  type DownloadSourcePreference,
   type GameVersion,
+  type GameVersionList,
   type Instance,
   type ModProject,
   type ModVersion,
@@ -95,12 +102,55 @@ export default function Download() {
 
 type Scope = "release" | "all" | "archaeology";
 
+/** 首屏超过 1.2s → 「正在从镜像/官方获取」；超过 8s → 「仍在尝试另一条线路」。 */
+const SLOW_HINT_MS = 1200;
+const FALLBACK_HINT_MS = 8000;
+
+/**
+ * 分级加载提示（0 常规 / 1 慢 / 2 异常慢）。
+ *
+ * 为什么不是一颗转圈：第一次拉清单（无缓存）在坏网络或镜像超时下可能要十几秒，
+ * 静止的骨架屏会让人以为卡死。分级文案说明「慢在哪、之后会走缓存」；
+ * Core 侧（task-19）已改成镜像/官方竞速 + 磁盘缓存，所以是"首慢后快"。
+ */
+function useSlowTier(active: boolean): 0 | 1 | 2 {
+  const [tier, setTier] = useState<0 | 1 | 2>(0);
+  useEffect(() => {
+    if (!active) {
+      setTier(0);
+      return;
+    }
+    setTier(0);
+    const slow = window.setTimeout(() => setTier(1), SLOW_HINT_MS);
+    const stuck = window.setTimeout(() => setTier(2), FALLBACK_HINT_MS);
+    return () => {
+      window.clearTimeout(slow);
+      window.clearTimeout(stuck);
+    };
+  }, [active]);
+  return tier;
+}
+
+/** 清单来源 → 人话；未知来源原样显示（不隐藏信息）。 */
+function sourceLabelOf(fetchedFrom: string): string {
+  if (fetchedFrom === "" || fetchedFrom === "cache") return t("download.cacheBadgeNoAge");
+  if (fetchedFrom === "bmclapi") return t("download.bmclapiMirror");
+  if (fetchedFrom === "mojang") return t("download.officialList");
+  return fetchedFrom;
+}
+
+/** 缓存年龄：Core 给的是"写缓存时刻"，换算成「刚刚 / N 分钟前 / N 小时前」。 */
+function cacheAgeLabel(list: GameVersionList): string {
+  if (!list.cachedAtMs) return t("download.cacheBadgeNoAge");
+  const minutes = Math.floor(Math.max(0, Date.now() - list.cachedAtMs) / 60000);
+  if (minutes < 1) return t("download.cacheBadgeJustNow");
+  if (minutes < 60) return t("download.cacheBadgeMinutesAgo", { minutes });
+  return t("download.cacheBadgeHoursAgo", { hours: Math.floor(minutes / 60) });
+}
+
 function GameTab() {
-  const { instances } = useStore();
-  const [versions, setVersions] = useState<GameVersion[] | null>(null);
-  const [source, setSource] = useState("");
-  const [loadError, setLoadError] = useState("");
-  const [attempt, setAttempt] = useState(0);
+  const { instances, core } = useStore();
+  const notify = useSnackbar();
 
   /**
    * 清单口径：正式版 / 含快照与旧版 / 考古版本。
@@ -113,31 +163,59 @@ function GameTab() {
   const [query, setQuery] = useState("");
   const includeSnapshots = scope !== "release";
 
+  /**
+   * 清单状态：
+   *   list    —— 已渲染的数据（首帧来自内存缓存：切页回来不闪白）
+   *   error   —— 本次刷新失败；list 还在时降级为黄色提示条，不清空已有列表
+   *   loading —— 后台请求进行中（有数据时只表现为工具栏上的刷新按钮转圈）
+   */
+  const [list, setList] = useState<GameVersionList | null>(() => peekGameVersions(false, 0) ?? null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(list === null);
+  /** seq 变更 = 重新拉一次；force = 穿透 Core 磁盘缓存（重试/手动刷新/like） */
+  const [reload, setReload] = useState({ seq: 0, force: false });
+  const [sourcePreference, setSourcePreference] = useState<DownloadSourcePreference>(
+    readDownloadSourcePreference,
+  );
+
+  const requestReload = useCallback((force: boolean) => {
+    setReload((current) => ({ seq: current.seq + 1, force }));
+  }, []);
+
   useEffect(() => {
     let alive = true;
-    setVersions(null);
-    setLoadError("");
-    void listGameVersions(includeSnapshots, 0)
-      .then(([list, fetchedFrom]) => {
+    // 先用内存缓存铺首帧；只有同口径数据才用（切「含快照」时不能拿正式版清单充数）
+    setList(peekGameVersions(includeSnapshots, 0) ?? null);
+    setError("");
+    setLoading(true);
+    void loadGameVersions(includeSnapshots, 0, { force: reload.force })
+      .then((next) => {
         if (!alive) return;
-        setVersions(list);
-        setSource(fetchedFrom);
+        setList(next);
       })
-      .catch((error) => {
+      .catch((reason) => {
         if (!alive) return;
-        setLoadError(String(error));
-        setVersions([]);
+        setError(String(reason));
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
       });
     return () => {
       alive = false;
     };
-  }, [includeSnapshots, attempt]);
+    // reload.force 由 seq 变化带入；把它列进依赖会导致 effect 重跑两遍
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [includeSnapshots, reload.seq]);
+
+  const slowTier = useSlowTier(loading && list === null);
 
   const filtered = useMemo(() => {
-    if (!versions) return [];
+    if (!list) return [];
     // 考古视图只保留带分级标签的条目（含失传条目）
     const scoped =
-      scope === "archaeology" ? versions.filter((version) => version.era !== "") : versions;
+      scope === "archaeology"
+        ? list.versions.filter((version) => version.era !== "")
+        : list.versions;
     const keyword = query.trim().toLowerCase();
     if (!keyword) return scoped;
     return scoped.filter(
@@ -146,7 +224,7 @@ function GameTab() {
         version.eraLabel.toLowerCase().includes(keyword) ||
         version.notes.toLowerCase().includes(keyword),
     );
-  }, [versions, query, scope]);
+  }, [list, query, scope]);
 
   const installedVersions = useMemo(
     () => new Set(instances.map((instance) => instance.gameVersion)),
@@ -164,7 +242,25 @@ function GameTab() {
     navigate({ page: "install" });
   };
 
-  const sourceLabel = source === "bmclapi" ? t("download.bmclapiMirror") : t("download.officialList");
+  /** 「打开日志」：Core 的日志目录 = 配置目录下的 logs/（Core 启动时创建）。 */
+  const openLogs = () => {
+    const root = core?.configRoot ?? "";
+    if (root === "") {
+      notify(t("download.logsDirectoryUnavailable"), "error");
+      return;
+    }
+    const logsDir = `${root.replace(/[\\/]+$/, "")}\\logs`;
+    void revealPath(logsDir)
+      .then(() => notify(t("download.logsDirectoryOpened")))
+      .catch((reason) => notify(String(reason), "error"));
+  };
+
+  /** 切换下载源：记住偏好并立刻强制重拉（"镜像不行就走官方"的可操作出口）。 */
+  const switchSource = (next: DownloadSourcePreference) => {
+    setSourcePreference(next);
+    writeDownloadSourcePreference(next);
+    requestReload(true);
+  };
 
   const resetFilters = () => {
     setQuery("");
@@ -175,11 +271,33 @@ function GameTab() {
     <>
       <SectionHeader
         title={t("download.versionList")}
-        count={versions === null ? "…" : filtered.length}
+        count={list === null ? (error === "" ? "…" : "—") : filtered.length}
         subtitle={
           scope === "archaeology"
             ? t("download.groupedByEraLostBuilds")
             : t("download.sortedByReleaseDateClick")
+        }
+        actions={
+          list !== null ? (
+            <div className="download-list-meta">
+              {list.fromCache && (
+                <span
+                  className="chip download-cache-badge"
+                  title={t("download.cacheBadgeHint")}
+                >
+                  {cacheAgeLabel(list)}
+                </span>
+              )}
+              <Button
+                variant="text"
+                icon="refresh"
+                loading={loading}
+                onClick={() => requestReload(true)}
+              >
+                {t("download.refreshVersionList")}
+              </Button>
+            </div>
+          ) : undefined
         }
       />
 
@@ -203,20 +321,75 @@ function GameTab() {
           />
         </label>
         <span className="library-meta">
-          {versions === null ? t("download.loadingList") : t("download.listSource", { sourceLabel: sourceLabel })}
+          {list === null
+            ? error === ""
+              ? t("download.loadingList")
+              : t("download.listUnavailable")
+            : t("download.listSource", { sourceLabel: sourceLabelOf(list.fetchedFrom) })}
         </span>
       </div>
 
-      {loadError !== "" ? (
+      {error !== "" && list !== null && (
+        <div className="banner banner-warning download-refresh-error">
+          <Icon name="info" size={16} />
+          <span>{t("download.refreshFailedKeepOld")}</span>
+          <button type="button" className="btn btn-text" onClick={() => requestReload(true)}>
+            {t("common.retry")}
+          </button>
+        </div>
+      )}
+
+      {error !== "" && list === null ? (
         <ErrorState
           title={t("download.couldnTLoadTheVersion")}
           message={t("download.noVersionDataFromThe")}
-          detail={loadError}
-          onRetry={() => setAttempt((value) => value + 1)}
+          detail={error}
+          onRetry={() => requestReload(true)}
           retryLabel={t("download.reload")}
+          action={
+            <div className="download-recovery">
+              <span className="download-recovery-label">{t("download.downloadSource")}</span>
+              <Segmented<DownloadSourcePreference>
+                value={sourcePreference}
+                onChange={switchSource}
+                options={[
+                  { value: "mirror", label: t("download.sourceMirror") },
+                  { value: "official", label: t("download.sourceOfficial") },
+                ]}
+              />
+              <button
+                type="button"
+                className="btn btn-text"
+                onClick={openLogs}
+                title={t("download.openCoreLogsHint")}
+              >
+                <Icon name="terminal" size={16} />
+                {t("download.openCoreLogs")}
+              </button>
+            </div>
+          }
         />
-      ) : versions === null ? (
-        <LoadingState label={t("download.loadingVersionList")} rows={4} />
+      ) : list === null ? (
+        <LoadingState
+          label={
+            slowTier === 2
+              ? t("download.fetchingStillTrying")
+              : slowTier === 1
+                ? t("download.fetchingFromMirrors")
+                : t("download.loadingVersionList")
+          }
+          rows={6}
+        />
+      ) : list.versions.length === 0 ? (
+        <EmptyState
+          title={t("download.couldnTLoadTheVersion")}
+          description={t("download.emptyManifest")}
+          action={
+            <Button variant="outlined" icon="refresh" onClick={() => requestReload(true)}>
+              {t("download.reload")}
+            </Button>
+          }
+        />
       ) : filtered.length === 0 ? (
         <EmptyState
           title={t("download.noMatchingVersions")}
@@ -297,7 +470,10 @@ function GameTab() {
           ))}
 
           <div className="version-table-foot">
-            {t("download.listSourceVersions", { sourceLabel: sourceLabel, length: filtered.length })}
+            {t("download.listSourceVersions", {
+              sourceLabel: sourceLabelOf(list.fetchedFrom),
+              length: filtered.length,
+            })}
             {filtered.length > 160 ? t("download.showingFirst160SearchTo") : ""}
           </div>
         </div>

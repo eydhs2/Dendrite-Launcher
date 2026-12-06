@@ -3,7 +3,7 @@ package org.dendrite.core.install;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import org.dendrite.core.download.NetworkPolicy;
+import org.dendrite.core.download.SharedHttp;
 import org.dendrite.core.fs.GameDirectory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -81,10 +81,7 @@ public final class LiteLoaderInstaller {
 
     LiteLoaderInstaller(Path gameRoot) {
         this.gameRoot = gameRoot;
-        this.client = NetworkPolicy.newClientBuilder()
-                .connectTimeout(Duration.ofSeconds(20))
-                .followRedirects(HttpClient.Redirect.NORMAL)
-                .build();
+        this.client = SharedHttp.client();
     }
 
     /** 该加载器 id 是否归本安装器管。 */

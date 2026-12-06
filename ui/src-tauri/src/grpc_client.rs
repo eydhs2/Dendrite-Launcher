@@ -288,15 +288,19 @@ impl CoreClient {
     }
 
     /// 列出可安装的原版游戏版本（BMCLAPI 镜像优先）。
+    ///
+    /// `force_refresh = true` 会穿透 Core 的磁盘缓存强制联网（前端「刷新」按钮）。
     pub async fn list_game_versions(
         &self,
         include_snapshots: bool,
         limit: i32,
+        force_refresh: bool,
     ) -> Result<proto::ListGameVersionsResponse, String> {
         let mut client = InstallServiceClient::new(self.channel.clone());
         let request = proto::ListGameVersionsRequest {
             include_snapshots,
             limit,
+            force_refresh,
         };
         client
             .list_game_versions(self.with_token(request))
@@ -355,12 +359,14 @@ impl CoreClient {
         minecraft_version: String,
         loader: proto::LoaderKind,
         include_snapshots: bool,
+        force_refresh: bool,
     ) -> Result<proto::ListLoaderVersionsResponse, String> {
         let mut client = InstallServiceClient::new(self.channel.clone());
         let request = proto::ListLoaderVersionsRequest {
             minecraft_version,
             loader: loader as i32,
             include_snapshots,
+            force_refresh,
         };
         client
             .list_loader_versions(self.with_token(request))
@@ -379,6 +385,7 @@ impl CoreClient {
             minecraft_version,
             loader: proto::LoaderKind::Fabric as i32,
             include_snapshots: false,
+            force_refresh: false,
         };
         client
             .list_loader_versions(self.with_token(request))

@@ -10,6 +10,7 @@ import org.dendrite.core.download.DownloadSpec;
 import org.dendrite.core.download.MirrorRules;
 import org.dendrite.core.download.NetworkPolicy;
 import org.dendrite.core.download.ResumableDownloader;
+import org.dendrite.core.download.SharedHttp;
 import org.dendrite.core.fs.GameDirectory;
 import org.dendrite.proto.v1.DownloadSource;
 import org.dendrite.proto.v1.FileTransferProgress;
@@ -231,10 +232,8 @@ public final class GitHubReleaseInstaller {
         this.mirrors = mirrors;
         this.downloader = downloader;
         this.game = game;
-        this.http = NetworkPolicy.newClientBuilder()
-                .followRedirects(HttpClient.Redirect.NORMAL)
-                .connectTimeout(Duration.ofSeconds(20))
-                .build();
+        // 共享长生命周期客户端：GitHub API 的 TLS 建连不便宜，复用连接池
+        this.http = SharedHttp.client();
     }
 
     // ------------------------------------------------------------------

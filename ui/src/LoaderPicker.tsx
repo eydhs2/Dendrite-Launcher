@@ -1,5 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { listLoaderVersions, listLoaders, type LoaderDescriptor, type LoaderVersion } from "./api";
+import {
+  listLoaderVersions,
+  listLoaders,
+  peekLoaderVersions,
+  type LoaderDescriptor,
+  type LoaderVersion,
+} from "./api";
 import { peek } from "./cache";
 import { Icon } from "./icons";
 import { Select, Skeleton } from "./ui";
@@ -7,8 +13,8 @@ import { t } from "./i18n";
 
 /** 一个加载器在当前 MC 版本下的可用性。 */
 interface Availability {
-  /** 探测是否完成 */
-  checked: boolean;
+  /** 这份结果是哪个 MC 版本探测出来的（切换版本后旧结果不能冒充新结果） */
+  checkedFor: string;
   /** 可用版本（空 = 这个 MC 版本没有它的版本） */
   versions: LoaderVersion[];
   /** 探测失败原因（网络问题等），仅用于展示 */
@@ -48,23 +54,30 @@ export function useLoaderAvailability(minecraftVersion: string) {
     if (!catalog || !minecraftVersion) return;
     let alive = true;
     const probe = catalog.filter((loader) => loader.installImplemented && loader.id !== "vanilla");
+    // 「每次进页面都重新识别」的解药：内存缓存先同步铺上（peek），再让后台请求刷新。
+    // 没有缓存也不清空已有列表——继续显示「检测中…」，不会整块白屏。
+    setAvailability((current) => {
+      const next = { ...current };
+      for (const loader of probe) {
+        const cached = peekLoaderVersions(minecraftVersion, loader.id);
+        if (cached) next[loader.id] = { checkedFor: minecraftVersion, versions: cached };
+      }
+      return next;
+    });
     for (const loader of probe) {
-      setAvailability((current) =>
-        current[loader.id] ? current : { ...current, [loader.id]: { checked: false, versions: [] } },
-      );
       void listLoaderVersions(minecraftVersion, loader.id, attempt > 0)
         .then((versions) => {
           if (!alive) return;
           setAvailability((current) => ({
             ...current,
-            [loader.id]: { checked: true, versions },
+            [loader.id]: { checkedFor: minecraftVersion, versions },
           }));
         })
         .catch((error) => {
           if (!alive) return;
           setAvailability((current) => ({
             ...current,
-            [loader.id]: { checked: true, versions: [], error: String(error) },
+            [loader.id]: { checkedFor: minecraftVersion, versions: [], error: String(error) },
           }));
         });
     }
@@ -77,28 +90,33 @@ export function useLoaderAvailability(minecraftVersion: string) {
   const options = useMemo(() => {
     if (!catalog) return [];
     return catalog.map((loader) => {
-      const state = availability[loader.id];
       const isVanilla = loader.id === "vanilla";
-      const supported = isVanilla ? true : (state?.checked ?? false) && state!.versions.length > 0;
+      const state = availability[loader.id];
+      // 只认「当前 MC 版本」的结果；否则用内存缓存垫着（同步、不触发请求）
+      const fresh = state?.checkedFor === minecraftVersion ? state : undefined;
+      const cached = minecraftVersion ? peekLoaderVersions(minecraftVersion, loader.id) : undefined;
+      const versions = fresh?.versions ?? cached ?? [];
+      const checked = isVanilla || Boolean(fresh) || cached !== undefined;
+      const supported = isVanilla || (checked && versions.length > 0);
       return {
         descriptor: loader,
-        versions: state?.versions ?? [],
-        checked: isVanilla || (state?.checked ?? false),
+        versions,
+        checked,
         supported,
-        error: state?.error,
+        error: fresh?.error,
         /** 不能选的原因（直接展示给用户） */
         reason: isVanilla
           ? ""
           : !loader.installImplemented
             ? t("loader.listedButAutomaticInstallIsn")
-            : state?.error
-              ? t("loader.checkFailed", { error: state.error })
-              : state?.checked && state.versions.length === 0
+            : fresh?.error
+              ? t("loader.checkFailed", { error: fresh.error })
+              : checked && versions.length === 0
                 ? t("loader.hasNoBuildsForThis", { displayName: loader.displayName })
                 : "",
       };
     });
-  }, [catalog, availability]);
+  }, [catalog, availability, minecraftVersion]);
 
   const retry = () => {
     setAvailability({});

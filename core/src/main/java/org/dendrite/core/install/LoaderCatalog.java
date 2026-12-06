@@ -212,6 +212,26 @@ public final class LoaderCatalog {
         return null;
     }
 
+    /**
+     * 按协议枚举取短 id（缓存键、规则匹配都用它）。
+     *
+     * <p>没有收录的枚举值返回稳定的兜底名（小写、去掉 {@code loader_kind_} 前缀），
+     * 这样缓存文件名不会因为"未收录"而漂移。
+     *
+     * @param kind 协议枚举
+     * @return 形如 {@code fabric} / {@code neoforge}；{@code null} 返回空串
+     */
+    public static String idOf(LoaderKind kind) {
+        if (kind == null) {
+            return "";
+        }
+        Descriptor descriptor = byKind(kind);
+        if (descriptor != null) {
+            return descriptor.id();
+        }
+        return kind.name().toLowerCase(java.util.Locale.ROOT).replace("loader_kind_", "");
+    }
+
     /** 已实现自动安装的加载器。 */
     public static List<Descriptor> implemented() {
         return LOADERS.stream().filter(Descriptor::implemented).toList();

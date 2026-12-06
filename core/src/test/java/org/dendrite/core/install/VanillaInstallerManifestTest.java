@@ -92,4 +92,26 @@ class VanillaInstallerManifestTest {
         }
         assertTrue(thrown, "损坏的清单必须抛异常而不是返回空列表");
     }
+
+    @Test
+    void keepsRawManifestForDiskCache() {
+        VanillaInstaller.GameVersionList list =
+                VanillaInstaller.parseManifest(MANIFEST, true, 0,
+                        "https://bmclapi2.bangbang93.com/mc/game/version_manifest_v2.json");
+        assertEquals(MANIFEST, list.rawJson(), "原始清单要随解析结果一起带出（磁盘缓存需要）");
+    }
+
+    @Test
+    void filtersCompleteManifestByRequest() {
+        VanillaInstaller.GameVersionList complete =
+                VanillaInstaller.parseManifest(MANIFEST, true, 0,
+                        "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json");
+
+        assertEquals(4, complete.versions().size());
+        assertEquals(2, VanillaInstaller.filterVersions(complete.versions(), false, 0).size());
+        assertEquals(3, VanillaInstaller.filterVersions(complete.versions(), true, 3).size());
+        assertTrue(VanillaInstaller.filterVersions(complete.versions(), true, 0)
+                .stream().anyMatch(version -> "old_beta".equals(version.type())));
+        assertTrue(VanillaInstaller.filterVersions(java.util.List.of(), false, 0).isEmpty());
+    }
 }

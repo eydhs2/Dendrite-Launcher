@@ -207,10 +207,6 @@
   min-width: 220px;
 }
 
-.chip-wrap-right {
-  justify-content: flex-end;
-}
-
 /* 危险操作：单独分区，卡片描边带一点 warning 语义，但仍是一张 1px 卡 */
 .settings-danger .ds-section-header {
   margin-bottom: var(--ds-space-3);

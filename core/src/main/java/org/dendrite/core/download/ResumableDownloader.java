@@ -103,8 +103,9 @@ public final class ResumableDownloader implements AutoCloseable {
         this.http = NetworkPolicy.newClientBuilder()
                 .version(HttpClient.Version.HTTP_1_1) // 镜像站对 HTTP/1.1 支持最稳
                 .followRedirects(HttpClient.Redirect.NORMAL)
-                // 连接超时不宜过长：坏镜像会让每个文件白等一次，8s 是体验与容错的折中
-                .connectTimeout(Duration.ofSeconds(8))
+                // 连接超时不宜过长：坏镜像会让每个文件白等一次（4s = 与元数据层一致）。
+                // 另有按 host 的连续失败熔断，坏镜像最多白等两次就会被降级到候选末尾。
+                .connectTimeout(Duration.ofSeconds(4))
                 .build();
         // Java 21 虚拟线程：阻塞式读流不占用平台线程
         this.chunkExecutor = Executors.newThreadPerTaskExecutor(

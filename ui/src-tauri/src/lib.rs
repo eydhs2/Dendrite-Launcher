@@ -891,6 +891,7 @@ async fn list_loader_versions(
     minecraft_version: String,
     loader: String,
     include_snapshots: Option<bool>,
+    force_refresh: Option<bool>,
 ) -> Result<Vec<LoaderVersionDto>, String> {
     let client = session(&state).await?;
     let response = client
@@ -898,6 +899,7 @@ async fn list_loader_versions(
             minecraft_version,
             loader_kind_from_name(&loader),
             include_snapshots.unwrap_or(false),
+            force_refresh.unwrap_or(false),
         )
         .await?;
     Ok(response
@@ -2162,15 +2164,24 @@ pub struct GameVersionDto {
     pub java_major: i32,
 }
 /// 列出可安装的原版版本（来自官方清单，BMCLAPI 镜像优先）。
+///
+/// 返回 `[versions, fetchedFrom, cachedAtMs]`：
+/// - `fetchedFrom == "cache"` 表示命中 Core 磁盘缓存；
+/// - `cachedAtMs` 是缓存写入时刻（epoch ms），实时拉取时=本次写入时刻。
 #[tauri::command]
 async fn list_game_versions(
     state: State<'_, AppState>,
     include_snapshots: Option<bool>,
     limit: Option<i32>,
-) -> Result<(Vec<GameVersionDto>, String), String> {
+    force_refresh: Option<bool>,
+) -> Result<(Vec<GameVersionDto>, String, i64), String> {
     let client = session(&state).await?;
     let response = client
-        .list_game_versions(include_snapshots.unwrap_or(false), limit.unwrap_or(0))
+        .list_game_versions(
+            include_snapshots.unwrap_or(false),
+            limit.unwrap_or(0),
+            force_refresh.unwrap_or(false),
+        )
         .await?;
     let versions = response
         .versions
@@ -2191,7 +2202,7 @@ async fn list_game_versions(
             java_major: version.java_major,
         })
         .collect();
-    Ok((versions, response.fetched_from))
+    Ok((versions, response.fetched_from, response.cached_at_ms))
 }
 /// 把安装进度流转发给前端 Channel（原版 / 加载器 / 模组共用一份逻辑）。
 fn spawn_install_stream(

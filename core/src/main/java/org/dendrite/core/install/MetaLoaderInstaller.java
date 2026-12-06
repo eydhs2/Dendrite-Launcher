@@ -6,9 +6,10 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.dendrite.core.download.DownloadResult;
 import org.dendrite.core.download.DownloadSpec;
+import org.dendrite.core.download.MetaRace;
 import org.dendrite.core.download.MirrorRules;
-import org.dendrite.core.download.NetworkPolicy;
 import org.dendrite.core.download.ResumableDownloader;
+import org.dendrite.core.download.SharedHttp;
 import org.dendrite.core.fs.GameDirectory;
 import org.dendrite.core.launch.OsRules;
 import org.dendrite.proto.v1.DownloadSource;
@@ -22,10 +23,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -171,7 +168,6 @@ public final class MetaLoaderInstaller {
 
     private final MirrorRules mirrors;
     private final ResumableDownloader downloader;
-    private final HttpClient http;
     private final GameDirectory game;
 
     public MetaLoaderInstaller(MirrorRules mirrors, ResumableDownloader downloader,
@@ -179,10 +175,6 @@ public final class MetaLoaderInstaller {
         this.mirrors = mirrors;
         this.downloader = downloader;
         this.game = game;
-        this.http = NetworkPolicy.newClientBuilder()
-                .followRedirects(HttpClient.Redirect.NORMAL)
-                .connectTimeout(Duration.ofSeconds(15))
-                .build();
     }
 
     /** 安装参数。 */
@@ -217,11 +209,35 @@ public final class MetaLoaderInstaller {
     public List<LoaderVersion> listLoaderVersions(Flavor flavor, String minecraftVersion,
                                                   boolean includeSnapshots,
                                                   MirrorRules.Mode mirrorMode) throws IOException {
-        JsonArray array = fetchLoaderVersionArray(flavor, minecraftVersion, mirrorMode);
-        List<LoaderVersion> versions = parseLoaderVersions(flavor, array, includeSnapshots);
-        LOG.info("{} loader 版本：MC {} 共 {} 个可选（原始 {}）",
-                flavor.displayName(), minecraftVersion, versions.size(), array.size());
-        return versions;
+        return fetchLoaderVersionList(flavor, minecraftVersion, includeSnapshots, mirrorMode)
+                .versions();
+    }
+
+    /**
+     * 版本列表 + 实际命中的来源地址。
+     *
+     * <p>来源要带出来：镜像与官方是并行的，调用方（缓存层/协议）需要知道这次数据
+     * 到底来自哪，才能如实标记并落盘。
+     */
+    public record LoaderVersionList(List<LoaderVersion> versions, String sourceUrl) {
+        public LoaderVersionList {
+            versions = versions == null ? List.of() : List.copyOf(versions);
+            sourceUrl = sourceUrl == null ? "" : sourceUrl;
+        }
+    }
+
+    /** 列出可选版本（含来源信息）。 */
+    public LoaderVersionList fetchLoaderVersionList(Flavor flavor, String minecraftVersion,
+                                                    boolean includeSnapshots,
+                                                    MirrorRules.Mode mirrorMode) throws IOException {
+        MetaRace.Outcome<JsonArray> outcome =
+                fetchLoaderVersionArray(flavor, minecraftVersion, mirrorMode);
+        List<LoaderVersion> versions =
+                parseLoaderVersions(flavor, outcome.value(), includeSnapshots);
+        LOG.info("{} loader 版本：MC {} 共 {} 个可选（原始 {}，来源 {}）",
+                flavor.displayName(), minecraftVersion, versions.size(),
+                outcome.value().size(), outcome.sourceUrl());
+        return new LoaderVersionList(versions, outcome.sourceUrl());
     }
 
     /**
@@ -288,7 +304,8 @@ public final class MetaLoaderInstaller {
         emit.accept(stage(InstallStage.INSTALL_STAGE_RESOLVING, 0.02,
                 "正在获取 " + name + " Loader 版本列表…"));
 
-        JsonArray array = fetchLoaderVersionArray(flavor, params.minecraftVersion(), params.mirrorMode());
+        JsonArray array = fetchLoaderVersionArray(flavor, params.minecraftVersion(),
+                params.mirrorMode()).value();
         String loaderVersion = params.loaderVersion();
         Map<String, LibMeta> checksums = new HashMap<>();
 
@@ -513,41 +530,45 @@ public final class MetaLoaderInstaller {
     // ------------------------------------------------------------------
     //  元数据获取
     // ------------------------------------------------------------------
-    private JsonArray fetchLoaderVersionArray(Flavor flavor, String minecraftVersion,
-                                              MirrorRules.Mode mode) throws IOException {
+    /**
+     * 拉取加载器版本数组：镜像与官方**并行竞速**，先给出合法非空数组者胜。
+     *
+     * <p>把"合法性"放在竞速的 fetcher 里：镜像可能返回 200 的错误页/空数组，
+     * 那种情况必须算失败，否则会以"0 个版本"的样子赢下竞速。
+     */
+    private MetaRace.Outcome<JsonArray> fetchLoaderVersionArray(Flavor flavor, String minecraftVersion,
+                                                                MirrorRules.Mode mode) throws IOException {
         String official = flavor.metaBase + "/versions/loader/" + minecraftVersion;
-        for (String candidate : mirrors.resolve(official, mode)) {
-            try {
+        try {
+            return MetaRace.first(mirrors.resolve(official, mode), candidate -> {
                 JsonElement parsed = JsonParser.parseString(fetchText(candidate));
-                if (parsed.isJsonArray() && !parsed.getAsJsonArray().isEmpty()) {
-                    return parsed.getAsJsonArray();
+                if (!parsed.isJsonArray() || parsed.getAsJsonArray().isEmpty()) {
+                    throw new IOException("不是非空版本数组 @" + candidate);
                 }
-            } catch (RuntimeException e) {
-                LOG.warn("{} 版本列表源失败 {}：{}", flavor.displayName(), candidate, e.toString());
-            }
+                return parsed.getAsJsonArray();
+            });
+        } catch (IOException e) {
+            throw new IOException("无法获取 " + flavor.displayName() + " loader 版本列表（MC "
+                    + minecraftVersion + "）", e);
         }
-        throw new IOException("无法获取 " + flavor.displayName() + " loader 版本列表（MC "
-                + minecraftVersion + "）");
     }
 
     private JsonObject fetchProfile(Flavor flavor, String minecraftVersion, String loaderVersion,
                                     MirrorRules.Mode mode) throws IOException {
         String official = flavor.metaBase + "/versions/loader/" + minecraftVersion + "/"
                 + loaderVersion + "/profile/json";
-        RuntimeException last = null;
-        for (String candidate : mirrors.resolve(official, mode)) {
-            try {
+        try {
+            return MetaRace.first(mirrors.resolve(official, mode), candidate -> {
                 JsonElement parsed = JsonParser.parseString(fetchText(candidate));
-                if (parsed.isJsonObject()) {
-                    return parsed.getAsJsonObject();
+                if (!parsed.isJsonObject()) {
+                    throw new IOException("profile 不是 JSON 对象 @" + candidate);
                 }
-            } catch (RuntimeException e) {
-                last = e;
-                LOG.warn("{} profile 源失败 {}：{}", flavor.displayName(), candidate, e.toString());
-            }
+                return parsed.getAsJsonObject();
+            }).value();
+        } catch (IOException e) {
+            throw new IOException("无法获取 " + flavor.displayName() + " profile（"
+                    + minecraftVersion + " / " + loaderVersion + "）", e);
         }
-        throw new IOException("无法获取 " + flavor.displayName() + " profile（" + minecraftVersion
-                + " / " + loaderVersion + "）", last);
     }
 
     /** 按口味挑一个推荐版本：优先稳定版，其次列表里的第一个。 */
@@ -719,23 +740,10 @@ public final class MetaLoaderInstaller {
     }
 
     private String fetchText(String url) {
-        HttpRequest request = HttpRequest.newBuilder(URI.create(url))
-                .header("User-Agent", "DendriteLauncher")
-                .timeout(Duration.ofSeconds(60))
-                .GET()
-                .build();
         try {
-            HttpResponse<String> response = http.send(
-                    request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            if (response.statusCode() / 100 != 2) {
-                throw new IllegalStateException("HTTP " + response.statusCode() + " @" + url);
-            }
-            return response.body();
+            return SharedHttp.getText(url, Duration.ofSeconds(30));
         } catch (IOException e) {
             throw new IllegalStateException("请求失败：" + e.getMessage(), e);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("请求被中断", e);
         }
     }
 

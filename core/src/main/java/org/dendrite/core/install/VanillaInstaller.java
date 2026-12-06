@@ -8,9 +8,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.dendrite.core.download.BatchDownloader;
 import org.dendrite.core.download.DownloadSpec;
+import org.dendrite.core.download.MetaRace;
 import org.dendrite.core.download.MirrorRules;
-import org.dendrite.core.download.NetworkPolicy;
 import org.dendrite.core.download.ResumableDownloader;
+import org.dendrite.core.download.SharedHttp;
 import org.dendrite.core.fs.GameDirectory;
 import org.dendrite.core.launch.OsRules;
 import org.dendrite.proto.v1.DownloadSource;
@@ -22,10 +23,6 @@ import org.dendrite.proto.v1.LoaderKind;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -58,10 +55,18 @@ public final class VanillaInstaller {
     private static final String VERSION_MANIFEST =
             "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
 
+    /**
+     * 官方清单的备用入口（同一份 CDN 内容、不同域名）。
+     *
+     * <p>本机实测冷启动时偶尔某个官方域名的首次解析/建连会卡 15s+，而另一个域名 1s 内就通；
+     * 并列进竞速候选后，任一域名先通就返回，避免"官方单点慢"把首屏拖住。
+     */
+    private static final String VERSION_MANIFEST_ALTERNATE =
+            "https://launchermeta.mojang.com/mc/game/version_manifest_v2.json";
+
     private final MirrorRules mirrors;
     private final ResumableDownloader downloader;
     private final BatchDownloader batcher;
-    private final HttpClient http;
     private final GameDirectory game;
 
     public VanillaInstaller(MirrorRules mirrors, ResumableDownloader downloader, GameDirectory game) {
@@ -70,10 +75,6 @@ public final class VanillaInstaller {
         // 6 个文件并发是经验值：再高对家用带宽没有增益，反而让单文件的分块抢不到配额
         this.batcher = new BatchDownloader(downloader, 6);
         this.game = game;
-        this.http = NetworkPolicy.newClientBuilder()
-                .followRedirects(HttpClient.Redirect.NORMAL)
-                .connectTimeout(Duration.ofSeconds(10))
-                .build();
     }
 
     /** 安装参数。 */
@@ -106,8 +107,15 @@ public final class VanillaInstaller {
     public record ManifestVersion(String id, String type, long releasedAtMs, String url) {
     }
 
-    /** 版本清单拉取结果。 */
-    public record GameVersionList(List<ManifestVersion> versions, String fetchedFrom) {
+    /**
+     * 版本清单拉取结果。
+     *
+     * @param versions    解析后的条目（是否过滤由调用方决定）
+     * @param fetchedFrom 来源标记："bmclapi" / "mojang"
+     * @param rawJson     上游原始 JSON（缓存与排障用，可能为空串）
+     */
+    public record GameVersionList(List<ManifestVersion> versions, String fetchedFrom,
+                                  String rawJson) {
     }
 
     /**
@@ -119,16 +127,28 @@ public final class VanillaInstaller {
      */
     public GameVersionList listGameVersions(boolean includeSnapshots, int limit,
                                             MirrorRules.Mode mode) throws IOException {
-        IOException last = null;
-        for (String candidate : mirrors.resolve(VERSION_MANIFEST, mode)) {
-            try {
-                return parseManifest(fetchText(candidate), includeSnapshots, limit, candidate);
-            } catch (IOException e) {
-                last = e;
-                LOG.warn("版本清单源失败 {}：{}", candidate, e.toString());
-            }
+        GameVersionList complete = fetchCompleteManifest(mode);
+        return new GameVersionList(filterVersions(complete.versions(), includeSnapshots, limit),
+                complete.fetchedFrom(), complete.rawJson());
+    }
+
+    /**
+     * 拉取**完整**版本清单（含快照与旧版），镜像与官方**并行竞速**。
+     *
+     * <p>竞速动机：BMCLAPI 的 302 目标在部分网络下是连接黑洞，顺序回退要白等满一次
+     * 连接超时；并行发出后先成功者胜、另一个立即取消。
+     *
+     * @param mode 镜像策略（决定候选顺序；竞速时顺序只影响"同速时谁先完成"）
+     * @return 完整清单 + 实际命中的来源
+     * @throws IOException 两个源都失败
+     */
+    public GameVersionList fetchCompleteManifest(MirrorRules.Mode mode) throws IOException {
+        List<String> candidates = new ArrayList<>(mirrors.resolve(VERSION_MANIFEST, mode));
+        if (!candidates.contains(VERSION_MANIFEST_ALTERNATE)) {
+            candidates.add(VERSION_MANIFEST_ALTERNATE);
         }
-        throw last != null ? last : new IOException("没有可用的版本清单源");
+        return MetaRace.first(candidates,
+                candidate -> parseManifest(fetchText(candidate), true, 0, candidate)).value();
     }
 
     /**
@@ -144,9 +164,6 @@ public final class VanillaInstaller {
             JsonObject version = element.getAsJsonObject();
             String type = version.has("type") && !version.get("type").isJsonNull()
                     ? version.get("type").getAsString() : "release";
-            if (!includeSnapshots && !"release".equals(type)) {
-                continue;
-            }
             long releasedAt = 0;
             if (version.has("releaseTime") && !version.get("releaseTime").isJsonNull()) {
                 try {
@@ -162,13 +179,39 @@ public final class VanillaInstaller {
                     releasedAt,
                     version.has("url") && !version.get("url").isJsonNull()
                             ? version.get("url").getAsString() : ""));
-            if (limit > 0 && versions.size() >= limit) {
-                break;
-            }
         }
         String from = fetchedFrom != null && fetchedFrom.startsWith(MirrorRules.BMCLAPI_ROOT)
                 ? "bmclapi" : "mojang";
-        return new GameVersionList(List.copyOf(versions), from);
+        return new GameVersionList(filterVersions(versions, includeSnapshots, limit), from, json);
+    }
+
+    /**
+     * 按请求口径过滤完整清单（纯函数，离线可测）。
+     *
+     * <p>缓存存完整清单、按请求过滤，所以"正式版 / 含快照"两种视图共用同一份磁盘缓存。
+     *
+     * @param versions         完整清单
+     * @param includeSnapshots false = 只要 release
+     * @param limit            条数上限；0 = 不限制
+     * @return 过滤后的不可变列表
+     */
+    public static List<ManifestVersion> filterVersions(List<ManifestVersion> versions,
+                                                       boolean includeSnapshots, int limit) {
+        if (versions == null || versions.isEmpty()) {
+            return List.of();
+        }
+        List<ManifestVersion> filtered = new ArrayList<>(
+                includeSnapshots ? versions.size() : Math.min(versions.size(), 128));
+        for (ManifestVersion version : versions) {
+            if (!includeSnapshots && !"release".equals(version.type())) {
+                continue;
+            }
+            filtered.add(version);
+            if (limit > 0 && filtered.size() >= limit) {
+                break;
+            }
+        }
+        return List.copyOf(filtered);
     }
 
     /**
@@ -196,23 +239,17 @@ public final class VanillaInstaller {
         Path librariesDir = game.librariesDir();
         Path assetsDir = game.assetsDir();
 
-        // ---- 1. 解析版本元数据 ----
+        // ---- 1. 解析版本元数据（镜像/官方竞速，共享连接池）----
         emit.accept(stage(InstallStage.INSTALL_STAGE_RESOLVING, 0.01,
                 "正在获取版本清单…"));
-        // 注意：firstAvailable 返回的是**文本**，必须用 parseJson 解析，
-        // 不能用 fetchJson（那个方法把参数当 URL 再发一次请求）。
-        JsonObject manifest = parseJson(firstAvailable(
-                mirrors.resolve(VERSION_MANIFEST, params.mirrorMode())));
+        GameVersionList manifest = fetchCompleteManifest(params.mirrorMode());
 
         String versionUrl = null;
         String versionType = "release";
-        for (JsonElement element : manifest.getAsJsonArray("versions")) {
-            JsonObject version = element.getAsJsonObject();
-            if (params.minecraftVersion().equals(version.get("id").getAsString())) {
-                versionUrl = version.get("url").getAsString();
-                if (version.has("type")) {
-                    versionType = version.get("type").getAsString();
-                }
+        for (ManifestVersion version : manifest.versions()) {
+            if (params.minecraftVersion().equals(version.id())) {
+                versionUrl = version.url();
+                versionType = version.type();
                 break;
             }
         }
@@ -223,8 +260,8 @@ public final class VanillaInstaller {
         checkCancelled(cancelled);
         emit.accept(stage(InstallStage.INSTALL_STAGE_RESOLVING, 0.03,
                 "正在解析 " + params.minecraftVersion() + " 的版本文件…"));
-        JsonObject versionJson = parseJson(firstAvailable(
-                mirrors.resolve(versionUrl, params.mirrorMode())));
+        JsonObject versionJson = MetaRace.first(mirrors.resolve(versionUrl, params.mirrorMode()),
+                candidate -> parseJson(fetchText(candidate))).value();
 
         String versionId = versionJson.has("id")
                 ? versionJson.get("id").getAsString()
@@ -654,45 +691,13 @@ public final class VanillaInstaller {
         }
     }
 
-    private String firstAvailable(List<String> candidates) throws IOException {
-        IOException last = null;
-        for (String url : candidates) {
-            try {
-                return fetchText(url);
-            } catch (IOException e) {
-                last = e;
-                LOG.warn("元数据源失败 {}：{}", url, e.toString());
-            }
-        }
-        throw last != null ? last : new IOException("没有可用的元数据源");
-    }
-
-    /** 抓取并解析（参数是 URL）。 */
-    private JsonObject fetchJson(String url) throws IOException {
-        return parseJson(fetchText(url));
-    }
-
     /** 解析已取回的 JSON 文本。 */
     private static JsonObject parseJson(String text) {
         return JsonParser.parseString(text).getAsJsonObject();
     }
 
     private String fetchText(String url) throws IOException {
-        HttpRequest request = HttpRequest.newBuilder(URI.create(url))
-                .header("User-Agent", "DendriteLauncher/0.1")
-                .timeout(Duration.ofSeconds(30))
-                .GET()
-                .build();
-        try {
-            HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() != 200) {
-                throw new IOException("HTTP " + response.statusCode() + " @" + url);
-            }
-            return response.body();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IOException("请求被中断", e);
-        }
+        return SharedHttp.getText(url, Duration.ofSeconds(20));
     }
 
     private static String str(JsonObject object, String field) {

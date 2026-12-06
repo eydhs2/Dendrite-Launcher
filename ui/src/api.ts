@@ -1,5 +1,5 @@
 import { invoke, Channel } from "@tauri-apps/api/core";
-import { cached, invalidate } from "./cache";
+import { cached, invalidate, peek } from "./cache";
 import { formatDate, formatNumber, t, type MessageKey } from "./i18n";
 import type { ThemeImportOutcomeDto, ThemePackDto } from "./themes/types";
 
@@ -196,6 +196,88 @@ export interface LoaderVersion {
   isRecommended: boolean;
   isLatest: boolean;
   note: string;
+}
+
+// ---------------------------------------------------------------------------
+//  版本清单的来源 / 缓存标记
+//
+//  Core 侧（task-19）给版本清单加了磁盘缓存：命中时 `fetched_from = "cache"`，
+//  并带上缓存写入时刻 `cached_at_ms`；网络拉取时给镜像/官方（竞速胜者）。
+//  Rust 命令最终返回 `[versions, fetchedFrom, cachedAtMs]`（旧的 2 元组也兼容），
+//  这里统一归一化成 `GameVersionList` 供页面消费。
+// ---------------------------------------------------------------------------
+
+/** 一个下载源偏好：镜像优先（默认）/ 只用官方（镜像不可用时的恢复手段）。 */
+export type DownloadSourcePreference = "mirror" | "official";
+
+const DOWNLOAD_SOURCE_KEY = "dendrite.downloadSource.v1";
+
+/** 读下载源偏好（界面偏好，落 localStorage，不进 Core 配置）。 */
+export function readDownloadSourcePreference(): DownloadSourcePreference {
+  try {
+    return window.localStorage.getItem(DOWNLOAD_SOURCE_KEY) === "official" ? "official" : "mirror";
+  } catch {
+    return "mirror";
+  }
+}
+
+export function writeDownloadSourcePreference(value: DownloadSourcePreference): void {
+  try {
+    window.localStorage.setItem(DOWNLOAD_SOURCE_KEY, value);
+  } catch {
+    // 存不了就只影响本次会话：这只是"下次请求优先走哪条线路"的提示
+  }
+}
+
+/** 版本清单（含来源与缓存元数据）。 */
+export interface GameVersionList {
+  versions: GameVersion[];
+  /** "bmclapi" / "mojang" / "cache"（缓存命中）/ 空（老返回形状）。 */
+  fetchedFrom: string;
+  /** 缓存写入时刻（毫秒）；0 = 未知。 */
+  cachedAtMs: number;
+  /** 是否来自 Core 的磁盘缓存（fetched_from === "cache"）。 */
+  fromCache: boolean;
+}
+
+const gameVersionsKey = (includeSnapshots: boolean, limit: number) =>
+  `game-versions:${includeSnapshots}:${limit}`;
+
+/**
+ * 清单元数据（来源/缓存时刻）单独存：`cache.ts` 的缓存值只放版本数组，
+ * 这样能保留它"空数组不缓存"的语义（一次瞬时失败不该让界面 5 分钟都显示 0 个版本）。
+ */
+const gameVersionsMeta = new Map<string, { fetchedFrom: string; cachedAtMs: number }>();
+
+/** 把 Rust 命令的返回归一化：3 元组 / 旧 2 元组 / 未来可能的对象 DTO 都能吃。 */
+function normalizeGameVersionList(raw: unknown): {
+  versions: GameVersion[];
+  fetchedFrom: string;
+  cachedAtMs: number;
+} {
+  if (Array.isArray(raw) && Array.isArray(raw[0])) {
+    return {
+      versions: raw[0] as GameVersion[],
+      fetchedFrom: String(raw[1] ?? ""),
+      cachedAtMs: Number(raw[2] ?? 0),
+    };
+  }
+  if (raw !== null && typeof raw === "object" && Array.isArray((raw as { versions?: unknown }).versions)) {
+    const record = raw as Record<string, unknown>;
+    return {
+      versions: record.versions as GameVersion[],
+      fetchedFrom: String(record.fetchedFrom ?? record.fetched_from ?? ""),
+      cachedAtMs: Number(record.cachedAtMs ?? record.cached_at_ms ?? 0),
+    };
+  }
+  return { versions: Array.isArray(raw) ? (raw as GameVersion[]) : [], fetchedFrom: "", cachedAtMs: 0 };
+}
+
+const isCacheSource = (fetchedFrom: string) => fetchedFrom.toLowerCase() === "cache";
+
+function toGameVersionList(key: string, versions: GameVersion[]): GameVersionList {
+  const meta = gameVersionsMeta.get(key) ?? { fetchedFrom: "", cachedAtMs: 0 };
+  return { versions, ...meta, fromCache: isCacheSource(meta.fetchedFrom) };
 }
 
 /** 安装进度事件（原版 / 加载器 / 模组共用一份信封）。 */
@@ -474,14 +556,63 @@ export const analyzeCrash = (logText: string, exitCode: number) =>
 
 // 安装
 /**
- * 游戏版本清单。
+ * 游戏版本清单（带来源/缓存元数据）。
  *
- * 带缓存：这份清单几小时内不会变，而「切页面 → 重新拉一次」会让界面明显卡一下。
- * `force=true` 用于用户显式刷新（例如刚装完游戏想看到新的已安装状态）。
+ * 两层缓存各管一段：
+ *   · Core 磁盘缓存（TTL 6h）：`forceRefresh` 可穿透；
+ *   · 前端内存缓存（TTL 5min，见 cache.ts）：页面切换/重新挂载不闪白。
+ *
+ * `force=true` 用于用户显式刷新（缓存标记旁的刷新按钮 / 失败重试）。
+ * `preferOfficial` 是"切换下载源"的提示：默认镜像优先，失败时用户可改走官方。
+ */
+export const loadGameVersions = async (
+  includeSnapshots = false,
+  limit = 0,
+  options: { force?: boolean } = {},
+): Promise<GameVersionList> => {
+  const key = gameVersionsKey(includeSnapshots, limit);
+  const force = options.force === true;
+  const versions = await cached<GameVersion[]>(
+    key,
+    async () => {
+      const raw = await invoke<unknown>("list_game_versions", {
+        includeSnapshots,
+        limit,
+        forceRefresh: force,
+        preferOfficial: readDownloadSourcePreference() === "official",
+      });
+      const normalized = normalizeGameVersionList(raw);
+      gameVersionsMeta.set(key, {
+        fetchedFrom: normalized.fetchedFrom,
+        cachedAtMs: normalized.cachedAtMs,
+      });
+      return normalized.versions;
+    },
+    { force },
+  );
+  return toGameVersionList(key, versions);
+};
+
+/** 只读前端内存缓存（同步）：首帧先渲染旧清单，再后台刷新，不闪白。 */
+export const peekGameVersions = (
+  includeSnapshots = false,
+  limit = 0,
+): GameVersionList | undefined => {
+  const key = gameVersionsKey(includeSnapshots, limit);
+  const versions = peek<GameVersion[]>(key);
+  return versions ? toGameVersionList(key, versions) : undefined;
+};
+
+/**
+ * 兼容旧调用形状（`[versions, fetchedFrom]` 二元组）的薄封装。
+ *
+ * Instances 页等共享调用点仍按旧形状解构，不在本任务改动范围；
+ * 新页面请直接用 `loadGameVersions` / `peekGameVersions` 拿缓存元数据。
  */
 export const listGameVersions = (includeSnapshots = false, limit = 0, force = false) =>
-  cached(`game-versions:${includeSnapshots}:${limit}`, () =>
-    invoke<[GameVersion[], string]>("list_game_versions", { includeSnapshots, limit }), { force });
+  loadGameVersions(includeSnapshots, limit, { force }).then(
+    (list) => [list.versions, list.fetchedFrom, list.cachedAtMs] as [GameVersion[], string, number],
+  );
 
 /** 加载器目录（11 个已收录加载器的能力与限制），同样带缓存。 */
 export const listLoaders = (force = false) =>
@@ -496,9 +627,25 @@ export const listLoaders = (force = false) =>
 export const listLoaderVersions = (minecraftVersion: string, loader: string, force = false) =>
   cached(
     `loader-versions:${loader}:${minecraftVersion}`,
-    () => invoke<LoaderVersion[]>("list_loader_versions", { minecraftVersion, loader }),
+    () =>
+      invoke<LoaderVersion[]>("list_loader_versions", {
+        minecraftVersion,
+        loader,
+        forceRefresh: force,
+      }),
     { force },
   );
+
+/**
+ * 只读加载器版本内存缓存（同步）。
+ *
+ * 安装页切换 MC 版本时先用它铺首帧：有缓存就立刻显示「N 个版本」，
+ * 再让后台请求把结果刷新回来——不出现整列「检测中…」的空窗。
+ */
+export const peekLoaderVersions = (
+  minecraftVersion: string,
+  loader: string,
+): LoaderVersion[] | undefined => peek<LoaderVersion[]>(`loader-versions:${loader}:${minecraftVersion}`);
 
 export const listFabricVersions = (minecraftVersion: string) =>
   invoke<LoaderVersion[]>("list_fabric_versions", { minecraftVersion });

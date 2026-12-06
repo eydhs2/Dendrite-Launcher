@@ -6,8 +6,9 @@ import {
   formatSpeed,
   installGame,
   installLoader,
-  listGameVersions,
+  loadGameVersions,
   loaderLabel,
+  peekGameVersions,
   type FileTransfer,
   type GameVersion,
   type InstallEvent,
@@ -68,7 +69,10 @@ export default function InstallGame() {
 
   const [scope, setScope] = useState<Scope>("release");
   const [query, setQuery] = useState("");
-  const [versions, setVersions] = useState<GameVersion[] | null>(null);
+  // 首帧直接用内存缓存（切页回来/二次进入不出现"正在读取"白屏）；随后后台刷新
+  const [versions, setVersions] = useState<GameVersion[] | null>(
+    () => peekGameVersions(false, 0)?.versions ?? null,
+  );
   const [loadError, setLoadError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [selected, setSelected] = useState<string>(
@@ -95,11 +99,12 @@ export default function InstallGame() {
 
   useEffect(() => {
     let alive = true;
-    setVersions(null);
+    // 换口径（正式版/含快照）时先看同口径缓存：有就立即渲染，没有才骨架
+    setVersions(peekGameVersions(includeSnapshots, 0)?.versions ?? null);
     setLoadError("");
-    void listGameVersions(includeSnapshots, 0)
-      .then(([list]) => {
-        if (alive) setVersions(list);
+    void loadGameVersions(includeSnapshots, 0, { force: attempt > 0 })
+      .then((next) => {
+        if (alive) setVersions(next.versions);
       })
       .catch((error) => {
         if (!alive) return;

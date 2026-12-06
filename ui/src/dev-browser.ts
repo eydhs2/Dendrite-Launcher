@@ -410,6 +410,29 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
     if (Object.keys(preset).length > 0) {
       localStorage.setItem("dendrite.appearance.v4", JSON.stringify(preset));
     }
+    /*
+     * 截图/预览用：?onboarding=done 视为「已完成首次引导」。
+     *
+     * 否则每次全新 profile 打开都会被引导层挡住，截不到设置页 / 下载页。
+     * 只写浏览器预览的 localStorage；条款版本与 `pages/Terms.tsx` 的
+     * TERMS_VERSION 保持一致（改了条款版本时这里也要同步，否则截图会带回引导层）。
+     */
+    if (params.get("onboarding") === "done") {
+      try {
+        localStorage.setItem("dendrite.terms.accepted", "2026-11-01@preview");
+        localStorage.setItem(
+          "dendrite.onboarding.v1",
+          JSON.stringify({
+            schema: 1,
+            termsVersion: "2026-11-01",
+            completedAt: new Date().toISOString(),
+            selfCheck: "done",
+          }),
+        );
+      } catch {
+        // 隐私模式写不进去：截图会带引导层，不影响真实环境
+      }
+    }
   }
 
   let taskCounter = 0;
@@ -616,9 +639,33 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
             elapsedMs: 42,
             engineVersion: "crash-tree-v1",
           };
+        /*
+         * 版本清单的「慢 / 失败 / 缓存命中」演示开关（供 ui-check 与截图复现真实网络形态）：
+         *   ?versionsSlow=12000  —— 12 秒后才返回（验证 >1.2s / >8s 的分级加载提示）
+         *   ?versionsFail=1      —— 请求失败（验证错误态的三个动作；切到官方源可恢复）
+         *   ?versionsCache=1     —— 首次返回磁盘缓存（fetched_from="cache" + cached_at_ms）
+         *
+         * 与真实 Core 的契约一致：返回 [versions, fetchedFrom, cachedAtMs]，
+         * forceRefresh=true 时穿透磁盘缓存；preferOfficial=true 时不再走镜像。
+         */
         case "list_game_versions": {
+          const params = new URLSearchParams(window.location.search);
+          const slowMs = Number(params.get("versionsSlow") ?? 0);
+          const failMode = params.get("versionsFail") === "1";
+          const cacheMode = params.get("versionsCache") === "1";
+          const preferOfficial = Boolean(args.preferOfficial ?? args.prefer_official);
+          const forceRefresh = Boolean(args.forceRefresh ?? args.force_refresh);
+          if (slowMs > 0) await sleep(slowMs);
+          if (failMode && !preferOfficial) {
+            throw new Error(
+              "版本清单服务器无响应：镜像连接超时，官方源也被拒绝（浏览器预览模拟失败）",
+            );
+          }
           const versions = fakeGameVersions(Boolean(args.includeSnapshots));
-          return [versions, "bmclapi"];
+          if (cacheMode && !forceRefresh) {
+            return [versions, "cache", Date.now() - 3 * 60 * 1000];
+          }
+          return [versions, preferOfficial ? "mojang" : "bmclapi", Date.now()];
         }
         case "list_loaders":
           return [
@@ -666,6 +713,10 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
          * 这里给同一形状的自洽数据（与 list_loaders 里 installImplemented 的加载器一致）。
          */
         case "list_loader_versions": {
+          // ?loadersEmpty=1：模拟「该加载器没有此 MC 版本的发布」（空列表文案与禁用态）
+          if (new URLSearchParams(window.location.search).get("loadersEmpty") === "1") {
+            return [];
+          }
           const loaderId = String(args.loader ?? "");
           if (loaderId !== "fabric") return [];
           return ["0.16.9", "0.16.5", "0.15.11", "0.14.24"].map((version, index) => ({

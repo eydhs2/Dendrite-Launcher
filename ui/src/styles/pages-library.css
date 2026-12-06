@@ -46,6 +46,38 @@
   white-space: nowrap;
 }
 
+/* 版本清单标题旁：缓存标记 + 刷新按钮（清单来源可见、可强制刷新） */
+.download-list-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+  min-width: 0;
+}
+
+.download-cache-badge {
+  /* 缓存是"状态"不是主操作：沿用中性 chip，只把时间做成等宽读数 */
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 刷新失败但已有旧清单：降级成提示条，不把已经看到的版本表清空 */
+.download-refresh-error {
+  margin-bottom: var(--ds-space-3);
+}
+
+/* 错误态的恢复动作组：重试（ErrorState 自带）+ 切换下载源 + 打开日志 */
+.download-recovery {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-2);
+}
+
+.download-recovery-label {
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-12);
+}
+
 /* 带前置图标的搜索输入：32 高、surface-2 底、focus 用 accent 边框 + 2px 软环 */
 .content-search {
   display: flex;

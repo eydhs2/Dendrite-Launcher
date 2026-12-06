@@ -1262,15 +1262,6 @@ function General() {
             <SettingRow label={t("settings.dataLock")} description={t("settings.onlyOneCoreMayRun")}>
               <span className="badge">{core.dataLockAcquired ? t("settings.held") : t("settings.notHeld")}</span>
             </SettingRow>
-            <SettingRow label={t("settings.capabilities")} description={t("settings.featureTagsReportedByCore")}>
-              <div className="chip-wrap chip-wrap-right">
-                {core.capabilities.map((capability) => (
-                  <span key={capability} className="chip">
-                    {capability}
-                  </span>
-                ))}
-              </div>
-            </SettingRow>
           </>
         ) : coreError ? (
           <ErrorState
@@ -1327,7 +1318,6 @@ function ExitReportCard() {
 }
 
 function DownloadSettings() {
-  const { core } = useStore();
   const [settings, setSettings] = useState<LauncherSettings | null>(null);
   const [showSourceDetails, setShowSourceDetails] = useState(false);
 
@@ -1392,18 +1382,6 @@ function DownloadSettings() {
         </p>
       </Card>
 
-      {core && core.capabilities.length > 0 && (
-        <Card className="span-2">
-          <CardTitle icon="zap">{t("settings.runtimeCapabilities")}</CardTitle>
-          <div className="chip-wrap">
-            {core.capabilities.map((capability) => (
-              <span key={capability} className="chip">
-                {capability}
-              </span>
-            ))}
-          </div>
-        </Card>
-      )}
     </div>
   );
 }

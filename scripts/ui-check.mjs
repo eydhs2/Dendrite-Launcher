@@ -3598,6 +3598,171 @@ const PROGRESS_FLASH_CHECK = `
   };
 `;
 
+/**
+ * 设置页不再有「能力」「运行时能力」两个展示框（用户反馈：窄窗口下最碍事）。
+ *
+ * 用户原话：「设置 → 外观子选项，标题为启动的下面有一个叫能力的展示框，去掉吧，
+ * 缩放窗口时对它影响最大」。启动分区的 Core 能力标签流与下载与网络分区的
+ * 运行时能力卡都删了；关于页的诊断用途标签保留（不在设置页断言范围）。
+ */
+const SETTINGS_CAPABILITY_REMOVED_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await sleep(300);
+  const page = document.querySelector('.settings-page');
+  if (!page) return { ok: false, detail: '没有 .settings-page' };
+  const text = page.textContent ?? '';
+  if (text.includes('运行时能力')) problems.push('「运行时能力」展示框仍在（下载与网络分区）');
+  if (text.includes('能力')) problems.push('「能力」展示框仍在（启动分区）');
+  // 被删掉的是"chip 形式的 Core 内部能力标签流"：即使换词也不该再渲染
+  const capabilityLike = [...page.querySelectorAll('.chip')].filter((chip) =>
+    /fabric-install|modrinth|curseforge/i.test(chip.textContent ?? ''),
+  );
+  if (capabilityLike.length > 0) problems.push('仍渲染了 Core 能力标签：' + capabilityLike.length + ' 个');
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      '设置页已无「能力」「运行时能力」展示框（启动 / 下载与网络两个分区都不再渲染 Core 能力标签流）',
+  };
+`;
+
+/**
+ * 下载页 · 缓存命中可见（配合 Core 磁盘缓存）：
+ *   fetched_from === "cache" → 标题旁「缓存 · N 分钟前」+ 刷新按钮；
+ *   点刷新 = force 穿透 Core 缓存 → 来源回到镜像/官方、缓存标记消失。
+ */
+const DOWNLOAD_CACHE_MARKER_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await sleep(400);
+  const meta = document.querySelector('.download-list-meta');
+  if (!meta) return { ok: false, detail: '版本清单标题旁没有缓存/刷新区' };
+  const badge = meta.querySelector('.download-cache-badge');
+  if (!badge) problems.push('fetched_from=cache 时标题旁没有「缓存」标记');
+  else if (!(badge.textContent ?? '').includes('缓存')) {
+    problems.push('缓存标记文案不对：' + badge.textContent);
+  } else if (!/分钟前|小时前|刚刚|缓存/.test(badge.textContent ?? '')) {
+    problems.push('缓存标记缺少「多久之前」：' + badge.textContent);
+  }
+  const rows = document.querySelectorAll('.version-table-row').length;
+  if (rows < 5) problems.push('缓存命中时应直接有版本表，实际 ' + rows + ' 行');
+
+  const refresh = [...meta.querySelectorAll('button')]
+    .find((button) => (button.textContent ?? '').includes('刷新清单'));
+  if (!refresh) problems.push('缓存标记旁没有刷新按钮');
+  else if (!refresh.disabled) {
+    refresh.click();
+    await sleep(1200);
+    if (document.querySelector('.download-cache-badge')) {
+      problems.push('点刷新后仍显示缓存标记：force 没有穿透 Core 缓存');
+    }
+    const sourceText = document.querySelector('.library-meta')?.textContent ?? '';
+    if (!sourceText.includes('清单来源')) problems.push('刷新后清单来源读数缺失');
+    if (sourceText.includes('缓存')) problems.push('刷新后来源仍是缓存：force 没有生效');
+  }
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      '缓存命中：标题旁「缓存 · N 分钟前」+ 刷新按钮；点刷新（force）后来源回到镜像/官方，缓存标记撤掉',
+  };
+`;
+
+/**
+ * 下载页 · 失败可操作（不是一行红字）：
+ *   重试 / 切换下载源（镜像·官方）/ 打开日志；切到官方源后自动重拉并恢复列表。
+ */
+const DOWNLOAD_ERROR_ACTIONS_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await sleep(500);
+  const error = document.querySelector('.ds-error');
+  if (!error) return { ok: false, detail: '清单失败时没有渲染可操作的错误态' };
+  const buttons = [...error.querySelectorAll('button')];
+  const byText = (text) => buttons.find((button) => (button.textContent ?? '').includes(text));
+  if (!byText('重新读取') && !byText('重试')) problems.push('错误态缺少「重试」动作');
+  if (!byText('打开日志')) problems.push('错误态缺少「打开日志」动作');
+  const recovery = error.querySelector('.download-recovery');
+  if (!recovery) problems.push('错误态缺少「切换下载源」动作组');
+  const official = buttons.find((button) => (button.textContent ?? '').trim() === '官方');
+  const mirror = buttons.find((button) => (button.textContent ?? '').trim() === '镜像');
+  if (!official || !mirror) problems.push('切换下载源应同时给「镜像 / 官方」两个选项');
+  if (official) {
+    official.click();
+    await sleep(1500);
+    if (document.querySelector('.ds-error')) problems.push('切到官方源后仍停在错误态（重试没有真正重拉）');
+    const rows = document.querySelectorAll('.version-table-row').length;
+    if (rows < 5) problems.push('切到官方源后没有恢复版本列表，实际 ' + rows + ' 行');
+  }
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      '失败可操作：重试 / 切换下载源（镜像·官方）/ 打开日志；切到官方源后自动重拉并恢复列表',
+  };
+`;
+
+/**
+ * 下载页 · 分级加载提示（假延迟 mock：?versionsSlow=12000）：
+ *   >1.2s 「正在从镜像/官方获取…首次较慢，之后会走缓存」
+ *   >8s   「仍在尝试另一条线路…」
+ * 期间保持骨架屏，不假装空列表。
+ */
+const DOWNLOAD_LOADING_TIERS_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const label = () => (document.querySelector('.ds-loading-label')?.textContent ?? '').trim();
+  if (!document.querySelector('.ds-loading')) problems.push('加载中应显示骨架屏');
+
+  // ui-check 已等 1.5s，再等 1s 跨过 1.2s 阈值
+  await sleep(1000);
+  const slowHint = label();
+  if (!slowHint.includes('首次较慢')) {
+    problems.push('超过 1.2s 没有分级提示（当前：' + (slowHint || '无加载文案') + '）');
+  }
+
+  // 跨过 8s 阈值
+  await sleep(8000);
+  const fallbackHint = label();
+  if (!fallbackHint.includes('仍在尝试另一条线路')) {
+    problems.push('超过 8s 没有「仍在尝试另一条线路」提示（当前：' + (fallbackHint || '无加载文案') + '）');
+  }
+  if (document.querySelector('.version-table')) problems.push('清单还没返回时就渲染了表格');
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      '分级加载：>1.2s「正在从镜像/官方获取…首次较慢，之后会走缓存」→ >8s「仍在尝试另一条线路…」，期间保持骨架屏',
+  };
+`;
+
+/**
+ * 安装页 · 加载器空列表（?loadersEmpty=1）：
+ *   「该加载器没有此 MC 版本的发布」而不是留白 / 永远「检测中…」。
+ */
+const INSTALL_LOADER_EMPTY_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await sleep(700);
+  const rows = [...document.querySelectorAll('.install-version-row')];
+  if (rows.length === 0) return { ok: false, detail: '安装页没有版本列表' };
+  rows[0].click();
+  await sleep(1000);
+  const picker = document.querySelector('.loader-picker');
+  if (!picker) return { ok: false, detail: '选了版本后没有加载器选择区' };
+  const text = picker.textContent ?? '';
+  if (!text.includes('该加载器没有此 MC 版本的发布')) {
+    problems.push('空列表没有给「该加载器没有此 MC 版本的发布」');
+  }
+  if (text.includes('检测中')) problems.push('空列表场景仍停在「检测中…」（应先拿结果再说明没有发布）');
+  const fabric = [...picker.querySelectorAll('.loader-option')]
+    .find((option) => (option.textContent ?? '').includes('Fabric'));
+  if (!fabric) problems.push('加载器区缺少 Fabric 选项');
+  else if (!fabric.disabled) problems.push('没有该 MC 版本发布的加载器应处于禁用态');
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      '加载器空列表：说明「该加载器没有此 MC 版本的发布」并禁用该选项，不留空白 / 检测中',
+  };
+`;
+
 const CASES = [
   // -------------------------------------------------------------------------
   //  M6b · 首次引导（必须放最前：浏览器 profile 全新 → 首次启动必然出现引导；
@@ -3667,11 +3832,39 @@ const CASES = [
       { label: "图标尺寸", script: ICON_CHECK },
     ],
   },
+  // -------------------------------------------------------------------------
+  //  下载清单的加载体验（task-20）：慢网络分级提示 / 失败可操作 / 缓存命中可见
+  // -------------------------------------------------------------------------
+  {
+    page: "download",
+    query: "versionsCache=1",
+    name: "下载清单 · 缓存命中",
+    checks: [{ label: "缓存标记与刷新按钮（force 生效）", script: DOWNLOAD_CACHE_MARKER_CHECK }],
+  },
+  {
+    page: "download",
+    query: "versionsFail=1",
+    name: "下载清单 · 失败可操作",
+    checks: [{ label: "错误态含重试/切换源/打开日志", script: DOWNLOAD_ERROR_ACTIONS_CHECK }],
+  },
+  {
+    page: "download",
+    query: "versionsSlow=12000",
+    name: "下载清单 · 分级加载提示",
+    checks: [{ label: ">1.2s / >8s 分级加载提示", script: DOWNLOAD_LOADING_TIERS_CHECK }],
+  },
+  {
+    page: "install",
+    query: "loadersEmpty=1",
+    name: "安装页 · 加载器空列表",
+    checks: [{ label: "空列表文案与禁用态", script: INSTALL_LOADER_EMPTY_CHECK }],
+  },
   {
     page: "settings",
     name: "设置页",
     checks: [
       { label: "无横向溢出", script: COMMON },
+      { label: "能力展示框已移除", script: SETTINGS_CAPABILITY_REMOVED_CHECK },
       { label: "选项布局", script: SETTINGS_CHECK },
       { label: "新实例默认值", script: INSTANCE_DEFAULTS_CHECK },
       { label: "游戏目录", script: GAME_DIRS_CHECK },

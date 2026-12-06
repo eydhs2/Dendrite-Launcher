@@ -803,6 +803,11 @@ message ListGameVersionsRequest {
   bool include_snapshots = 1;
   /// 返回条数上限；0 = 不限制（通常几百条）。
   int32 limit = 2;
+  /// true = 忽略 Core 的磁盘缓存，强制重新联网拉取（界面上的「刷新」按钮）。
+  ///
+  /// 为什么缓存放在 Core 而不是前端：版本清单有 280KB+，解析+渲染都贵；
+  /// Core 侧缓存还能跨「重启启动器」存活，前端内存缓存做不到。
+  bool force_refresh = 3;
 }
 
 message GameVersionEntry {
@@ -829,14 +834,26 @@ message GameVersionEntry {
 
 message ListGameVersionsResponse {
   repeated GameVersionEntry versions = 1;
-  /// 清单来源（例如 "bmclapi" / "mojang"），便于界面展示。
+  /// 清单来源：网络拉取时为 "bmclapi" / "mojang"；命中磁盘缓存时**固定为 "cache"**。
+  /// 界面据此决定是否显示「缓存 · N 分钟前」与刷新按钮。
   string fetched_from = 2;
+  /// 本次结果是否来自磁盘缓存（与 fetched_from=="cache" 等价，显式位便于前端窄解析）。
+  bool from_cache = 3;
+  /// 缓存写入时刻（epoch ms）：缓存命中时是写入时刻；实时拉取时是本次写入时刻。
+  /// 前端用它算「缓存 · N 分钟前」；0 = 未知。
+  int64 cached_at_ms = 4;
+  /// 本次查询耗时（毫秒），便于排查「为什么这么慢」。
+  int64 elapsed_ms = 5;
+  /// 非致命说明（例如「刷新失败，已回退到上次缓存：…」）；空 = 无。
+  string notice = 6;
 }
 
 message ListLoaderVersionsRequest {
   string minecraft_version = 1;
   LoaderKind loader = 2;
   bool include_snapshots = 3;
+  /// true = 忽略 Core 的磁盘缓存，强制重新联网拉取。
+  bool force_refresh = 4;
 }
 
 message LoaderVersion {
@@ -853,6 +870,16 @@ message ListLoaderVersionsResponse {
   LoaderKind loader = 3;
   /// 该 MC 版本不支持此加载器时给出中文说明。
   string unsupported_reason = 4;
+  /// 本次结果是否来自磁盘缓存（缓存键 = 加载器 × MC 版本，TTL 6h）。
+  bool from_cache = 5;
+  /// 缓存写入时刻（epoch ms）；0 = 未知。
+  int64 cached_at_ms = 6;
+  /// 本次查询耗时（毫秒）。
+  int64 elapsed_ms = 7;
+  /// 来源：命中缓存时为 "cache"；否则为 "fabric"/"bmclapi"/"forge"/"github" 等，空 = 未标记。
+  string fetched_from = 8;
+  /// 非致命说明（例如刷新失败已回退缓存）；空 = 无。
+  string notice = 9;
 }
 
 /// 下载行为配置。安装/模组/原版共用。

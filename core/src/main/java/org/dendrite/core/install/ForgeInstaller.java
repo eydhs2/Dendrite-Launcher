@@ -6,9 +6,11 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import org.dendrite.core.download.DownloadSpec;
+import org.dendrite.core.download.MetaRace;
 import org.dendrite.core.download.MirrorRules;
 import org.dendrite.core.download.NetworkPolicy;
 import org.dendrite.core.download.ResumableDownloader;
+import org.dendrite.core.download.SharedHttp;
 import org.dendrite.core.fs.GameDirectory;
 import org.dendrite.proto.v1.DownloadSource;
 import org.dendrite.proto.v1.InstallProgress;
@@ -33,11 +35,14 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Forge / NeoForge 安装器：**跑官方 installer**（而不是自己实现 processors）。
@@ -70,10 +75,17 @@ public final class ForgeInstaller {
     private static final String FORGE_PROMOTIONS =
             "https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json";
     private static final String FORGE_MAVEN = "https://maven.minecraftforge.net";
+    /** Forge maven 的版本索引（完整构建列表；promotions 只给 recommended/latest 两个点）。 */
+    private static final String FORGE_MAVEN_METADATA =
+            FORGE_MAVEN + "/net/minecraftforge/forge/maven-metadata.xml";
     /** NeoForge 的版本清单（maven API）。 */
     private static final String NEOFORGE_VERSIONS =
             "https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge";
     private static final String NEOFORGE_MAVEN = "https://maven.neoforged.net";
+
+    /** maven-metadata.xml 里的 {@code <version>…</version>} 条目。 */
+    private static final Pattern MAVEN_METADATA_VERSION =
+            Pattern.compile("<version>([^<]+)</version>");
 
     /** installer 子进程的默认超时。它要下几十个库并打上千个补丁，给足 20 分钟。 */
     private static final long DEFAULT_TIMEOUT_MS = 20 * 60 * 1000L;
@@ -157,10 +169,8 @@ public final class ForgeInstaller {
         this.mirrors = mirrors;
         this.downloader = downloader;
         this.game = game;
-        this.http = NetworkPolicy.newClientBuilder()
-                .followRedirects(HttpClient.Redirect.NORMAL)
-                .connectTimeout(Duration.ofSeconds(8))
-                .build();
+        // 共享长生命周期客户端（连接池复用 DNS/TCP/TLS），不再每个 InstallServiceImpl 新建
+        this.http = SharedHttp.client();
     }
 
     // ------------------------------------------------------------------
@@ -201,8 +211,63 @@ public final class ForgeInstaller {
         return result;
     }
 
-    /** Forge 的 promotions 只给出 recommended / latest 两个稳定点。 */
+    /**
+     * Forge 版本清单：优先**完整 maven 清单**，失败回退 promotions。
+     *
+     * <p>为什么改：promotions_slim 只有该 MC 的 recommended / latest 两个点，界面上
+     * Forge 永远只显示 2 个版本，而上游（maven）里 1.20.1 有上百个构建——这正是用户
+     * 反馈的"加载器版本数量严重不符"。完整清单来自 maven 的 {@code maven-metadata.xml}，
+     * 与官方 installer 实际可安装的版本一一对应。
+     */
     private List<String> forgeVersions(String minecraftVersion) throws IOException {
+        try {
+            List<String> versions = forgeMavenVersions(minecraftVersion);
+            LOG.info("Forge 版本清单来源：{}（MC {} 共 {} 个构建）",
+                    FORGE_MAVEN_METADATA, minecraftVersion, versions.size());
+            return versions;
+        } catch (IOException mavenFailure) {
+            if (Thread.currentThread().isInterrupted()) {
+                throw mavenFailure;
+            }
+            LOG.warn("Forge maven 版本清单失败，回退官方 promotions：{}", mavenFailure.toString());
+            return forgePromotions(minecraftVersion);
+        }
+    }
+
+    /** 完整构建列表：镜像/官方竞速拉 maven-metadata.xml，过滤出该 MC 的构建号。 */
+    private List<String> forgeMavenVersions(String minecraftVersion) throws IOException {
+        return MetaRace.first(mirrors.resolve(FORGE_MAVEN_METADATA, MirrorRules.Mode.PREFER_MIRROR),
+                url -> parseForgeVersionsXml(fetchText(url), minecraftVersion)).value();
+    }
+
+    /**
+     * 解析 maven-metadata.xml，返回该 Minecraft 版本下的全部 Forge 构建号（纯函数，离线可测）。
+     *
+     * <p>条目形如 {@code 1.20.1-47.4.0}：按 {@code <mc>-} 前缀过滤后只留构建号。
+     * 没有任何匹配时抛 {@link IOException}，让上层回退 promotions（而不是把
+     * "maven 元数据拿到了但里面没有这个版本"当成正常空列表）。
+     */
+    static List<String> parseForgeVersionsXml(String xml, String minecraftVersion) throws IOException {
+        if (xml == null || xml.isBlank()) {
+            throw new IOException("Forge maven 元数据为空");
+        }
+        String prefix = minecraftVersion + "-";
+        LinkedHashSet<String> builds = new LinkedHashSet<>();
+        Matcher matcher = MAVEN_METADATA_VERSION.matcher(xml);
+        while (matcher.find()) {
+            String full = matcher.group(1).trim();
+            if (full.length() > prefix.length() && full.startsWith(prefix)) {
+                builds.add(full.substring(prefix.length()));
+            }
+        }
+        if (builds.isEmpty()) {
+            throw new IOException("Forge maven 元数据里没有 " + minecraftVersion + " 的构建");
+        }
+        return new ArrayList<>(builds);
+    }
+
+    /** Forge 的 promotions 只给出 recommended / latest 两个稳定点（maven 不可用时的兜底）。 */
+    private List<String> forgePromotions(String minecraftVersion) throws IOException {
         JsonElement json = fetchJson(FORGE_PROMOTIONS);
         if (!json.isJsonObject() || !json.getAsJsonObject().has("promos")
                 || !json.getAsJsonObject().get("promos").isJsonObject()) {
@@ -229,31 +294,33 @@ public final class ForgeInstaller {
      */
     private List<String> neoForgeVersions(String minecraftVersion, boolean includeSnapshots)
             throws IOException {
+        String bmclUrl = mirrors.resolveFirst(
+                MirrorRules.BMCLAPI_ROOT + "/neoforge/list/" + minecraftVersion,
+                MirrorRules.Mode.PREFER_MIRROR);
+        List<String> candidates = new ArrayList<>(2);
+        candidates.add(NEOFORGE_VERSIONS);
+        if (bmclUrl != null && !bmclUrl.isBlank() && !candidates.contains(bmclUrl)) {
+            candidates.add(bmclUrl);
+        }
         try {
-            List<String> versions = parseNeoForgeVersions(
-                    fetchJson(NEOFORGE_VERSIONS), minecraftVersion, includeSnapshots);
-            LOG.info("NeoForge 清单来源：{}", NEOFORGE_VERSIONS);
+            // 官方 maven API 与 BMCLAPI 的 JSON 结构不同，按命中的 URL 选解析器；
+            // 并行竞速避免官方不可达时白等（实测 maven.neoforged.net 在部分网络下直接超时）。
+            List<String> versions = MetaRace.first(candidates, url -> {
+                JsonElement json = fetchJson(url);
+                return url.contains("bangbang93")
+                        ? parseBmclNeoForgeVersions(json, minecraftVersion, includeSnapshots)
+                        : parseNeoForgeVersions(json, minecraftVersion, includeSnapshots);
+            }).value();
+            LOG.info("NeoForge 清单：MC {} 共 {} 个版本", minecraftVersion, versions.size());
             return versions;
         } catch (IOException officialFailure) {
             if (Thread.currentThread().isInterrupted()) {
                 throw officialFailure;
             }
-            // 官方请求或清单损坏才回退；合法空清单不补造版本。
-            String bmclUrl = mirrors.resolveFirst(
-                    MirrorRules.BMCLAPI_ROOT + "/neoforge/list/" + minecraftVersion,
-                    MirrorRules.Mode.PREFER_MIRROR);
-            LOG.warn("NeoForge 官方清单失败，尝试 {}：{}", bmclUrl, officialFailure.toString());
-            try {
-                List<String> versions = parseBmclNeoForgeVersions(
-                        fetchJson(bmclUrl), minecraftVersion, includeSnapshots);
-                LOG.info("NeoForge 清单来源：{}", bmclUrl);
-                return versions;
-            } catch (IOException bmclFailure) {
-                IOException failure = new IOException(
-                        "NeoForge 官方与 BMCLAPI 版本清单均失败", bmclFailure);
-                failure.addSuppressed(officialFailure);
-                throw failure;
-            }
+            // 官方与 BMCLAPI 都失败才报错；合法空清单不补造版本。
+            IOException failure = new IOException("NeoForge 官方与 BMCLAPI 版本清单均失败",
+                    officialFailure);
+            throw failure;
         }
     }
 

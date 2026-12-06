@@ -778,7 +778,7 @@ dependencies = [
 
 [[package]]
 name = "dendrite-launcher"
-version = "1.0.0-preview.7"
+version = "1.0.0-preview.8"
 dependencies = [
  "flate2",
  "prost",

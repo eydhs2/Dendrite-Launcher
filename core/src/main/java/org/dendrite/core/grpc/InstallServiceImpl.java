@@ -5,16 +5,21 @@ import io.grpc.stub.ServerCallStreamObserver;
 import io.grpc.stub.StreamObserver;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.dendrite.core.cache.LoaderVersionCache;
+import org.dendrite.core.cache.VersionManifestCache;
 import org.dendrite.core.download.MirrorRules;
 import org.dendrite.core.download.ResumableDownloader;
 import org.dendrite.core.fs.GameDirectory;
 import org.dendrite.core.install.ForgeInstaller;
 import org.dendrite.core.install.GitHubReleaseInstaller;
-import org.dendrite.core.install.GitHubReleaseCatalog;
 import org.dendrite.core.install.InstallCancelledException;
 import org.dendrite.core.install.LiteLoaderInstaller;
+import org.dendrite.core.install.LoaderCatalog;
+import org.dendrite.core.install.LoaderVersionResolver;
+import org.dendrite.core.install.LoaderVersionService;
 import org.dendrite.core.install.MetaLoaderInstaller;
 import org.dendrite.core.install.VanillaInstaller;
+import org.dendrite.core.install.VersionManifestService;
 import org.dendrite.proto.v1.ErrorCode;
 import org.dendrite.proto.v1.ErrorDetail;
 import org.dendrite.proto.v1.InstallProgress;
@@ -55,16 +60,64 @@ public final class InstallServiceImpl extends InstallServiceGrpc.InstallServiceI
     private final ResumableDownloader downloader;
     private final org.dendrite.core.instance.InstanceStore instanceStore;
     private final org.dendrite.core.java.JavaDiscovery javaDiscovery;
+    private final VanillaInstaller vanilla;
+    private final MetaLoaderInstaller meta;
+    private final ForgeInstaller forge;
+    private final GitHubReleaseInstaller github;
+    private final LiteLoaderInstaller lite;
+    private final VersionManifestService manifestService;
+    private final LoaderVersionService loaderVersionService;
 
+    /**
+     * 生产构造：缓存目录来自配置目录（{@code <configRoot>/cache}），安装器只建一次。
+     *
+     * @param cacheDirectory 磁盘缓存目录；{@code null} 表示只用内存（不落盘）
+     */
     public InstallServiceImpl(GameDirectory game, MirrorRules mirrors,
                               ResumableDownloader downloader,
                               org.dendrite.core.instance.InstanceStore instanceStore,
-                              org.dendrite.core.java.JavaDiscovery javaDiscovery) {
+                              org.dendrite.core.java.JavaDiscovery javaDiscovery,
+                              Path cacheDirectory) {
         this.game = game;
         this.mirrors = mirrors;
         this.downloader = downloader;
         this.instanceStore = instanceStore;
         this.javaDiscovery = javaDiscovery;
+        // 安装器实例只建一次：每个请求新建意味着新的 HttpClient = 冷连接（实测 16s vs 0.6s）
+        this.vanilla = new VanillaInstaller(mirrors, downloader, game);
+        this.meta = new MetaLoaderInstaller(mirrors, downloader, game);
+        this.forge = new ForgeInstaller(mirrors, downloader, game);
+        this.github = new GitHubReleaseInstaller(mirrors, downloader, game);
+        this.lite = new LiteLoaderInstaller(game);
+        VersionManifestCache manifestCache = cacheDirectory == null
+                ? null : new VersionManifestCache(cacheDirectory);
+        LoaderVersionCache loaderCache = cacheDirectory == null
+                ? null : new LoaderVersionCache(cacheDirectory);
+        this.manifestService = new VersionManifestService(manifestCache,
+                () -> vanilla.fetchCompleteManifest(MirrorRules.Mode.PREFER_MIRROR));
+        LoaderVersionResolver resolver = new LoaderVersionResolver(game, mirrors, downloader);
+        this.loaderVersionService = new LoaderVersionService(loaderCache,
+                resolver::resolve);
+        LOG.info("安装服务已就绪：元数据走共享 HttpClient（连接池复用），磁盘缓存={}",
+                cacheDirectory == null ? "关闭（仅内存）" : cacheDirectory);
+    }
+
+    /** 兼容构造：不启用磁盘缓存（测试/嵌入式场景）。 */
+    public InstallServiceImpl(GameDirectory game, MirrorRules mirrors,
+                              ResumableDownloader downloader,
+                              org.dendrite.core.instance.InstanceStore instanceStore,
+                              org.dendrite.core.java.JavaDiscovery javaDiscovery) {
+        this(game, mirrors, downloader, instanceStore, javaDiscovery, null);
+    }
+
+    /**
+     * 启动预热：把原版版本清单拉进磁盘缓存（缓存新鲜时什么都不做）。
+     *
+     * <p>由 {@code CoreMain} 在 gRPC 服务起来之后放到后台虚拟线程里跑：Core 启动阶段
+     * 不该被网络拖慢，但用户点开下载页之前通常还有几秒空档，正好用来预热。
+     */
+    public void prewarmCaches() {
+        manifestService.prefetchIfStale();
     }
 
     @Override
@@ -91,23 +144,6 @@ public final class InstallServiceImpl extends InstallServiceGrpc.InstallServiceI
         } catch (RuntimeException e) {
             observer.onError(Status.INTERNAL.withDescription(e.getMessage()).asRuntimeException());
         }
-    }
-
-    /** 把「为什么这个加载器还不能自动安装」讲清楚，而不是笼统的 UNIMPLEMENTED。 */
-    private static String unsupportedReason(LoaderKind kind) {
-        org.dendrite.core.install.LoaderCatalog.Descriptor descriptor =
-                org.dendrite.core.install.LoaderCatalog.byKind(kind);
-        if (descriptor == null) {
-            return "未收录该加载器：" + kind.name();
-        }
-        StringBuilder reason = new StringBuilder("「")
-                .append(descriptor.displayName())
-                .append("」暂不支持自动安装。安装方式：")
-                .append(descriptor.installNotes());
-        if (!descriptor.caveats().isEmpty()) {
-            reason.append(" 已知限制：").append(String.join("；", descriptor.caveats()));
-        }
-        return reason.toString();
     }
 
     /**
@@ -164,15 +200,20 @@ public final class InstallServiceImpl extends InstallServiceGrpc.InstallServiceI
     public void listGameVersions(org.dendrite.proto.v1.ListGameVersionsRequest request,
                                  StreamObserver<org.dendrite.proto.v1.ListGameVersionsResponse> observer) {
         try {
-            VanillaInstaller installer = newVanillaInstaller();
-            VanillaInstaller.GameVersionList list = installer.listGameVersions(
+            // 磁盘缓存命中时立即返回（不再每次进页面都联网识别），force_refresh 才穿透缓存。
+            VersionManifestService.Result result = manifestService.list(
                     request.getIncludeSnapshots(),
                     request.getLimit(),
-                    MirrorRules.Mode.PREFER_MIRROR);
+                    request.getForceRefresh());
 
             var builder = org.dendrite.proto.v1.ListGameVersionsResponse.newBuilder()
-                    .setFetchedFrom(list.fetchedFrom());
-            builder.addAllVersions(buildVersionEntries(list.versions(), request.getIncludeSnapshots()));
+                    .setFetchedFrom(result.fetchedFrom())
+                    .setFromCache(result.fromCache())
+                    .setCachedAtMs(result.cachedAtMs())
+                    .setElapsedMs(result.elapsedMs())
+                    .setNotice(result.notice());
+            builder.addAllVersions(buildVersionEntries(result.versions(),
+                    request.getIncludeSnapshots()));
             observer.onNext(builder.build());
             observer.onCompleted();
         } catch (IOException | RuntimeException e) {
@@ -186,129 +227,35 @@ public final class InstallServiceImpl extends InstallServiceGrpc.InstallServiceI
     @Override
     public void listLoaderVersions(ListLoaderVersionsRequest request,
                                    StreamObserver<ListLoaderVersionsResponse> observer) {
-        if (request.getMinecraftVersion().isBlank()) {
-            observer.onError(Status.INVALID_ARGUMENT
-                    .withDescription("必须提供 minecraft_version").asRuntimeException());
-            return;
-        }
-
-        // Cleanroom / Forbric：官方在 GitHub Releases 发 installer jar，无头跑它
-        GitHubReleaseInstaller.Flavor githubFlavor = GitHubReleaseInstaller.Flavor.of(request.getLoader());
-        if (githubFlavor != null) {
-            try {
-                var versions = newGitHubReleaseInstaller()
-                        .listLoaderVersions(githubFlavor, request.getMinecraftVersion());
-                observer.onNext(ListLoaderVersionsResponse.newBuilder()
-                        .setMinecraftVersion(request.getMinecraftVersion())
-                        .setLoader(request.getLoader())
-                        .addAllVersions(versions)
-                        .setUnsupportedReason(versions.isEmpty()
-                                ? "该来源没有可安装的 " + githubFlavor.displayName()
-                                        + " 发行版（GitHub Releases 为空、不可达，或资产没有 sha256）"
-                                : "")
-                        .build());
-                observer.onCompleted();
-            } catch (IOException | RuntimeException e) {
-                LOG.warn("{} 版本列表获取失败", githubFlavor.displayName(), e);
-                observer.onError(Status.UNAVAILABLE
-                        .withDescription("获取 " + githubFlavor.displayName() + " 版本列表失败："
-                                + e.getMessage()).asRuntimeException());
-            }
-            return;
-        }
-        // Morrow：官方没有 installer，发行物在 Windows 上跑不起来 → 如实说明，不假装能装
-        if (request.getLoader() == LoaderKind.LOADER_KIND_MORROW) {
-            observer.onNext(ListLoaderVersionsResponse.newBuilder()
-                    .setMinecraftVersion(request.getMinecraftVersion())
-                    .setLoader(request.getLoader())
-                    .setUnsupportedReason(unsupportedReason(request.getLoader()))
-                    .build());
-            observer.onCompleted();
-            return;
-        }
-        // LiteLoader：官方只有 versions.json + 一个 jar，版本 JSON 由我们拼
-        if (LiteLoaderInstaller.handles(loaderIdOf(request.getLoader()))) {
-            try {
-                var options = new LiteLoaderInstaller(game).listOptions(request.getMinecraftVersion());
-                var builder = ListLoaderVersionsResponse.newBuilder()
-                        .setMinecraftVersion(request.getMinecraftVersion())
-                        .setLoader(request.getLoader());
-                for (int index = 0; index < options.size(); index++) {
-                    var option = options.get(index);
-                    builder.addVersions(org.dendrite.proto.v1.LoaderVersion.newBuilder()
-                            .setVersion(option.version())
-                            .setNote(option.build())
-                            .setIsLatest(index == 0)
-                            .build());
-                }
-                builder.setUnsupportedReason(options.isEmpty()
-                        ? "该 Minecraft 版本没有 LiteLoader（它已停更，只覆盖 1.5.2～1.12.2）" : "");
-                observer.onNext(builder.build());
-                observer.onCompleted();
-            } catch (IOException | InterruptedException | RuntimeException e) {
-                LOG.warn("LiteLoader 版本列表获取失败", e);
-                observer.onError(Status.UNAVAILABLE
-                        .withDescription("获取 LiteLoader 版本列表失败：" + e.getMessage())
-                        .asRuntimeException());
-            }
-            return;
-        }
-        // Forge / NeoForge：把官方 installer 当执行器，版本清单来自各自 maven
-        ForgeInstaller.Flavor installerFlavor = ForgeInstaller.Flavor.of(request.getLoader());
-        if (installerFlavor != null) {
-            try {
-                // 同上：加载器版本要全集（NeoForge 的预发布也会列出来，note 已标注）
-                var versions = newForgeInstaller().listLoaderVersions(installerFlavor,
-                        request.getMinecraftVersion(), true);
-                observer.onNext(ListLoaderVersionsResponse.newBuilder()
-                        .setMinecraftVersion(request.getMinecraftVersion())
-                        .setLoader(request.getLoader())
-                        .addAllVersions(versions)
-                        .setUnsupportedReason(versions.isEmpty()
-                                ? "该 Minecraft 版本没有可用的 "
-                                        + installerFlavor.displayName() + " 版本" : "")
-                        .build());
-                observer.onCompleted();
-            } catch (IOException | RuntimeException e) {
-                LOG.warn("{} 版本列表获取失败", installerFlavor.displayName(), e);
-                observer.onError(Status.UNAVAILABLE
-                        .withDescription("获取 " + installerFlavor.displayName() + " 版本列表失败："
-                                + e.getMessage()).asRuntimeException());
-            }
-            return;
-        }
-
-        MetaLoaderInstaller.Flavor flavor = MetaLoaderInstaller.Flavor.of(request.getLoader());
-        if (flavor == null) {
-            observer.onError(Status.UNIMPLEMENTED
-                    .withDescription(unsupportedReason(request.getLoader()))
-                    .asRuntimeException());
-            return;
-        }
-
         try {
-            MetaLoaderInstaller installer = newMetaLoaderInstaller();
-            // 加载器版本**一律返回全集**（不按稳定版过滤）。
-            // 之前的 bug：这里传 request.getIncludeSnapshots()（界面默认 false），
-            // 而 Forge/NeoForge 的元数据没有 stable 字段、Quilt 只能靠版本号猜，
-            // 于是被当成"不稳定"过滤掉 —— 表现就是"版本数量明显不足，有时一个都没有"。
-            // 不稳定构建会在 note 里标注，由用户自己选，而不是替他藏起来。
-            var versions = installer.listLoaderVersions(flavor, request.getMinecraftVersion(),
-                    true, MirrorRules.Mode.PREFER_MIRROR);
-
+            // 磁盘缓存按 加载器 × MC 分键，命中即回（含"该版本没有发行版"的合法空结果）。
+            LoaderVersionService.Result result = loaderVersionService.list(
+                    request.getLoader(),
+                    request.getMinecraftVersion(),
+                    request.getIncludeSnapshots(),
+                    request.getForceRefresh());
             observer.onNext(ListLoaderVersionsResponse.newBuilder()
                     .setMinecraftVersion(request.getMinecraftVersion())
                     .setLoader(request.getLoader())
-                    .addAllVersions(versions)
-                    .setUnsupportedReason(versions.isEmpty()
-                            ? "该 Minecraft 版本没有可用的 " + flavor.displayName() + " Loader" : "")
+                    .addAllVersions(result.versions())
+                    .setUnsupportedReason(result.unsupportedReason())
+                    .setFromCache(result.fromCache())
+                    .setCachedAtMs(result.cachedAtMs())
+                    .setElapsedMs(result.elapsedMs())
+                    .setFetchedFrom(result.fetchedFrom())
+                    .setNotice(result.notice())
                     .build());
             observer.onCompleted();
+        } catch (IllegalArgumentException e) {
+            observer.onError(Status.INVALID_ARGUMENT
+                    .withDescription(e.getMessage()).asRuntimeException());
+        } catch (UnsupportedOperationException e) {
+            observer.onError(Status.UNIMPLEMENTED
+                    .withDescription(e.getMessage()).asRuntimeException());
         } catch (IOException | RuntimeException e) {
             LOG.warn("ListLoaderVersions 失败", e);
             observer.onError(Status.UNAVAILABLE
-                    .withDescription("获取 " + flavor.displayName() + " 版本列表失败："
-                            + e.getMessage())
+                    .withDescription("获取加载器版本列表失败：" + e.getMessage())
                     .asRuntimeException());
         }
     }
@@ -322,7 +269,7 @@ public final class InstallServiceImpl extends InstallServiceGrpc.InstallServiceI
         StreamingSink sink = new StreamingSink(observer, taskId);
 
         // LiteLoader：下载官方 jar（md5 校验）+ 凭空生成版本 JSON
-        if (LiteLoaderInstaller.handles(loaderIdOf(request.getLoader()))) {
+        if (LiteLoaderInstaller.handles(LoaderCatalog.idOf(request.getLoader()))) {
             installLiteLoader(request, sink);
             return;
         }
@@ -335,7 +282,7 @@ public final class InstallServiceImpl extends InstallServiceGrpc.InstallServiceI
         // Morrow：官方没有 installer（发行物只有 Linux natives 的 agent jar），如实拒绝
         if (request.getLoader() == LoaderKind.LOADER_KIND_MORROW) {
             sink.fail(ErrorCode.ERROR_CODE_LOADER_UNSUPPORTED,
-                    unsupportedReason(request.getLoader()), false);
+                    LoaderVersionResolver.unsupportedReason(request.getLoader()), false);
             return;
         }
         // Forge / NeoForge 走官方 installer（另一条完全不同的执行路径）
@@ -348,7 +295,7 @@ public final class InstallServiceImpl extends InstallServiceGrpc.InstallServiceI
         MetaLoaderInstaller.Flavor flavor = MetaLoaderInstaller.Flavor.of(request.getLoader());
         if (flavor == null) {
             sink.fail(ErrorCode.ERROR_CODE_LOADER_UNSUPPORTED,
-                    unsupportedReason(request.getLoader()), false);
+                    LoaderVersionResolver.unsupportedReason(request.getLoader()), false);
             return;
         }
         if (request.getMinecraftVersion().isBlank()) {
@@ -357,7 +304,6 @@ public final class InstallServiceImpl extends InstallServiceGrpc.InstallServiceI
         }
 
         try {
-            MetaLoaderInstaller installer = newMetaLoaderInstaller();
             MetaLoaderInstaller.InstallParams params = new MetaLoaderInstaller.InstallParams(
                     request.getMinecraftVersion(),
                     request.getLoaderVersion().isBlank() ? null : request.getLoaderVersion(),
@@ -366,7 +312,7 @@ public final class InstallServiceImpl extends InstallServiceGrpc.InstallServiceI
                             ? request.getDownload().getMaxConcurrency() : 8);
 
             MetaLoaderInstaller.InstallOutcome outcome =
-                    installer.install(flavor, params, sink::emit, sink::isCancelled);
+                    meta.install(flavor, params, sink::emit, sink::isCancelled);
 
             LOG.info("{} 安装完成：task={} versionId={} loader={} libs={} bytes={}",
                     flavor.displayName(),
@@ -398,9 +344,6 @@ public final class InstallServiceImpl extends InstallServiceGrpc.InstallServiceI
         }
 
         try {
-            org.dendrite.core.install.VanillaInstaller installer = new org.dendrite.core.install.VanillaInstaller(
-                    mirrors, downloader, game);
-
             org.dendrite.core.install.VanillaInstaller.InstallParams params =
                     new org.dendrite.core.install.VanillaInstaller.InstallParams(
                             request.getMinecraftVersion(),
@@ -410,7 +353,7 @@ public final class InstallServiceImpl extends InstallServiceGrpc.InstallServiceI
                             request.getDownload().getMaxConcurrency() > 0
                                     ? request.getDownload().getMaxConcurrency() : 8);
 
-            var outcome = installer.install(params, sink::emit, sink::isCancelled);
+            var outcome = vanilla.install(params, sink::emit, sink::isCancelled);
             LOG.info("原版安装完成：task={} version={} libs={} assets={} bytes={}",
                     taskId, outcome.versionId(), outcome.libraryCount(),
                     outcome.assetCount(), outcome.downloadedBytes());
@@ -617,28 +560,10 @@ public final class InstallServiceImpl extends InstallServiceGrpc.InstallServiceI
      * <p>进度只有几个阶段（下载 → 校验 → 写 JSON），没有 installer 子进程，
      * 所以不走 {@code installViaOfficialInstaller} 那条路。
      */
-    /** 把协议枚举转成加载器短 id（与 {@link LoaderCatalog} 里的 id 一致）。 */
-    private static String loaderIdOf(org.dendrite.proto.v1.LoaderKind kind) {
-        return switch (kind) {
-            case LOADER_KIND_VANILLA -> "vanilla";
-            case LOADER_KIND_FABRIC -> "fabric";
-            case LOADER_KIND_QUILT -> "quilt";
-            case LOADER_KIND_LEGACY_FABRIC -> "legacyfabric";
-            case LOADER_KIND_FORGE -> "forge";
-            case LOADER_KIND_NEOFORGE -> "neoforge";
-            case LOADER_KIND_LITELOADER -> "liteloader";
-            case LOADER_KIND_OPTIFINE -> "optifine";
-            case LOADER_KIND_CLEANROOM -> "cleanroom";
-            case LOADER_KIND_FORBRIC -> "forbric";
-            case LOADER_KIND_MORROW -> "morrow";
-            default -> "";
-        };
-    }
     private void installLiteLoader(LoaderRequest request, StreamingSink sink) {
         try {
             sink.emit(downloadStage(0.02, "解析 LiteLoader 版本清单…"));
-            var installer = new LiteLoaderInstaller(game);
-            var options = installer.listOptions(request.getMinecraftVersion());
+            var options = lite.listOptions(request.getMinecraftVersion());
             if (options.isEmpty()) {
                 sink.fail(ErrorCode.ERROR_CODE_LOADER_UNSUPPORTED,
                         "该 Minecraft 版本没有 LiteLoader（它已停更，只覆盖 1.5.2～1.12.2）", false);
@@ -651,7 +576,7 @@ public final class InstallServiceImpl extends InstallServiceGrpc.InstallServiceI
                     .orElse(options.get(0));
 
             sink.emit(downloadStage(0.2, "下载 LiteLoader " + option.version()));
-            var outcome = installer.install(request.getMinecraftVersion(), option, message -> {
+            var outcome = lite.install(request.getMinecraftVersion(), option, message -> {
                 LOG.info("{}", message);
                 sink.emit(downloadStage(0.6, message));
             });
@@ -695,8 +620,7 @@ public final class InstallServiceImpl extends InstallServiceGrpc.InstallServiceI
                 .build());
 
         try {
-            ForgeInstaller installer = newForgeInstaller();
-            var outcome = installer.install(
+            var outcome = forge.install(
                     flavor,
                     new ForgeInstaller.InstallParams(
                             request.getMinecraftVersion(),
@@ -738,7 +662,7 @@ public final class InstallServiceImpl extends InstallServiceGrpc.InstallServiceI
         String javaPath = request.getJavaPath().isBlank() ? pickJavaFor(request.getMinecraftVersion())
                 : request.getJavaPath();
         try {
-            GitHubReleaseInstaller.InstallOutcome outcome = newGitHubReleaseInstaller().install(
+            GitHubReleaseInstaller.InstallOutcome outcome = github.install(
                     flavor,
                     new GitHubReleaseInstaller.InstallParams(
                             request.getMinecraftVersion(),
@@ -784,20 +708,6 @@ public final class InstallServiceImpl extends InstallServiceGrpc.InstallServiceI
             LOG.warn("扫描 Java 失败：{}", e.toString());
             return null;
         }
-    }
-
-    private ForgeInstaller newForgeInstaller() {
-        return new ForgeInstaller(mirrors, downloader, game);
-    }
-    private MetaLoaderInstaller newMetaLoaderInstaller() {
-        return new MetaLoaderInstaller(mirrors, downloader, game);
-    }
-    private GitHubReleaseInstaller newGitHubReleaseInstaller() {
-        return new GitHubReleaseInstaller(mirrors, downloader, game);
-    }
-
-    private VanillaInstaller newVanillaInstaller() {
-        return new VanillaInstaller(mirrors, downloader, game);
     }
 
     /**
@@ -930,5 +840,3 @@ public final class InstallServiceImpl extends InstallServiceGrpc.InstallServiceI
         }
     }
 }
-
-

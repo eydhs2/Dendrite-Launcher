@@ -6,6 +6,7 @@ import org.dendrite.core.crash.CrashAnalyzer;
 import org.dendrite.core.crash.DecisionTree;
 import org.dendrite.core.download.MirrorRules;
 import org.dendrite.core.download.ResumableDownloader;
+import org.dendrite.core.download.SharedHttp;
 import org.dendrite.core.fs.DataRoot;
 import org.dendrite.core.fs.GameDirectory;
 import org.dendrite.core.fs.LauncherConfig;
@@ -61,6 +62,10 @@ public final class CoreMain {
     }
 
     public static void main(String[] args) throws Exception {
+        // 必须是 main 的第一件事：InetAddress 在类初始化时读取该属性，
+        // 晚于任何一次网络请求设置就等于没设置。可用 DENDRITE_PREFER_IPV4=0 关闭。
+        org.dendrite.core.download.Ipv4Preference.apply();
+
         // 说明：日志由 logback.xml 定向到 stderr，保证 stdout 上**只有**握手行，
         // Rust 侧可以放心地逐行解析而不会被日志污染。
 
@@ -93,6 +98,9 @@ public final class CoreMain {
             launcherConfig.markPortable(DataRoot.isPortable());
             // 出站代理必须在任何 HttpClient 构造之前定型：环境变量/系统属性优先，配置文件兜底
             org.dendrite.core.download.NetworkPolicy.configure(launcherConfig.httpProxy());
+            // 共享 HttpClient 也在这里显式建一次：后续所有元数据请求复用它的连接池，
+            // 这样第一次真正发请求时不必再付 DNS/TCP/TLS 的冷启动成本。
+            SharedHttp.client();
             GameDirectory game = GameDirectory.resolve(configDir.root(), launcherConfig);
             // 来源（环境变量 / 配置文件 / 平台默认）已由 GameDirectory 自行记录日志
             LOG.info("游戏目录：{}", game.root());
@@ -133,8 +141,12 @@ public final class CoreMain {
             CoreServiceImpl coreService =
                     new CoreServiceImpl(javaDiscovery, configDir, game, launcherConfig, CORE_VERSION);
             CrashServiceImpl crashService = new CrashServiceImpl(analyzer);
+            // 版本清单 / 加载器版本缓存的落盘位置与配置目录同源（便携模式跟着走）
+            Path cacheDir = configDir.resolve("cache");
+            Files.createDirectories(cacheDir);
             InstallServiceImpl installService =
-                    new InstallServiceImpl(game, mirrors, downloader, instanceStore, javaDiscovery);
+                    new InstallServiceImpl(game, mirrors, downloader, instanceStore, javaDiscovery,
+                            cacheDir);
             GameServiceImpl gameService =
                     // 全局默认 Java 从配置实时读取：设置页保存后无需重启 Core 就能生效
                     new GameServiceImpl(game, javaDiscovery, analyzer, authService, instanceStore,
@@ -163,6 +175,18 @@ public final class CoreMain {
                 stopped.countDown();
             });
 
+            // 启动预热：后台把版本清单拉进磁盘缓存（以及顺手预热 DNS/TLS 连接）。
+            // 用户从主页走到下载页通常要几秒，这点时间正好够；失败完全忽略。
+            Thread.ofVirtual().name("dendrite-cache-prewarm").start(() -> {
+                try {
+                    // 先并行解析各元数据主机（本机 DNS 偶发十几秒，挪到后台等）
+                    SharedHttp.warmMetadataHosts();
+                    installService.prewarmCaches();
+                } catch (RuntimeException e) {
+                    LOG.debug("缓存预热失败（忽略）：{}", e.toString());
+                }
+            });
+
             Runtime.getRuntime().addShutdownHook(new Thread(() -> {
                 server.close();
                 downloader.close();
@@ -188,6 +212,4 @@ public final class CoreMain {
         }
     }
 }
-
-
 
