@@ -21,7 +21,7 @@
 
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, rm, stat } from "node:fs/promises";
 import ts from "../ui/node_modules/typescript/lib/typescript.js";
 
 // 测试真实渲染函数，不要求向生产页面暴露内部接口。
@@ -4914,6 +4914,34 @@ async function main() {
   // ---------------------------------------------------------------------------
   //  浏览器断言：11 个页面状态 × 功能断言 + 新设计系统断言
   // ---------------------------------------------------------------------------
+  // 只结束本次自检自己启动的浏览器进程树，并删除本次临时 profile。
+  // ⚠️ 绝不要用 `Get-Process msedge | Stop-Process -Force` / `taskkill /F /IM msedge.exe`：
+  //    那会把用户正在用的 Edge 一起杀掉（事故取证见 docs/design/EDGE-STABILITY.md）。
+  async function killOwnBrowser(target) {
+    if (!target?.pid || target.exitCode !== null) return;
+    await new Promise((resolve) => {
+      const killer = spawn("taskkill", ["/PID", String(target.pid), "/T", "/F"], { stdio: "ignore" });
+      killer.on("exit", resolve);
+      killer.on("error", resolve);
+    });
+    for (let i = 0; i < 25 && target.exitCode === null; i += 1) await sleep(150);
+  }
+  async function removeOwnProfile(dir) {
+    for (let i = 0; i < 25; i += 1) {
+      try {
+        await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      } catch {
+        /* 文件锁未释放，稍后重试 */
+      }
+      const exists = await stat(dir).then(() => true).catch(() => false);
+      if (!exists) return;
+      await sleep(200);
+    }
+    console.warn(
+      `[ui-check] 临时 profile 未完全删除，可运行 scripts/clean-edge-sessions.ps1 清理：${dir}`,
+    );
+  }
+
   const browser = findBrowser();
   const profile = path.join(process.env.TEMP || ".", `dendrite-check-${Date.now()}`);
   const child = spawn(
@@ -4923,6 +4951,13 @@ async function main() {
       "--disable-gpu",
       "--no-sandbox",
       "--hide-scrollbars",
+      // 稳定性：少起子进程、不联网自检、不写崩溃转储（避免残留与随机退出）
+      "--disable-dev-shm-usage",
+      "--no-first-run",
+      "--no-default-browser-check",
+      "--disable-background-networking",
+      "--disable-component-update",
+      "--disable-breakpad",
       // 时序类断言（下载分级提示 / 抽屉与引导的退出态 / 进度信号）依赖 rAF 与
       // 页面定时器。Windows 上浏览器窗若被判定「被遮挡/后台」，Chromium 会把
       // 页面标成 hidden（rAF 停、定时器节流），这些断言会假失败——真实 UI 不受影响。
@@ -5043,8 +5078,9 @@ async function main() {
     }
     session.socket.close();
   } finally {
-    child.kill();
-    await sleep(300);
+    // 已发 Browser.close；仍存活才按记录的 PID 结束整树，随后删除本次 profile。
+    await killOwnBrowser(child);
+    await removeOwnProfile(profile);
   }
 
   console.log(
