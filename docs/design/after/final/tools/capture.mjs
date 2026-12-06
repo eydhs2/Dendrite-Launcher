@@ -19,7 +19,7 @@
 
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 
@@ -30,6 +30,8 @@ const PRISTINE = process.env.SHOT_PRISTINE_BASE || "http://localhost:4232";
 const OUT = process.argv[2] || "docs/design/after/final";
 const WIDTH = Number(process.env.SHOT_WIDTH || 1080);
 const HEIGHT = Number(process.env.SHOT_HEIGHT || 700);
+// 只拍前 N 张（0 = 全部）：给「清理逻辑自测」用（跑一张就收尾，再核对是否残留进程/profile）。
+const SHOT_LIMIT = Number(process.env.SHOT_LIMIT || 0);
 
 const EDGE_CANDIDATES = [
   "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
@@ -39,6 +41,68 @@ const EDGE_CANDIDATES = [
 ];
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// ---------------------------------------------------------------------------
+//  浏览器清理：只结束「本次运行自己启动的那棵进程树」，绝不按进程名全局杀。
+//
+//  为什么不能只 child.kill()：Windows 上 Node 的 child.kill() 只 TerminateProcess
+//  直接子进程（browser 主进程），renderer / gpu / crashpad-handler 会变成孤儿继续跑，
+//  并且一直占着本次的 --user-data-dir —— 临时 profile 越积越多（曾累计 218 个 / 33 GB
+//  写满磁盘），孤儿浏览器还会占着 CDP 端口，下一轮可能连到旧 profile。
+//  正确顺序：先请浏览器自己 Browser.close 退出 → 仍存活才 taskkill /PID <记录的PID> /T /F
+//  → 等进程树消失 → 删除本次的临时 profile。
+//
+//  ⚠️ 绝不要写 `taskkill /F /IM msedge.exe` 或 `Stop-Process -Name msedge -Force`：
+//  那会把用户正在用的 Edge 一起杀掉（详见 docs/design/EDGE-STABILITY.md）。
+// ---------------------------------------------------------------------------
+const CHILD = { current: null };
+const PROFILE = { path: null };
+
+function killBrowserTree(child) {
+  if (!child || !child.pid || child.exitCode !== null) return Promise.resolve();
+  if (process.platform !== "win32") {
+    try {
+      child.kill("SIGTERM");
+    } catch {
+      /* 已退出 */
+    }
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    // 只按**记录的 PID** 杀它自己的进程树；不写 /IM，不可能碰到用户 Edge。
+    const killer = spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+    killer.on("exit", resolve);
+    killer.on("error", resolve);
+  });
+}
+
+async function removeProfile(profile) {
+  if (!profile) return;
+  // 等进程树真正退出，否则 Windows 会以文件占用拒绝删除。
+  for (let attempt = 0; attempt < 25; attempt += 1) {
+    try {
+      await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      if (!existsSync(profile)) return;
+    } catch {
+      /* 再等一拍重试 */
+    }
+    await sleep(200);
+  }
+  console.warn(`  ! 临时 profile 未能完全删除（可稍后用 scripts/clean-edge-sessions.ps1 清理）：${profile}`);
+}
+
+async function cleanupBrowser() {
+  await killBrowserTree(CHILD.current);
+  await removeProfile(PROFILE.path);
+}
+
+// Ctrl+C / 任务中止时也尽量收尾（进程被强杀时做不到，所以还有 clean-edge-sessions.ps1 兜底）。
+for (const signal of ["SIGINT", "SIGTERM"]) {
+  process.on(signal, async () => {
+    await cleanupBrowser();
+    process.exit(130);
+  });
+}
 
 function findBrowser() {
   for (const candidate of EDGE_CANDIDATES) if (existsSync(candidate)) return candidate;
@@ -270,6 +334,7 @@ async function main() {
   await mkdir(OUT, { recursive: true });
   const browser = findBrowser();
   const profile = path.join(process.env.TEMP || ".", `dendrite-m8-final-${Date.now()}`);
+  PROFILE.path = profile;
   const child = spawn(
     browser,
     [
@@ -277,6 +342,13 @@ async function main() {
       "--disable-gpu",
       "--no-sandbox",
       "--hide-scrollbars",
+      // 稳定性 flags：避免首次启动弹窗/后台网络/组件更新拖慢或改变渲染结果。
+      "--disable-dev-shm-usage",
+      "--no-first-run",
+      "--no-default-browser-check",
+      "--disable-background-networking",
+      "--disable-component-update",
+      "--disable-breakpad",
       `--remote-debugging-port=${PORT}`,
       `--user-data-dir=${profile}`,
       `--window-size=${WIDTH},${HEIGHT}`,
@@ -284,6 +356,7 @@ async function main() {
     ],
     { stdio: "ignore" },
   );
+  CHILD.current = child;
 
   try {
     await waitForDevTools();
@@ -298,7 +371,8 @@ async function main() {
       mobile: false,
     });
 
-    for (const shot of SHOTS) {
+    const shots = SHOT_LIMIT > 0 ? SHOTS.slice(0, SHOT_LIMIT) : SHOTS;
+    for (const shot of shots) {
       if (!shot.skipNavigate) {
         await navigate(session, shot.base, shot.query, shot.wait ?? 1700);
       } else {
@@ -320,10 +394,11 @@ async function main() {
     }
     session.socket.close();
   } finally {
-    child.kill();
-    await sleep(300);
+    // 已发 Browser.close；仍存活则只结束本次启动的进程树，并删掉临时 profile。
+    await cleanupBrowser();
   }
-  console.log(`\n共 ${SHOTS.length} 张截图 → ${OUT}`);
+  const taken = SHOT_LIMIT > 0 ? Math.min(SHOT_LIMIT, SHOTS.length) : SHOTS.length;
+  console.log(`\n共 ${taken} 张截图 → ${OUT}（临时 profile 已清理，无进程残留）`);
 }
 
 main().catch((error) => {

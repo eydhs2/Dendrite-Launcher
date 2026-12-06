@@ -979,15 +979,18 @@ const CLICK_DEPTH_CHECK = `
     }
   }
 
-  // E. 安装版本：下载（1）+ 行内「安装」（2）→ 安装页
+  // E. 安装版本：下载（1）+ 行内「安装」（2）→ 右侧就地安装配置（N3 起不再跳安装页）
   if (await navTo("下载")) {
     const install = await waitFor(".version-table-actions button");
     if (!install) problems.push("下载页版本表缺少安装按钮");
     else {
       install.click();
       await sleep(1000);
-      measure("安装游戏版本（下载→行内安装）", 2, Boolean(document.querySelector(".install-page")),
-        "版本行安装按钮没有进入安装页");
+      const inlineSelected = document.querySelector(".download-install-version-id");
+      const jumped = Boolean(document.querySelector(".install-page"));
+      measure("安装游戏版本（下载→行内安装→就地配置）", 2,
+        Boolean(inlineSelected) && !jumped,
+        jumped ? "行内安装跳到了独立安装页（应就地配置）" : "版本行安装按钮没有在右侧就地显示版本");
     }
   }
 
@@ -1179,8 +1182,11 @@ const TOKEN_CHECK = `
     if (!sameColor(style.color, token('--ds-on-accent'))) {
       problems.push('主按钮文字色不是 --ds-on-accent：' + style.color);
     }
-    if (Math.round(primary.getBoundingClientRect().height) !== 32) {
-      problems.push('主按钮高度不是 32：' + primary.getBoundingClientRect().height);
+    // 大号场景（DESIGN.md 控件高 32/36）：主页「启动游戏」是 36 大号按钮；
+    // 其余主按钮仍必须 32。N4 起启动按钮刻意用 36 档并保持唯一.
+    const expectedHeight = primary.classList.contains('is-large') ? 36 : 32;
+    if (Math.round(primary.getBoundingClientRect().height) !== expectedHeight) {
+      problems.push('主按钮高度不是 ' + expectedHeight + '：' + primary.getBoundingClientRect().height);
     }
     if (px(style.borderRadius) !== 4) problems.push('主按钮圆角不是 4px：' + style.borderRadius);
     if (Math.round(px(style.fontSize)) !== 14 || style.fontWeight !== '500') {
@@ -1201,7 +1207,7 @@ const TOKEN_CHECK = `
   return {
     ok: problems.length === 0,
     detail: problems.join('；') ||
-      '主页真实样式：Card = --ds-surface-1 + 1px + 圆角 8 + 内距 16 + 零阴影；唯一填充主按钮 = --ds-accent-solid（32 高 / 圆角 4 / 14-500）；表面逐级变亮；旧 --md-* / --ui-* 令牌零残留',
+      '主页真实样式：Card = --ds-surface-1 + 1px + 圆角 8 + 内距 16 + 零阴影；唯一填充主按钮 = --ds-accent-solid（32 / 大号 36 高 / 圆角 4 / 14-500）；表面逐级变亮；旧 --md-* / --ui-* 令牌零残留',
   };
 `;
 
@@ -1447,7 +1453,9 @@ const SPACING_CHECK = `
     ['.title-bar', 40, '标题栏'],
     ['.nav-item', 36, '导航行'],
     ['.home-inst-row', 40, '列表行'],
-    ['.ds-page .btn-filled', 32, '主按钮'],
+    // 大号场景（DESIGN.md：控件 32 / 36）：「启动游戏」是 36 的大号主按钮
+    ['.ds-page .btn-filled:not(.is-large)', 32, '主按钮'],
+    ['.ds-page .btn-filled.is-large', 36, '大号主按钮'],
     ['.ds-page .btn-text', 32, '文本按钮'],
   ];
   for (const [selector, expected, name] of fixedHeights) {
@@ -1733,19 +1741,38 @@ const ABOUT_LICENSE_CHECK = `
 /** 实例页：每个实例有自己的图标，且不同加载器底色不同。 */
 const INSTANCES_CHECK = `
   const icons = [...document.querySelectorAll('.instance-icon')];
-  if (icons.length === 0) return { ok: false, detail: '实例页没有任何 .instance-icon' };
-  const tooSmall = icons.filter((el) => el.getBoundingClientRect().width < 20).length;
-  const images = icons.map(el => el.querySelector('img'));
-  const distinct = new Set(images.map(img => img?.src)).size;
+  const blocks = [...document.querySelectorAll('.instance-icon-version')];
+  if (icons.length + blocks.length === 0) {
+    return { ok: false, detail: '实例页既没有真实图标也没有版本色块' };
+  }
   const problems = [];
-  if (tooSmall > 0) problems.push(tooSmall + ' 个图标尺寸异常');
-  if (images.some(img => !img || !img.complete || !img.naturalWidth)) problems.push('图标不是成功解码的真实图片');
-  if (icons.some(el => el.querySelector('.instance-icon-version'))) problems.push('仍存在文字版本色块');
-  if (distinct < Math.min(2, icons.length)) problems.push('加载器Logo未区分');
-  if (images.some(img => !img?.src.startsWith('data:image/png;base64,'))) problems.push('浏览器演示未使用PNG Base64接口字段');
+  if (icons.filter((el) => el.getBoundingClientRect().width < 20).length > 0) {
+    problems.push('真实图标尺寸异常（<20px）');
+  }
+  const images = icons.map(el => el.querySelector('img'));
+  if (images.some(img => !img || !img.complete || !img.naturalWidth)) {
+    problems.push('真实图标不是成功解码的图片');
+  }
+  if (images.some(img => !(img?.src ?? '').startsWith('data:image/png;base64,'))) {
+    problems.push('浏览器演示的真实图标未使用 PNG Base64 接口字段');
+  }
+  const distinct = new Set(images.map(img => img?.src)).size;
+  if (icons.length >= 2 && distinct < 2) problems.push('加载器图标未区分');
+  // 版本色块（iconSource=version 的诚实降级）：只能出现在该来源的条目里，且必须画首字母
+  const strayBlocks = blocks.filter(
+    (el) => el.closest('[data-icon-source]')?.getAttribute('data-icon-source') !== 'version'
+  );
+  if (strayBlocks.length > 0) problems.push(strayBlocks.length + ' 个版本色块出现在 iconSource≠version 的条目上');
+  if (blocks.some((el) => !(el.textContent ?? '').trim())) problems.push('版本色块缺少首字母');
+  if (blocks.some((el) => el.querySelector('img'))) problems.push('版本色块里混入了图片（拿 grass 冒充真实图标）');
+  const versionRows = document.querySelectorAll('[data-icon-source="version"] .instance-card-head').length;
+  if (versionRows !== blocks.length) {
+    problems.push('iconSource=version 的条目没有画版本色块：' + versionRows + ' vs ' + blocks.length);
+  }
   return {
     ok: problems.length === 0,
-    detail: problems.join('；') || ('实例图标 ' + icons.length + ' 个，真实PNG Base64材质 ' + distinct + ' 种，无版本色块'),
+    detail: problems.join('；') || ('实例图标 ' + icons.length + ' 个真实 PNG Base64 材质（' + distinct
+      + ' 种）+ ' + blocks.length + ' 个版本色块（iconSource=version 的诚实降级）'),
   };
 `;
 
@@ -4007,6 +4034,482 @@ const INSTALL_LOADER_EMPTY_CHECK = `
   };
 `;
 
+// =============================================================================
+//  N2 / N3 / N4 · 实例页（游戏目录 / 行内操作 / 识别问题 / 缺失 / 虚拟化）+
+//                下载页（4 页签 / 就地安装 / 已安装行启动）+
+//                主页（当前实例卡 64px / 实例切换 / 大号启动按钮右键菜单）
+// =============================================================================
+
+/** 实例页 · 左「游戏目录」列：切换后右侧列表真的换掉（不是假选中）。 */
+const INSTANCE_DIRS_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const dirs = [...document.querySelectorAll('.inst-dir')];
+  if (dirs.length < 2) return { ok: false, detail: '游戏目录列少于 2 个：' + dirs.length };
+  const active = dirs.find((dir) => dir.classList.contains('is-active'));
+  if (!active) problems.push('没有标记当前生效的游戏目录');
+  if (dirs.some((dir) => !(dir.textContent ?? '').includes('个版本'))) {
+    problems.push('目录行缺少版本数读数');
+  }
+  const before = [...document.querySelectorAll('.inst-name')].map((el) => (el.textContent ?? '').trim());
+  if (before.length === 0) problems.push('当前目录没有实例行');
+  const target = dirs.find((dir) => !dir.classList.contains('is-active'));
+  target.click();
+  await sleep(1300);
+  const after = [...document.querySelectorAll('.inst-name')].map((el) => (el.textContent ?? '').trim());
+  const activeAfter = [...document.querySelectorAll('.inst-dir')].find((dir) =>
+    dir.classList.contains('is-active'));
+  if (!activeAfter || activeAfter === active) problems.push('切换目录后选中态没有变化');
+  if (before.join('|') === after.join('|')) problems.push('切换目录后实例列表没有变化');
+  if (after.length === 0) problems.push('切换后的目录没有实例行');
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      ('游戏目录切换：' + dirs.length + ' 个目录，切换后列表 ' + before.length + ' → '
+        + after.length + ' 条（首条：' + (after[0] ?? '—') + '）'),
+  };
+`;
+
+/** 实例页 · 行内动作 + 单选当前实例（不点进抽屉就能启动/看日志/检查模组）。 */
+const INSTANCE_ROW_ACTIONS_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const rows = [...document.querySelectorAll('.instance-card')];
+  if (rows.length < 2) return { ok: false, detail: '实例行少于 2 条：' + rows.length };
+  const first = rows[0];
+  const labels = [...first.querySelectorAll('.instance-card-actions .icon-btn')]
+    .map((button) => button.getAttribute('aria-label') ?? '');
+  for (const key of ['启动', '日志', '检查模组', '更多']) {
+    if (!labels.some((label) => label.includes(key))) problems.push('行内缺少「' + key + '」动作');
+  }
+  const radio = first.querySelector('.inst-current-btn');
+  if (!radio) problems.push('行内缺少单选当前实例按钮');
+  const second = rows[1];
+  const secondId = second.getAttribute('data-instance-id');
+  const secondRadio = second.querySelector('.inst-current-btn');
+  if (secondRadio) {
+    secondRadio.click();
+    await sleep(350);
+    const refreshed = document.querySelector('[data-instance-id="' + secondId + '"]');
+    const currents = [...document.querySelectorAll('.instance-card.is-current')];
+    if (!refreshed || !refreshed.classList.contains('is-current')) {
+      problems.push('点击单选后该行没有成为当前实例');
+    }
+    if (currents.length !== 1) problems.push('当前实例应恰好 1 个，实际 ' + currents.length);
+  }
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      ('实例行内动作齐全（' + labels.join(' / ') + '）；单选当前实例恰好 1 个'),
+  };
+`;
+
+/** 实例页 · 空态整块可点（安装第一个版本 / 扫描已有实例 / 导入整合包）。 */
+const INSTANCE_EMPTY_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await sleep(500);
+  const empty = document.querySelector('.inst-empty');
+  if (!empty) return { ok: false, detail: '空目录没有渲染整块空态 .inst-empty' };
+  const text = empty.textContent ?? '';
+  for (const key of ['安装第一个版本', '扫描已有实例', '导入整合包']) {
+    if (!text.includes(key)) problems.push('空态缺少动作：' + key);
+  }
+  empty.click();
+  await sleep(1000);
+  const title = (document.querySelector('.ds-page-title')?.textContent ?? '').trim();
+  if (title !== '资源下载') problems.push('点空态整块没有跳到下载页（当前标题：' + title + '）');
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      '空态整块可点：点击后进入「资源下载」；同时给出安装/扫描/导入三个明确出口',
+  };
+`;
+
+/** 实例页 · 识别问题抽屉：kind 本地化 + 阻断/非阻断 + 查看原因 + 扫描统计。 */
+const INSTANCE_SCAN_DRAWER_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const button = document.querySelector('[data-scan-issues-button]');
+  if (!button) return { ok: false, detail: '实例页没有「识别问题」入口' };
+  const badge = button.querySelector('.inst-issue-count');
+  if (!badge || Number(badge.textContent) < 1) problems.push('识别问题入口没有数量徽标');
+  button.click();
+  await sleep(700);
+  const drawer = document.querySelector('.inst-scan-drawer');
+  if (!drawer) return { ok: false, detail: '点「识别问题」没有打开抽屉' };
+  const text = drawer.textContent ?? '';
+  if (!text.includes('已扫描')) {
+    problems.push('抽屉缺少扫描统计（已扫描 N 个目录 · 耗时 X ms · 缓存命中 M）');
+  }
+  const issues = drawer.querySelectorAll('.inst-issue');
+  if (issues.length < 3) problems.push('问题条目过少：' + issues.length);
+  const kinds = [...drawer.querySelectorAll('.inst-issue-kind')].map((el) =>
+    (el.textContent ?? '').trim());
+  if (kinds.some((kind) => kind === '' || /^[a-zA-Z]+$/.test(kind))) {
+    problems.push('kind 没有本地化：' + kinds.join(' / '));
+  }
+  if (drawer.querySelectorAll('.inst-issue.is-blocking').length === 0) {
+    problems.push('没有标出阻断性问题（左 2px danger 条）');
+  }
+  const toggle = drawer.querySelector('.inst-issue-toggle');
+  if (!toggle) problems.push('缺少「查看原因」入口');
+  else {
+    toggle.click();
+    await sleep(250);
+    if (!drawer.querySelector('.inst-issue-detail')) problems.push('展开「查看原因」后没有 detail');
+  }
+  const close = drawer.querySelector('.drawer-head .icon-btn');
+  if (close) close.click();
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      ('识别问题抽屉：统计读数 + ' + issues.length + ' 条问题（kind 本地化、阻断标记、detail 可展开）'),
+  };
+`;
+
+/** 实例页 · 缺失条目：显示「缺失」、不给启动、右键只给移除配置。 */
+const INSTANCE_MISSING_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const missing = document.querySelector('.instance-card.is-missing');
+  if (!missing) return { ok: false, detail: '没有渲染 availability=missing 的实例行' };
+  if (!(missing.textContent ?? '').includes('缺失')) problems.push('缺失条目没有「缺失」标记');
+  const actions = [...missing.querySelectorAll('.instance-card-actions .icon-btn')]
+    .map((button) => button.getAttribute('aria-label') ?? '');
+  if (actions.some((label) => label.includes('启动') || label.includes('停止'))) {
+    problems.push('缺失条目仍给了启动/停止按钮');
+  }
+  missing.dispatchEvent(new MouseEvent('contextmenu', {
+    bubbles: true, cancelable: true, clientX: 420, clientY: 320,
+  }));
+  await sleep(350);
+  const menu = document.querySelector('.inst-context');
+  if (!menu) problems.push('右键缺失条目没有出现菜单');
+  else {
+    const items = [...menu.querySelectorAll('.inst-menu-item')].map((item) =>
+      (item.textContent ?? '').trim());
+    if (!items.some((item) => item.includes('移除配置'))) {
+      problems.push('缺失条目菜单缺少「移除配置」');
+    }
+    if (items.some((item) => item.includes('删除实例'))) {
+      problems.push('缺失条目菜单出现了破坏性「删除实例」');
+    }
+    document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    await sleep(150);
+  }
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      '缺失条目：显示「缺失」、不给启动按钮、右键只给「移除配置」',
+  };
+`;
+
+/** 实例页 · 1000 条虚拟化：只渲染视口 + overscan，滚动后可视行真的换。 */
+const INSTANCE_VIRTUALIZATION_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await sleep(1100);
+  const list = document.querySelector('.inst-list');
+  if (!list) return { ok: false, detail: '1000 条实例列表没有渲染 .inst-list' };
+  const rendered = document.querySelectorAll('.instance-card').length;
+  if (rendered > 80) problems.push('1000 条列表一次渲染了 ' + rendered + ' 行（虚拟化失效）');
+  const inner = document.querySelector('.inst-list-inner');
+  const height = inner ? Math.round(inner.getBoundingClientRect().height) : 0;
+  if (height < 40000) problems.push('虚拟列表总高度不足：' + height + 'px');
+  const firstId = document.querySelector('.instance-card')?.getAttribute('data-instance-id') ?? '';
+  list.scrollTop = 5000;
+  await sleep(400);
+  const firstIdAfter = document.querySelector('.instance-card')?.getAttribute('data-instance-id') ?? '';
+  if (firstIdAfter === '' || firstIdAfter === firstId) {
+    problems.push('滚动后可视行没有变化（虚拟化未生效）');
+  }
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      ('1000 条实例只渲染 ' + rendered + ' 行（虚拟高度 ' + height + 'px），scrollTop 5000 后首行 '
+        + firstId + ' → ' + firstIdAfter),
+  };
+`;
+
+/** 实例页 · 右键菜单：启动 / 日志 / 检查模组 / 编辑 / 危险动作，Esc 可关。 */
+const INSTANCE_CONTEXT_MENU_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const row = document.querySelector('.instance-card');
+  if (!row) return { ok: false, detail: '实例页没有实例行' };
+  row.dispatchEvent(new MouseEvent('contextmenu', {
+    bubbles: true, cancelable: true, clientX: 500, clientY: 300,
+  }));
+  await sleep(350);
+  const menu = document.querySelector('.inst-context');
+  if (!menu) return { ok: false, detail: '右键实例行没有出现上下文菜单' };
+  const items = [...menu.querySelectorAll('.inst-menu-item')].map((item) =>
+    (item.textContent ?? '').trim());
+  for (const key of ['启动', '打开日志', '检查模组', '编辑实例']) {
+    if (!items.some((item) => item.includes(key))) problems.push('右键菜单缺少「' + key + '」');
+  }
+  const rect = menu.getBoundingClientRect();
+  if (rect.right > window.innerWidth + 2 || rect.bottom > window.innerHeight + 2) {
+    problems.push('右键菜单超出视口（应做边界收敛）');
+  }
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  await sleep(200);
+  if (document.querySelector('.inst-context')) problems.push('Esc 没有关闭右键菜单');
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      ('右键菜单：' + items.join(' / ') + '，边界收敛且 Esc 可关'),
+  };
+`;
+
+/** 实例页 · 双击启动：双击行后启动会话开始（行内动作变成「停止游戏」）。 */
+const INSTANCE_DOUBLE_CLICK_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const row = document.querySelector('.instance-card');
+  if (!row) return { ok: false, detail: '实例页没有实例行' };
+  row.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+  let running = false;
+  for (let i = 0; i < 20; i += 1) {
+    await sleep(120);
+    const labels = [...document.querySelectorAll('.instance-card-actions .icon-btn')]
+      .map((button) => button.getAttribute('aria-label') ?? '');
+    if (labels.some((label) => label.includes('停止游戏'))) { running = true; break; }
+  }
+  if (!running) problems.push('双击实例行没有启动（行内没有出现「停止游戏」）');
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') || '双击实例行直接启动：启动会话开始后行内动作变为「停止游戏」',
+  };
+`;
+
+/** 实例页 · 纯扫描条目「转为独立实例」：抽屉里给出入口并真的创建。 */
+const INSTANCE_CONVERT_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await sleep(500);
+  const scanRow = document.querySelector('.instance-card[data-overlay="scan"]');
+  if (!scanRow) return { ok: false, detail: '没有纯扫描条目（hasOverlay=false）可测' };
+  scanRow.querySelector('.instance-card-head').click();
+  await sleep(700);
+  const drawer = document.querySelector('.drawer');
+  if (!drawer) return { ok: false, detail: '点扫描条目没有打开详情抽屉' };
+  if (!(drawer.textContent ?? '').includes('纯扫描条目')) {
+    problems.push('抽屉没有说明「纯扫描条目（改设置时懒建叠加层）」');
+  }
+  const convert = [...drawer.querySelectorAll('.drawer-actions button')]
+    .find((button) => (button.textContent ?? '').includes('转为独立实例'));
+  if (!convert) {
+    problems.push('纯扫描条目的抽屉里没有「转为独立实例」入口');
+  } else {
+    convert.click();
+    let done = false;
+    for (let i = 0; i < 20; i += 1) {
+      await sleep(150);
+      const snacks = [...document.querySelectorAll('.snackbar')]
+        .map((item) => item.textContent ?? '').join('|');
+      if (snacks.includes('已转为独立实例')) { done = true; break; }
+    }
+    if (!done) problems.push('点「转为独立实例」后没有成功提示');
+  }
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      '纯扫描条目：抽屉说明叠加层语义，并提供「转为独立实例」（create_instance isolation=true）',
+  };
+`;
+
+/** 下载页 · 页签第一层：游戏 / 模组 / 整合包 / 材质包（光影后置）。 */
+const DOWNLOAD_TABS_CHECK = `
+  const problems = [];
+  const tabs = [...document.querySelectorAll('.download-tabs .segment')];
+  if (tabs.length !== 4) {
+    problems.push('下载页页签应为 4 个（游戏/模组/整合包/材质包），实际 ' + tabs.length);
+  }
+  const labels = tabs.map((tab) => (tab.textContent ?? '').trim());
+  for (const expected of ['游戏', '模组', '整合包', '材质包']) {
+    if (!labels.includes(expected)) problems.push('缺少页签：' + expected);
+  }
+  if (labels.includes('光影')) problems.push('光影不应出现在本轮页签（后置）');
+  const game = tabs.find((tab) => (tab.textContent ?? '').trim() === '游戏');
+  if (game && !game.classList.contains('selected')) problems.push('默认没有停在「游戏」页签');
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') || ('下载页页签：' + labels.join(' / ') + '；默认「游戏」，光影后置'),
+  };
+`;
+
+/** 下载页 · 游戏页就地安装：左版本列表 + 右配置同屏，点「安装」不跳页。 */
+const DOWNLOAD_INLINE_INSTALL_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await sleep(700);
+  const layout = document.querySelector('.download-game-layout');
+  if (!layout) return { ok: false, detail: '游戏页没有 .download-game-layout 两栏布局' };
+  const tracks = getComputedStyle(layout).gridTemplateColumns.split(' ').filter(Boolean);
+  if (tracks.length !== 2) problems.push('游戏页应为「版本列表 + 安装配置」两栏，实际 ' + tracks.length + ' 列');
+  const rows = [...document.querySelectorAll('.version-table-row')];
+  if (rows.length < 5) problems.push('版本行过少：' + rows.length);
+  const candidate = rows
+    .map((row) => ({
+      row,
+      id: (row.querySelector('.version-table-name')?.textContent ?? '').trim(),
+      button: [...row.querySelectorAll('.version-table-actions button')]
+        .find((button) => (button.textContent ?? '').trim() === '安装'),
+    }))
+    .find((item) => item.button);
+  if (!candidate) {
+    problems.push('版本行没有就地「安装」按钮');
+  } else {
+    candidate.button.click();
+    await sleep(500);
+    const selected = (document.querySelector('.download-install-version-id')?.textContent ?? '').trim();
+    if (selected !== candidate.id) {
+      problems.push('点「安装」后右侧没有显示所选版本：' + (selected || '空') + ' ≠ ' + candidate.id);
+    }
+  }
+  if (!document.querySelector('.download-install .loader-picker')) {
+    problems.push('安装配置里没有加载器选择区');
+  }
+  const startButton = [...document.querySelectorAll('.download-install-dock button')]
+    .find((button) => (button.textContent ?? '').includes('开始安装'));
+  if (!startButton) problems.push('安装配置里没有「开始安装」按钮');
+  if (document.querySelector('.install-page')) {
+    problems.push('点安装后跳到了独立安装页（应就地安装）');
+  }
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      ('就地安装：两栏（版本 ' + rows.length + ' 行 + 安装配置），点「安装」右侧显示版本、加载器与开始安装，不跳页'),
+  };
+`;
+
+/** 下载页 · 已安装行给「启动」：点击后真的发起启动。 */
+const DOWNLOAD_INSTALLED_LAUNCH_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await sleep(800);
+  const rows = [...document.querySelectorAll('.version-table-row')];
+  const installedRow = rows.find((row) =>
+    row.querySelector('.chip-success') &&
+    [...row.querySelectorAll('button')].some((button) => (button.textContent ?? '').includes('启动')));
+  if (!installedRow) return { ok: false, detail: '没有「已安装 + 启动」的版本行' };
+  const launch = [...installedRow.querySelectorAll('button')]
+    .find((button) => (button.textContent ?? '').includes('启动'));
+  launch.click();
+  let started = false;
+  for (let i = 0; i < 25; i += 1) {
+    await sleep(150);
+    const snacks = [...document.querySelectorAll('.snackbar')]
+      .map((item) => item.textContent ?? '').join('|');
+    if (snacks.includes('已启动')) { started = true; break; }
+  }
+  if (!started) problems.push('点已安装行的「启动」后没有启动成功提示');
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') || '已安装版本行给「启动」：点击后直接发起启动并提示已启动',
+  };
+`;
+
+/** 主页 · 当前实例卡：64px 图标 + 名称 + 版本/加载器/Java/最近游玩读数 + 切换入口。 */
+const HOME_CURRENT_CARD_CHECK = `
+  const problems = [];
+  const card = document.querySelector('.home-launch');
+  if (!card) return { ok: false, detail: '主页没有当前实例卡 .home-launch' };
+  const mark = card.querySelector('.instance-icon, .instance-icon-version');
+  if (!mark) {
+    problems.push('当前实例卡没有图标（真实图或版本色块）');
+  } else {
+    const size = Math.round(mark.getBoundingClientRect().width);
+    if (size !== 64) problems.push('当前实例图标不是 64px：' + size);
+  }
+  const name = (document.querySelector('.home-instance-name')?.textContent ?? '').trim();
+  if (name === '') problems.push('当前实例名为空');
+  const specs = [...document.querySelectorAll('.home-spec dt')]
+    .map((el) => (el.textContent ?? '').trim());
+  for (const key of ['版本', '加载器', 'Java 运行时', '上次游玩']) {
+    if (!specs.includes(key)) problems.push('读数条缺少：' + key);
+  }
+  if (!document.querySelector('.home-switch-trigger')) problems.push('缺少实例切换入口');
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      ('当前实例卡：64px 图标 + 「' + name + '」+ 版本/加载器/Java/最近游玩读数 + 切换入口'),
+  };
+`;
+
+/** 主页 · 点当前实例卡切换实例：弹层列出实例，点一条即切换。 */
+const HOME_SWITCH_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await sleep(500);
+  const trigger = document.querySelector('.home-switch-trigger');
+  if (!trigger) return { ok: false, detail: '主页没有实例切换入口' };
+  const before = (document.querySelector('.home-instance-name')?.textContent ?? '').trim();
+  trigger.click();
+  await sleep(400);
+  const menu = document.querySelector('.home-switch-menu');
+  if (!menu) return { ok: false, detail: '点当前实例卡没有弹出实例切换菜单' };
+  const items = [...menu.querySelectorAll('.home-switch-item')];
+  if (items.length < 2) problems.push('切换菜单里实例过少：' + items.length);
+  const other = items.find((item) => !item.classList.contains('is-current'));
+  if (!other) {
+    problems.push('切换菜单里没有其它实例');
+  } else {
+    const targetName = (other.querySelector('.home-switch-name')?.textContent ?? '').trim();
+    other.click();
+    await sleep(600);
+    const after = (document.querySelector('.home-instance-name')?.textContent ?? '').trim();
+    if (after !== targetName) problems.push('切换后当前实例没有变化：' + after + ' ≠ ' + targetName);
+    if (document.querySelector('.home-switch-menu')) problems.push('切换后菜单没有关闭');
+  }
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      ('实例切换：' + before + ' → ' + (document.querySelector('.home-instance-name')?.textContent ?? '').trim()
+        + '（弹层 ' + items.length + ' 项，点一条即切换）'),
+  };
+`;
+
+/** 主页 · 大号启动按钮（36 高）+ 右键出「启动 / 快速启动」菜单。 */
+const HOME_LAUNCH_MENU_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await sleep(600);
+  const button = document.querySelector('.launch-btn');
+  if (!button) return { ok: false, detail: '主页没有启动按钮 .launch-btn' };
+  const rect = button.getBoundingClientRect();
+  if (Math.round(rect.height) !== 36) problems.push('大号启动按钮高度不是 36：' + rect.height);
+  if (Math.round(rect.width) < 176) problems.push('启动按钮宽度不足：' + Math.round(rect.width));
+  button.dispatchEvent(new MouseEvent('contextmenu', {
+    bubbles: true, cancelable: true, clientX: Math.round(rect.left + 40), clientY: Math.round(rect.top + 18),
+  }));
+  await sleep(400);
+  const menu = document.querySelector('.home-launch-menu');
+  if (!menu) {
+    problems.push('右键启动按钮没有弹出「启动 / 快速启动」菜单');
+  } else {
+    const items = [...menu.querySelectorAll('.inst-menu-item')]
+      .map((item) => (item.textContent ?? '').trim());
+    if (!items.some((item) => item.includes('启动'))) problems.push('启动菜单缺少「启动」');
+    if (!items.some((item) => item.includes('快速启动'))) problems.push('启动菜单缺少「快速启动」');
+    const quick = [...menu.querySelectorAll('.inst-menu-item')]
+      .find((item) => (item.textContent ?? '').includes('快速启动'));
+    if (quick) {
+      quick.click();
+      await sleep(500);
+      if (document.querySelector('.home-launch-menu')) problems.push('选「快速启动」后菜单没有关闭');
+    }
+  }
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      ('大号启动按钮 ' + Math.round(rect.width) + '×' + Math.round(rect.height)
+        + '；右键出启动/快速启动菜单，选择后菜单关闭并开始启动'),
+  };
+`;
+
 const CASES = [
   // -------------------------------------------------------------------------
   //  M6b · 首次引导（必须放最前：浏览器 profile 全新 → 首次启动必然出现引导；
@@ -4028,12 +4531,41 @@ const CASES = [
     checks: [
       { label: "无横向溢出", script: COMMON },
       { label: "实例图标", script: INSTANCES_CHECK },
+      { label: "行内操作与单选当前", script: INSTANCE_ROW_ACTIONS_CHECK },
       { label: "实例抽屉", script: INSTANCE_DRAWER_CHECK },
       { label: "模组检查", script: MOD_SCAN_CHECK },
       { label: "导出整合包", script: EXPORT_MODPACK_CHECK },
+      { label: "右键操作菜单", script: INSTANCE_CONTEXT_MENU_CHECK },
+      { label: "游戏目录切换", script: INSTANCE_DIRS_CHECK },
+      { label: "双击启动", script: INSTANCE_DOUBLE_CLICK_CHECK },
       { label: "页面骨架", script: SHELL_CHECK },
       { label: "图标尺寸", script: ICON_CHECK },
     ],
+  },
+  {
+    page: "instances",
+    name: "实例页 · 识别问题",
+    checks: [{ label: "识别问题徽标与抽屉", script: INSTANCE_SCAN_DRAWER_CHECK }],
+  },
+  {
+    page: "instances",
+    name: "实例页 · 缺失与独立实例",
+    checks: [
+      { label: "缺失标记与移除配置", script: INSTANCE_MISSING_CHECK },
+      { label: "纯扫描条目转独立实例", script: INSTANCE_CONVERT_CHECK },
+    ],
+  },
+  {
+    page: "instances",
+    query: "instances=0",
+    name: "实例页 · 空态",
+    checks: [{ label: "空态整块可点", script: INSTANCE_EMPTY_CHECK }],
+  },
+  {
+    page: "instances",
+    query: "instances=1000",
+    name: "实例页 · 1000 条虚拟化",
+    checks: [{ label: "1000 条只渲染视口", script: INSTANCE_VIRTUALIZATION_CHECK }],
   },
   {
     page: "accounts",
@@ -4065,6 +4597,8 @@ const CASES = [
     name: "下载页",
     checks: [
       { label: "无横向溢出", script: COMMON },
+      { label: "4 个页签（光影后置）", script: DOWNLOAD_TABS_CHECK },
+      { label: "游戏页就地安装配置", script: DOWNLOAD_INLINE_INSTALL_CHECK },
       { label: "考古视图", script: ARCHAEOLOGY_CHECK },
       { label: "版本列表滚动", script: VERSION_SCROLL_CHECK },
       { label: "内容浏览", script: CONTENT_BROWSER_CHECK },
@@ -4075,6 +4609,11 @@ const CASES = [
       { label: "数字等宽", script: TABULAR_CHECK },
       { label: "图标尺寸", script: ICON_CHECK },
     ],
+  },
+  {
+    page: "download",
+    name: "下载页 · 已安装行启动",
+    checks: [{ label: "已安装版本行给启动", script: DOWNLOAD_INSTALLED_LAUNCH_CHECK }],
   },
   // -------------------------------------------------------------------------
   //  下载清单的加载体验（task-20）：慢网络分级提示 / 失败可操作 / 缓存命中可见
@@ -4150,9 +4689,21 @@ const CASES = [
       { label: "数字等宽", script: TABULAR_CHECK },
       { label: "图标尺寸", script: ICON_CHECK },
       { label: "一级导航 4 项", script: NAV_IA_CHECK },
+      { label: "当前实例卡 64px", script: HOME_CURRENT_CARD_CHECK },
+      // 注意：「行内操作」会点「设置」跳到实例页并开抽屉，必须放在本页只读断言之后
       { label: "行内操作", script: HOME_ROW_ACTIONS_CHECK },
       { label: "账户卡点击进账户页", script: SIDEBAR_ACCOUNT_CLICK_CHECK },
     ],
+  },
+  {
+    page: "home",
+    name: "主页 · 实例切换",
+    checks: [{ label: "点当前实例卡切换实例", script: HOME_SWITCH_CHECK }],
+  },
+  {
+    page: "home",
+    name: "主页 · 启动右键菜单",
+    checks: [{ label: "大号启动按钮 + 右键启动/快速启动", script: HOME_LAUNCH_MENU_CHECK }],
   },
   {
     page: "home",

@@ -114,5 +114,18 @@
   " 副本": " copy",
   "整合包": "Modpack",
   "）": ")",
-  "预览": "Preview"
+  "预览": "Preview",
+  "1.12.2 机械时代（扫描）": "1.12.2 Industrial Era (scanned)",
+  "1.16.5 老整合包（配置）": "1.16.5 Old Modpack (config)",
+  "Create 机械生存": "Create Mechanical Survival",
+  "版本目录被删掉了，配置还在": "The version directory was deleted; the config remains",
+  "这是扫描到的版本目录，没有可删除的配置；删除磁盘文件请手动处理": "This is a scanned version directory without a config to delete; delete files on disk manually",
+  "版本清单 JSON 无法解析：broken-json.json": "Version manifest isn't valid JSON: broken-json.json",
+  "版本清单 JSON 无法解析：broken-pack.json（第 7 行缺少逗号）": "Version manifest isn't valid JSON: broken-pack.json (missing comma on line 7)",
+  "空版本目录：里面没有清单，也没有 bin/minecraft.jar": "Empty version directory: no manifest and no bin/minecraft.jar",
+  "目录里没有版本清单（缺少 not-json.json）": "No version manifest in the directory (missing not-json.json)",
+  "目录里没有版本清单（缺少 half-installed.json）：下载中断留下的半装目录": "No version manifest in the directory (missing half-installed.json): a half-installed folder left by an interrupted download",
+  "缺少主 jar：missing-jar.jar（清单同名 sibling 不存在）": "Missing primary jar: missing-jar.jar (no same-name sibling on disk)",
+  "inheritsFrom 指向的版本不存在：9.9.9（半装或父版本被删）": "inheritsFrom points to a version that doesn't exist: 9.9.9 (half-installed or parent deleted)",
+  "扫描到的版本目录：没有可删除的配置": "Scanned version directory: there is no config to delete"
 }

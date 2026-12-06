@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  addGameDirectory,
   cloneInstance,
   createInstance,
   deleteInstance,
@@ -11,26 +12,30 @@ import {
   installGame,
   installLoader,
   installModpack,
+  listGameDirectories,
   listGameVersions,
+  listInstanceScanIssues,
   listLoaderVersions,
   loaderLabel,
   pickFile,
   scanMods,
+  setActiveGameDirectory,
   updateInstance,
   type ExportModpackResult,
+  type GameDirectoryList,
   type GameVersion,
   type Instance,
+  type InstanceScanIssues,
+  type InstanceScanProblem,
   type JavaRuntime,
   type LoaderVersion,
   type ModScanReport,
 } from "../api";
-import { Icon } from "../icons";
-import { InstanceIcon } from "../InstanceIcon";
+import { Icon, type IconName } from "../icons";
 import { navigate, type InstanceFocus } from "../nav";
 import { useLaunch } from "../state/launch";
 import { useStore } from "../state/store";
 import {
-  Badge,
   Button,
   IconButton,
   Segmented,
@@ -42,20 +47,83 @@ import {
   useDialog,
   useSnackbar,
 } from "../ui";
-import { EmptyState, ErrorState, LoadingState, PageShell, SectionHeader } from "../design";
+import {
+  ErrorState,
+  InstanceMark,
+  LoadingState,
+  PageShell,
+  instanceIsMissing,
+  instanceIsScanOnly,
+} from "../design";
 import { useInstallRunner } from "./InstallDialog";
-import { formatDate, t } from "../i18n";
+import { formatDate, formatDateTime, t, type MessageKey } from "../i18n";
 
 /**
- * 实例管理（Operate 语法：固定槽位的实例表，不是等大卡片墙）。
+ * 实例管理（HMCL 式：左「游戏目录」列 + 右实例列表）。
  *
- * 每行 40 高、列固定：图标 · 名称 · 版本 · 加载器 · 上次游玩 · 状态 · 行内动作。
- * 详情 / 模组检查 / 克隆 / 导出 / 删除都在抽屉与操作菜单里完成，
- * 列表本身保持安静，方便一眼扫出「哪个实例有问题」。
+ * 信息层级（从上到下、从左到右）：
+ *   1. 游戏目录列：切换目录即时换列表；末尾「新建 / 导入目录」「扫描已有实例」。
+ *   2. 实例列表：32 图标（扫描器给的真实来源；没有真图时画版本色块）+ 名称 +
+ *      副标题（版本 · 加载器 · 最近游玩）+ 行内动作（启动 / 日志 / 检查模组 / 更多）
+ *      + 单选当前实例。
+ *   3. 行内一切都能做：双击启动、右键菜单、行内按钮；仅「编辑设置」进右侧抽屉。
  *
- * M2：详情抽屉不再有「游戏设置 / Java / 高级」分段页签——所有实例设置在一张
- * 长滚动里按段落排开，点开即改，不要求用户先猜设置藏在哪个页签。
+ * 数据契约（P0-B · task-21）：availability=missing 显示「缺失」且不给启动按钮；
+ * hasOverlay=false 是纯扫描条目（改设置时 Core 懒建叠加层，可「转为独立实例」）；
+ * iconSource=version 没有真实图标，必须画「版本色块 + 首字母」，不能拿 grass 冒充。
+ *
+ * 性能：实例列表按固定行高虚拟化，1000 条也只渲染视口 + overscan 的行。
  */
+
+// ---------------------------------------------------------------------------
+//  扫描问题：kind → 文案 key（kind 本地化；message/detail 由 Core 直接给）
+// ---------------------------------------------------------------------------
+
+const SCAN_KIND_LABEL: Record<InstanceScanProblem["kind"], MessageKey> = {
+  invalidId: "instances.scanKindInvalidId",
+  emptyDirectory: "instances.scanKindEmptyDirectory",
+  noManifest: "instances.scanKindNoManifest",
+  malformedManifest: "instances.scanKindMalformedManifest",
+  missingPrimaryJar: "instances.scanKindMissingPrimaryJar",
+  missingParent: "instances.scanKindMissingParent",
+  parentCycle: "instances.scanKindParentCycle",
+  nestedVersion: "instances.scanKindNestedVersion",
+  ioError: "instances.scanKindIoError",
+  unknown: "instances.scanKindUnknown",
+};
+
+function scanKindLabel(kind: string): string {
+  const key = SCAN_KIND_LABEL[kind as InstanceScanProblem["kind"]];
+  return key ? t(key) : t("instances.scanKindUnknown");
+}
+
+// 图标位与两个语义务判定都下沉到 design（主页的当前实例卡 / 最近实例行也复用同一套规则）：
+// iconSource=version 时必须画版本色块，不能拿 grass 冒充真实图标。
+const isMissing = instanceIsMissing;
+const isScanOnly = instanceIsScanOnly;
+
+function loaderTextOf(instance: Instance): string {
+  if (instance.loader === "vanilla") return t("instances.vanilla");
+  return `${loaderLabel(instance.loader)}${instance.loaderVersion ? ` ${instance.loaderVersion}` : ""}`;
+}
+
+function lastPlayedTextOf(instance: Instance): string {
+  return instance.lastPlayedAtMs > 0
+    ? formatRelativeTime(instance.lastPlayedAtMs)
+    : t("instances.neverPlayed");
+}
+
+// ---------------------------------------------------------------------------
+//  页面
+// ---------------------------------------------------------------------------
+
+type StatusFilter = "all" | "running" | "missing";
+
+/** 实例行固定高度（虚拟化步长）；与 CSS 的 .inst-list-slot 高度保持一致。 */
+const INSTANCE_ROW_HEIGHT = 56;
+/** 视口外多渲染几行，滚动时不出现白缝。 */
+const OVERSCAN = 6;
+
 export default function Instances({
   focus = null,
   onFocusConsumed,
@@ -69,14 +137,24 @@ export default function Instances({
     instancesLoading,
     reloadInstances,
     selectInstance,
+    selectedInstanceId,
     coreError,
     reconnect,
   } = useStore();
-  const { start, stop } = useLaunch();
+  const { sessions, start, stop } = useLaunch();
   const [detailId, setDetailId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<StatusFilter>("all");
+  const [directories, setDirectories] = useState<GameDirectoryList | null>(null);
+  const [directoriesLoading, setDirectoriesLoading] = useState(true);
+  const [switchingDir, setSwitchingDir] = useState<string | null>(null);
+  const [issues, setIssues] = useState<InstanceScanIssues | null>(null);
+  const [scanOpen, setScanOpen] = useState(false);
+  const [scanLoading, setScanLoading] = useState(false);
+  const [contextMenu, setContextMenu] = useState<{ instance: Instance; x: number; y: number } | null>(
+    null,
+  );
   const notify = useSnackbar();
   const dialog = useDialog();
   const runner = useInstallRunner();
@@ -90,29 +168,146 @@ export default function Instances({
   }, [focus?.instanceId, focus?.kind]);
 
   const detail = detailId ? instances.find((item) => item.instanceId === detailId) ?? null : null;
-  const runningCount = instances.filter((instance) => instance.isRunning).length;
-  const missingCount = instances.filter((instance) => instance.versionInstalled === false).length;
+
+  const loadIssues = useCallback(async () => {
+    setScanLoading(true);
+    try {
+      setIssues(await listInstanceScanIssues());
+    } catch {
+      setIssues(null);
+    } finally {
+      setScanLoading(false);
+    }
+  }, []);
+
+  const loadDirectories = useCallback(async () => {
+    try {
+      setDirectories(await listGameDirectories());
+    } catch {
+      setDirectories(null);
+    } finally {
+      setDirectoriesLoading(false);
+    }
+  }, []);
+
+  /** 列表 + 目录 + 识别问题一起刷新：删除/创建/切目录后读数保持一致。 */
+  const refreshAll = useCallback(async () => {
+    await reloadInstances();
+    await Promise.all([loadDirectories(), loadIssues()]);
+  }, [reloadInstances, loadDirectories, loadIssues]);
+
+  useEffect(() => {
+    void loadDirectories();
+    void loadIssues();
+  }, [loadDirectories, loadIssues]);
+
+  const refreshRunning = useCallback(() => {
+    // 运行态由 store 的 4s 轮询维护；这里只在启动/停止后立刻拉实例列表
+    void reloadInstances();
+  }, [reloadInstances]);
+
+  const activePath = directories?.activePath ?? "";
+  const missingCount = instances.filter(isMissing).length;
+  const runningCount = instances.filter(
+    (instance) => instance.isRunning || sessions.get(instance.instanceId)?.running,
+  ).length;
 
   const filtered = useMemo(() => {
     const keyword = query.trim().toLowerCase();
     return instances
       .filter((instance) => {
         if (filter === "running" && !instance.isRunning) return false;
-        if (filter === "missing" && instance.versionInstalled !== false) return false;
+        if (filter === "missing" && !isMissing(instance)) return false;
         if (!keyword) return true;
         return (
           instance.name.toLowerCase().includes(keyword) ||
           instance.gameVersion.toLowerCase().includes(keyword) ||
+          (instance.versionId ?? "").toLowerCase().includes(keyword) ||
           loaderLabel(instance.loader).toLowerCase().includes(keyword)
         );
       })
-      .sort((a, b) => b.lastPlayedAtMs - a.lastPlayedAtMs);
+      .sort((a, b) => {
+        // 缺失条目排最后；其余按最近游玩；都没玩过时按名称，保证顺序稳定
+        const missingRank = Number(isMissing(a)) - Number(isMissing(b));
+        if (missingRank !== 0) return missingRank;
+        if (b.lastPlayedAtMs !== a.lastPlayedAtMs) return b.lastPlayedAtMs - a.lastPlayedAtMs;
+        return a.name.localeCompare(b.name);
+      });
   }, [instances, filter, query]);
 
-  /**
-   * 模组检查：本地只读、不联网，所以可以随手点。
-   * 结果按严重级别排序展示，每条都带文件名和「为什么」——只给结论不附证据等于让用户猜。
-   */
+  const issueCount = issues?.problems.length ?? 0;
+
+  // -------------------------------------------------------------------------
+  //  游戏目录
+  // -------------------------------------------------------------------------
+
+  const switchDirectory = async (path: string) => {
+    if (path === activePath || switchingDir !== null) return;
+    setSwitchingDir(path);
+    try {
+      const next = await setActiveGameDirectory(path);
+      setDirectories(next);
+      await reloadInstances();
+      await loadIssues();
+      notify(t("instances.switchedDirectory", { path }));
+    } catch (error) {
+      notify(t("instances.switchDirectoryFailed", { value: String(error) }), "error");
+    } finally {
+      setSwitchingDir(null);
+    }
+  };
+
+  const addDirectory = async () => {
+    const path = await pickFile(t("instances.newOrImportDirectory"));
+    if (!path) return;
+    try {
+      const next = await addGameDirectory(path);
+      setDirectories(next);
+      notify(t("instances.addedDirectory"));
+    } catch (error) {
+      notify(t("instances.addDirectoryFailed", { value: String(error) }), "error");
+    }
+  };
+
+  /** 「扫描已有实例」就是只读重扫一遍：不建实例、不改磁盘。 */
+  const rescan = async () => {
+    await refreshAll();
+  };
+
+  // -------------------------------------------------------------------------
+  //  实例操作
+  // -------------------------------------------------------------------------
+
+  /** 选一个本地 .mrpack 导入：后端会连带补齐原版 / 加载器并建实例。 */
+  const importModpackFile = async () => {
+    const path = await pickFile(t("instances.chooseModpack"), ["mrpack", "zip"]);
+    if (!path) return;
+    runner({
+      title: t("instances.importModpack"),
+      run: (onEvent) => installModpack(onEvent, { modpackPath: path }),
+      onSettled: () => void refreshAll(),
+    });
+  };
+
+  const launchInstance = (instance: Instance) => {
+    if (isMissing(instance)) return;
+    selectInstance(instance.instanceId);
+    void start(instance.instanceId)
+      .then(() => refreshRunning())
+      .catch((error) => notify(t("instances.launchFailed", { value: String(error) }), "error"));
+  };
+
+  const stopInstance = (instance: Instance) => {
+    void stop(instance.instanceId).then(() => refreshRunning());
+  };
+
+  /** 从实例页看日志：日志面板在主页启动区下方，带上下文跳回去并展开。 */
+  const openConsole = (instance: Instance) => {
+    selectInstance(instance.instanceId);
+    navigate({ page: "home", instanceId: instance.instanceId, focus: "console" });
+  };
+
+  /** 模组检查：本地只读、不联网，所以可以随手点。 */
   const openModScan = async (instance: Instance) => {
     let report: ModScanReport;
     try {
@@ -123,7 +318,11 @@ export default function Instances({
     }
     dialog.showDialog({
       title: t("instances.modCheck", { name: instance.name }),
-      subtitle: t("instances.jarsRecognizedMs", { jarCount: report.jarCount, recognisedMods: report.recognisedMods, elapsedMs: report.elapsedMs }),
+      subtitle: t("instances.jarsRecognizedMs", {
+        jarCount: report.jarCount,
+        recognisedMods: report.recognisedMods,
+        elapsedMs: report.elapsedMs,
+      }),
       width: 640,
       children: <ModScanBody report={report} />,
       actions: [
@@ -143,36 +342,18 @@ export default function Instances({
     });
   };
 
-  /** 选一个本地 .mrpack 导入：后端会连带补齐原版 / 加载器并建实例。 */
-  const importModpackFile = async () => {
-    const path = await pickFile(t("instances.chooseModpack"), ["mrpack", "zip"]);
-    if (!path) return;
-    runner({
-      title: t("instances.importModpack"),
-      run: (onEvent) => installModpack(onEvent, { modpackPath: path }),
-      onSettled: () => void reloadInstances(),
-    });
-  };
-
-  const launchInstance = (instance: Instance) => {
-    selectInstance(instance.instanceId);
-    void start(instance.instanceId).catch((error) =>
-      notify(t("instances.launchFailed", { value: String(error) }), "error"),
-    );
-  };
-
-  /** 从实例页看日志：日志面板在主页启动区下方，带上下文跳回去并展开。 */
-  const openConsole = (instance: Instance) => {
-    selectInstance(instance.instanceId);
-    navigate({ page: "home", instanceId: instance.instanceId, focus: "console" });
-  };
-
   /** 删除确认：先问「文件怎么处理」，再执行；不可逆动作必须走确认框。 */
   const removeInstance = async (instance: Instance) => {
     let deleteFiles = false;
     const confirmed = await dialog.confirm({
       title: t("instances.deleteInstance", { name: instance.name }),
-      message: <DeleteModeBody onChange={(value) => { deleteFiles = value; }} />,
+      message: (
+        <DeleteModeBody
+          onChange={(value) => {
+            deleteFiles = value;
+          }}
+        />
+      ),
       confirmLabel: t("instances.delete"),
       danger: true,
     });
@@ -182,7 +363,7 @@ export default function Instances({
       if (result.deleted) {
         notify(t("instances.instanceDeleted"));
         setDetailId((current) => (current === instance.instanceId ? null : current));
-        void reloadInstances();
+        void refreshAll();
       } else {
         notify(t("instances.couldnTDelete", { reason: result.reason }), "error");
       }
@@ -191,10 +372,137 @@ export default function Instances({
     }
   };
 
+  /** 缺失实例：只移除启动器配置（不碰磁盘）——这是它唯一的修复入口。 */
+  const removeMissingConfig = async (instance: Instance) => {
+    const confirmed = await dialog.confirm({
+      title: t("instances.removeConfigTitle", { name: instance.name }),
+      message: t("instances.removeConfigMessage"),
+      confirmLabel: t("instances.removeConfig"),
+      danger: true,
+    });
+    if (!confirmed) return;
+    try {
+      const result = await deleteInstance(instance.instanceId, false);
+      if (result.deleted) {
+        notify(t("instances.removeConfigDone"));
+        setDetailId((current) => (current === instance.instanceId ? null : current));
+        void refreshAll();
+      } else {
+        notify(t("instances.couldnTDelete", { reason: result.reason }), "error");
+      }
+    } catch (error) {
+      notify(t("instances.removeConfigFailed", { value: String(error) }), "error");
+    }
+  };
+
+  /**
+   * 转为独立实例：走既有 CreateInstance(versionId, isolation=true)。
+   *
+   * 为什么不是改 hasOverlay 的开关：隔离实例需要一份独立数据目录骨架，
+   * 这是 Core 的 create 流程，不是 UI 能「改个字段」的事。
+   */
+  const convertToIsolated = async (instance: Instance) => {
+    const versionId = instance.versionId || instance.gameVersion;
+    try {
+      const created = await createInstance(instance.name, versionId, instance.maxMemoryMb, {
+        isolation: true,
+      });
+      notify(t("instances.convertDone"));
+      await refreshAll();
+      selectInstance(created.instanceId);
+      setDetailId(created.instanceId);
+    } catch (error) {
+      notify(t("instances.convertFailed", { value: String(error) }), "error");
+    }
+  };
+
+  // -------------------------------------------------------------------------
+  //  右键 / 更多菜单
+  // -------------------------------------------------------------------------
+
+  const openContextMenu = (instance: Instance, x: number, y: number) => {
+    setContextMenu({ instance, x, y });
+  };
+
+  const menuActionsOf = (instance: Instance): MenuAction[] => {
+    const missing = isMissing(instance);
+    const scanOnly = isScanOnly(instance);
+    const running = instance.isRunning || Boolean(sessions.get(instance.instanceId)?.running);
+    if (missing) {
+      return [
+        {
+          icon: "pen",
+          label: t("instances.editInstance"),
+          run: () => setDetailId(instance.instanceId),
+        },
+        {
+          icon: "trash",
+          label: t("instances.removeConfig"),
+          danger: true,
+          run: () => void removeMissingConfig(instance),
+        },
+      ];
+    }
+    return [
+      running
+        ? {
+            icon: "stop",
+            label: t("instances.stopGame"),
+            run: () => stopInstance(instance),
+          }
+        : {
+            icon: "play",
+            label: t("instances.launch"),
+            run: () => launchInstance(instance),
+          },
+      {
+        icon: "terminal",
+        label: t("instances.openLog"),
+        run: () => openConsole(instance),
+      },
+      {
+        icon: "bug",
+        label: t("instances.checkMods"),
+        run: () => void openModScan(instance),
+      },
+      {
+        icon: "pen",
+        label: t("instances.editInstance"),
+        run: () => setDetailId(instance.instanceId),
+      },
+      ...(scanOnly
+        ? [
+            {
+              icon: "layers" as IconName,
+              label: t("instances.convertToIsolated"),
+              run: () => void convertToIsolated(instance),
+            },
+          ]
+        : []),
+      // 纯扫描条目没有叠加层：Core 明确拒绝删除，菜单里就不给这个动作
+      ...(scanOnly
+        ? []
+        : [
+            {
+              icon: "trash" as IconName,
+              label: t("instances.deleteInstance2"),
+              danger: true,
+              run: () => void removeInstance(instance),
+            },
+          ]),
+    ];
+  };
+
   const empty = !instancesLoading && instances.length === 0;
+  const currentId = selectedInstanceId;
+
+  // -------------------------------------------------------------------------
+  //  渲染
+  // -------------------------------------------------------------------------
 
   return (
     <PageShell
+      className="inst-page"
       title={t("instances.instanceManagement")}
       subtitle={t("instances.eachInstanceIsItsOwn")}
       actions={
@@ -212,83 +520,86 @@ export default function Instances({
           <IconButton
             icon="refresh"
             label={t("instances.refreshInstanceList")}
-            onClick={() => void reloadInstances()}
+            onClick={() => void refreshAll()}
           />
         </>
       }
-      toolbar={
-        instances.length > 0 ? (
-          <div className="inst-toolbar">
-            <label className="search-field inst-search">
-              <Icon name="search" size={16} />
-              <input
-                type="search"
-                aria-label={t("instances.searchInstances")}
-                placeholder={t("instances.searchInstancesVersionsOrLoaders")}
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-            </label>
-            <Segmented<StatusFilter>
-              value={filter}
-              onChange={setFilter}
-              options={[
-                { value: "all", label: t("instances.all", { length: instances.length }) },
-                { value: "running", label: t("instances.running", { runningCount: runningCount }) },
-                { value: "missing", label: t("instances.missing", { missingCount: missingCount }) },
-              ]}
-            />
-            <span className="inst-toolbar-hint">{t("instances.sortedByLastPlayed")}</span>
-          </div>
-        ) : undefined
-      }
     >
-      {coreError && instances.length > 0 && (
-        <div className="banner banner-error" role="alert">
-          <Icon name="warning" size={16} />
-          <span className="grow">{t("instances.coreDisconnectedTheListBelow")}</span>
-          <Button variant="text" icon="refresh" onClick={() => void reconnect()}>
-            {t("instances.reconnect")}
-          </Button>
-        </div>
-      )}
-
-      {instancesLoading ? (
-        <LoadingState label={t("instances.loadingInstances")} rows={4} />
-      ) : coreError && instances.length === 0 ? (
-        <ErrorState
-          title={t("instances.couldnTLoadTheInstance")}
-          message={t("instances.withCoreDisconnectedTheLauncher")}
-          onRetry={() => void reconnect()}
+      <div className="inst-layout">
+        <GameDirectories
+          directories={directories}
+          loading={directoriesLoading}
+          switchingPath={switchingDir}
+          onSwitch={(path) => void switchDirectory(path)}
+          onAdd={() => void addDirectory()}
+          onScan={() => void rescan()}
         />
-      ) : instances.length === 0 ? (
-        <EmptyState
-          title={t("instances.noInstancesYet")}
-          description={t("instances.anInstanceVersionLoaderMods")}
-          action={
-            <Button variant="filled" icon="download" onClick={() => navigate("download")}>
-              {t("instances.installYourFirstVersion")}
-            </Button>
-          }
-          secondaryAction={
-            <Button variant="outlined" icon="plus" onClick={() => setCreateOpen(true)}>
-              {t("instances.createManually")}
-            </Button>
-          }
-        />
-      ) : (
-        <section className="inst-section">
-          <SectionHeader
-            title={t("instances.allInstances")}
-            count={filtered.length}
-            subtitle={
-              filter === "all" && !query.trim()
-                ? t("instances.inlineActionsAreReadyTo")
-                : t("instances.filteredOfInstances", { length: filtered.length, length2: instances.length })
-            }
-          />
 
-          {filtered.length === 0 ? (
+        <section className="inst-main" aria-label={t("instances.allInstances")}>
+          {coreError && instances.length > 0 && (
+            <div className="banner banner-error" role="alert">
+              <Icon name="warning" size={16} />
+              <span className="grow">{t("instances.coreDisconnectedTheListBelow")}</span>
+              <Button variant="text" icon="refresh" onClick={() => void reconnect()}>
+                {t("instances.reconnect")}
+              </Button>
+            </div>
+          )}
+
+          {instances.length > 0 && (
+            <div className="inst-toolbar">
+              <label className="search-field inst-search">
+                <Icon name="search" size={16} />
+                <input
+                  type="search"
+                  aria-label={t("instances.searchInstances")}
+                  placeholder={t("instances.searchInstancesVersionsOrLoaders")}
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
+              </label>
+              <Segmented<StatusFilter>
+                value={filter}
+                onChange={setFilter}
+                options={[
+                  { value: "all", label: t("instances.all", { length: instances.length }) },
+                  { value: "running", label: t("instances.running", { runningCount }) },
+                  { value: "missing", label: t("instances.missing", { missingCount }) },
+                ]}
+              />
+              <button
+                type="button"
+                className={`btn btn-text inst-scan-button${issueCount > 0 ? " has-issues" : ""}`}
+                data-scan-issues-button="true"
+                onClick={() => {
+                  setScanOpen(true);
+                  void loadIssues();
+                }}
+                title={t("instances.identifyIssuesSubtitle")}
+              >
+                <Icon name="warning" size={16} />
+                {t("instances.identifyIssues")}
+                {issueCount > 0 && <span className="inst-issue-count tabular">{issueCount}</span>}
+              </button>
+              <span className="inst-toolbar-hint">{t("instances.doubleClickToLaunch")}</span>
+            </div>
+          )}
+
+          {instancesLoading ? (
+            <LoadingState label={t("instances.loadingInstances")} rows={6} withTrailing={false} />
+          ) : coreError && instances.length === 0 ? (
+            <ErrorState
+              title={t("instances.couldnTLoadTheInstance")}
+              message={t("instances.withCoreDisconnectedTheLauncher")}
+              onRetry={() => void reconnect()}
+            />
+          ) : instances.length === 0 ? (
+            <InstanceEmpty
+              onInstall={() => navigate("download")}
+              onScan={() => void rescan()}
+              onImport={() => void importModpackFile()}
+            />
+          ) : filtered.length === 0 ? (
             <div className="inst-no-match" role="status">
               <Icon name="search" size={16} />
               <span className="grow">{t("instances.noMatchingInstancesTryAnother")}</span>
@@ -303,41 +614,77 @@ export default function Instances({
               </Button>
             </div>
           ) : (
-            <div className="inst-table">
-              <div className="inst-table-head" aria-hidden="true">
-                <div className="inst-table-head-main">
-                  <span>{t("instances.name")}</span>
-                  <span>{t("instances.version")}</span>
-                  <span>{t("instances.loader")}</span>
-                  <span>{t("instances.lastPlayed")}</span>
-                  <span className="inst-col-status">{t("instances.status")}</span>
-                </div>
-                <div className="inst-table-head-actions">{t("instances.actions")}</div>
+            <>
+              <div className="inst-list-head" aria-hidden="true">
+                <span className="inst-list-head-radio" />
+                <span>{t("instances.name")}</span>
+                <span className="inst-list-head-actions">{t("instances.actions")}</span>
               </div>
-              {filtered.map((instance) => (
-                <InstanceRow
-                  key={instance.instanceId}
-                  instance={instance}
-                  onOpen={() => setDetailId(instance.instanceId)}
-                  onLaunch={() => launchInstance(instance)}
-                  onStop={() => void stop(instance.instanceId)}
-                  onLog={() => openConsole(instance)}
-                  onScan={() => void openModScan(instance)}
-                  onDelete={() => void removeInstance(instance)}
-                />
-              ))}
-            </div>
+              <VirtualInstanceList
+                key={`${activePath}:${query}:${filter}`}
+                instances={filtered}
+                currentId={currentId}
+                sessions={sessions}
+                onOpen={(instance) => setDetailId(instance.instanceId)}
+                onSelect={(instance) => selectInstance(instance.instanceId)}
+                onLaunch={launchInstance}
+                onStop={stopInstance}
+                onLog={openConsole}
+                onScan={(instance) => void openModScan(instance)}
+                onMore={(instance, x, y) => openContextMenu(instance, x, y)}
+                onContextMenu={(instance, event) => {
+                  event.preventDefault();
+                  openContextMenu(instance, event.clientX, event.clientY);
+                }}
+              />
+              <div className="inst-list-foot">
+                <span className="tabular">
+                  {query.trim() || filter !== "all"
+                    ? t("instances.filteredCount", {
+                        filtered: filtered.length,
+                        total: instances.length,
+                      })
+                    : t("instances.totalInstances", { count: instances.length })}
+                </span>
+                <span className="inst-foot-hint">{t("instances.virtualizedHint")}</span>
+              </div>
+            </>
           )}
         </section>
-      )}
+      </div>
 
       {detail && (
         <InstanceDetailDrawer
           key={detail.instanceId}
           instance={detail}
           onClose={() => setDetailId(null)}
-          onChanged={() => void reloadInstances()}
+          onChanged={() => void refreshAll()}
           onDelete={() => void removeInstance(detail)}
+          onRemoveConfig={() => void removeMissingConfig(detail)}
+          onConvert={() => void convertToIsolated(detail)}
+          onLaunch={() => {
+            launchInstance(detail);
+            setDetailId(null);
+          }}
+        />
+      )}
+
+      {scanOpen && (
+        <ScanIssuesDrawer
+          issues={issues}
+          loading={scanLoading}
+          onClose={() => setScanOpen(false)}
+          onRescan={() => void loadIssues()}
+        />
+      )}
+
+      {contextMenu && (
+        <InstanceContextMenu
+          instance={contextMenu.instance}
+          x={contextMenu.x}
+          y={contextMenu.y}
+          actions={menuActionsOf(contextMenu.instance)}
+          onClose={() => setContextMenu(null)}
         />
       )}
 
@@ -346,7 +693,7 @@ export default function Instances({
           onClose={() => setCreateOpen(false)}
           onCreated={(instance) => {
             setCreateOpen(false);
-            void reloadInstances();
+            void refreshAll();
             selectInstance(instance.instanceId);
           }}
         />
@@ -355,7 +702,175 @@ export default function Instances({
   );
 }
 
-type StatusFilter = "all" | "running" | "missing";
+// ---------------------------------------------------------------------------
+//  游戏目录列
+// ---------------------------------------------------------------------------
+
+function GameDirectories({
+  directories,
+  loading,
+  switchingPath,
+  onSwitch,
+  onAdd,
+  onScan,
+}: {
+  directories: GameDirectoryList | null;
+  loading: boolean;
+  switchingPath: string | null;
+  onSwitch: (path: string) => void;
+  onAdd: () => void;
+  onScan: () => void;
+}) {
+  const items = directories?.directories ?? [];
+  return (
+    <aside className="inst-dirs" aria-label={t("instances.gameDirectories")}>
+      <div className="inst-dirs-head">
+        <span className="inst-dirs-title">{t("instances.gameDirectories")}</span>
+        <span className="inst-dirs-count tabular">{items.length}</span>
+      </div>
+
+      {loading && items.length === 0 ? (
+        <div className="inst-dirs-loading">
+          <Skeleton height={44} />
+          <Skeleton height={44} />
+        </div>
+      ) : (
+        <div className="inst-dir-list" role="listbox" aria-label={t("instances.gameDirectories")}>
+          {items.map((directory) => {
+            const active = directory.isActive;
+            const switching = switchingPath === directory.path;
+            return (
+              <button
+                key={directory.path}
+                type="button"
+                role="option"
+                aria-selected={active}
+                className={`inst-dir${active ? " is-active" : ""}`}
+                onClick={() => onSwitch(directory.path)}
+                disabled={switching || active}
+                title={directory.path}
+              >
+                <span className="inst-dir-icon" aria-hidden="true">
+                  <Icon name="folder" size={16} />
+                </span>
+                <span className="inst-dir-main">
+                  <span className="inst-dir-path">{directory.path}</span>
+                  <span className="inst-dir-meta tabular">
+                    {t("instances.directoryVersionCount", { count: directory.versionCount })}
+                    {directory.isPlatformDefault ? ` · ${t("instances.directoryDefault")}` : ""}
+                  </span>
+                </span>
+                <span className="inst-dir-mark" aria-hidden="true">
+                  {switching ? <span className="spinner" /> : active ? <Icon name="check" size={14} /> : null}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      <div className="inst-dir-actions">
+        <Button variant="outlined" icon="plus" onClick={onAdd}>
+          {t("instances.newOrImportDirectory")}
+        </Button>
+        <Button variant="text" icon="search" onClick={onScan}>
+          {t("instances.scanExisting")}
+        </Button>
+        <p className="inst-dir-hint">{t("instances.directorySwitchHint")}</p>
+      </div>
+    </aside>
+  );
+}
+
+// ---------------------------------------------------------------------------
+//  虚拟化实例列表
+// ---------------------------------------------------------------------------
+
+function VirtualInstanceList({
+  instances,
+  currentId,
+  sessions,
+  onOpen,
+  onSelect,
+  onLaunch,
+  onStop,
+  onLog,
+  onScan,
+  onMore,
+  onContextMenu,
+}: {
+  instances: Instance[];
+  currentId: string | null;
+  sessions: ReadonlyMap<string, { running: boolean }>;
+  onOpen: (instance: Instance) => void;
+  onSelect: (instance: Instance) => void;
+  onLaunch: (instance: Instance) => void;
+  onStop: (instance: Instance) => void;
+  onLog: (instance: Instance) => void;
+  onScan: (instance: Instance) => void;
+  onMore: (instance: Instance, x: number, y: number) => void;
+  onContextMenu: (instance: Instance, event: React.MouseEvent) => void;
+}) {
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const [scrollTop, setScrollTop] = useState(0);
+  const [viewportHeight, setViewportHeight] = useState(480);
+
+  useEffect(() => {
+    const element = viewportRef.current;
+    if (!element) return;
+    const measure = () => setViewportHeight(element.clientHeight);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  const start = Math.max(0, Math.floor(scrollTop / INSTANCE_ROW_HEIGHT) - OVERSCAN);
+  const end = Math.min(
+    instances.length,
+    Math.ceil((scrollTop + viewportHeight) / INSTANCE_ROW_HEIGHT) + OVERSCAN,
+  );
+  const visible = instances.slice(start, end);
+
+  return (
+    <div
+      className="inst-list"
+      ref={viewportRef}
+      role="listbox"
+      aria-label={t("instances.allInstances")}
+      onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
+    >
+      <div className="inst-list-inner" style={{ height: instances.length * INSTANCE_ROW_HEIGHT }}>
+        {visible.map((instance, index) => (
+          <div
+            key={instance.instanceId}
+            className="inst-list-slot"
+            style={{
+              height: INSTANCE_ROW_HEIGHT,
+              transform: `translateY(${(start + index) * INSTANCE_ROW_HEIGHT}px)`,
+            }}
+          >
+            <InstanceRow
+              instance={instance}
+              current={instance.instanceId === currentId}
+              running={
+                instance.isRunning || Boolean(sessions.get(instance.instanceId)?.running)
+              }
+              onOpen={() => onOpen(instance)}
+              onSelect={() => onSelect(instance)}
+              onLaunch={() => onLaunch(instance)}
+              onStop={() => onStop(instance)}
+              onLog={() => onLog(instance)}
+              onScan={() => onScan(instance)}
+              onMore={(x, y) => onMore(instance, x, y)}
+              onContextMenu={(event) => onContextMenu(instance, event)}
+            />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 // ---------------------------------------------------------------------------
 //  列表行
@@ -363,39 +878,62 @@ type StatusFilter = "all" | "running" | "missing";
 
 function InstanceRow({
   instance,
+  current,
+  running,
   onOpen,
+  onSelect,
   onLaunch,
   onStop,
   onLog,
   onScan,
-  onDelete,
+  onMore,
+  onContextMenu,
 }: {
   instance: Instance;
+  current: boolean;
+  running: boolean;
   onOpen: () => void;
+  onSelect: () => void;
   onLaunch: () => void;
   onStop: () => void;
   onLog: () => void;
   onScan: () => void;
-  onDelete: () => void;
+  onMore: (x: number, y: number) => void;
+  onContextMenu: (event: React.MouseEvent) => void;
 }) {
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [menuUp, setMenuUp] = useState(false);
-
-  const status = instance.isRunning
-    ? { tone: "success", label: t("instances.running2") }
-    : instance.versionInstalled === false
-      ? { tone: "danger", label: t("instances.versionMissing") }
-      : { tone: "idle", label: t("instances.stopped") };
-
-  const loaderText =
-    instance.loader === "vanilla"
-      ? t("instances.vanilla")
-      : `${loaderLabel(instance.loader)}${instance.loaderVersion ? ` ${instance.loaderVersion}` : ""}`;
-
-  const closeMenu = () => setMenuOpen(false);
-
+  const missing = isMissing(instance);
+  const scanOnly = isScanOnly(instance);
+  const loaderText = loaderTextOf(instance);
   return (
-    <article className="instance-card">
+    <article
+      className={`instance-card${current ? " is-current" : ""}${missing ? " is-missing" : ""}`}
+      data-instance-id={instance.instanceId}
+      data-icon-source={instance.iconSource ?? "unknown"}
+      data-availability={instance.availability ?? "unknown"}
+      data-overlay={instance.hasOverlay === false ? "scan" : "overlay"}
+      role="option"
+      aria-selected={current}
+      onDoubleClick={() => {
+        if (!missing) onLaunch();
+      }}
+      onContextMenu={onContextMenu}
+    >
+      <button
+        type="button"
+        className={`inst-current-btn${current ? " is-on" : ""}`}
+        aria-pressed={current}
+        aria-label={current ? t("instances.alreadyCurrent") : t("instances.setAsCurrent")}
+        title={current ? t("instances.alreadyCurrent") : t("instances.setAsCurrent")}
+        onClick={(event) => {
+          event.stopPropagation();
+          onSelect();
+        }}
+      >
+        <span className="inst-radio" aria-hidden="true">
+          {current && <Icon name="check" size={14} />}
+        </span>
+      </button>
+
       <div
         className="instance-card-head"
         role="button"
@@ -409,34 +947,37 @@ function InstanceRow({
           }
         }}
       >
-        <InstanceIcon
-          loader={instance.loader}
-          gameVersion={instance.gameVersion}
-          iconDataUrl={instance.iconDataUrl}
-          defaultIconKey={instance.defaultIconKey}
-          seed={instance.instanceId}
-          size={20}
-        />
-        <span className="inst-name" title={instance.name}>
-          {instance.name}
-        </span>
-        <span className="inst-cell inst-version tabular" title={t("instances.gameVersion", { gameVersion: instance.gameVersion })}>
-          {instance.gameVersion}
-        </span>
-        <span className="inst-cell inst-loader" title={loaderText}>
-          {loaderText}
-        </span>
-        <span className="inst-cell inst-played tabular">
-          {instance.lastPlayedAtMs > 0 ? formatRelativeTime(instance.lastPlayedAtMs) : t("instances.neverPlayed")}
-        </span>
-        <span className={`inst-cell inst-status is-${status.tone}`}>
-          <span className="inst-status-dot" aria-hidden="true" />
-          {status.label}
+        <InstanceMark instance={instance} size={32} />
+        <span className="inst-name-block">
+          <span className="inst-name" title={instance.name}>
+            {instance.name}
+          </span>
+          <span className="inst-sub">
+            <span className="tabular inst-sub-version">{instance.gameVersion}</span>
+            <span className="inst-sub-sep" aria-hidden="true" />
+            <span className="inst-sub-loader">{loaderText}</span>
+            <span className="inst-sub-sep" aria-hidden="true" />
+            <span className="tabular">{lastPlayedTextOf(instance)}</span>
+            {missing && <span className="chip chip-error inst-tag">{t("instances.missingTag")}</span>}
+            {scanOnly && !missing && (
+              <span className="chip inst-tag" title={t("instances.scanOnlyHint")}>
+                {t("instances.scanOnlyTag")}
+              </span>
+            )}
+            {current && <span className="inst-current-tag">{t("instances.currentTag")}</span>}
+          </span>
         </span>
       </div>
 
       <div className="instance-card-actions">
-        {instance.isRunning ? (
+        {missing ? (
+          <IconButton
+            icon="trash"
+            label={t("instances.removeConfig")}
+            size={16}
+            onClick={onOpen}
+          />
+        ) : running ? (
           <IconButton icon="stop" label={t("instances.stopGame")} size={16} onClick={onStop} />
         ) : (
           <IconButton icon="play" label={t("instances.launch")} size={16} onClick={onLaunch} />
@@ -447,61 +988,46 @@ function InstanceRow({
           icon="moreH"
           label={t("instances.moreActions")}
           size={16}
-          active={menuOpen}
           onClick={(event) => {
-            setMenuUp(window.innerHeight - event.currentTarget.getBoundingClientRect().bottom < 220);
-            setMenuOpen((open) => !open);
+            const rect = event.currentTarget.getBoundingClientRect();
+            onMore(Math.round(rect.right - 188), Math.round(rect.bottom + 4));
           }}
         />
-        {menuOpen && (
-          <RowMenu
-            up={menuUp}
-            onClose={closeMenu}
-            onLaunch={() => {
-              closeMenu();
-              onLaunch();
-            }}
-            onLog={() => {
-              closeMenu();
-              onLog();
-            }}
-            onScan={() => {
-              closeMenu();
-              onScan();
-            }}
-            onEdit={() => {
-              closeMenu();
-              onOpen();
-            }}
-            onDelete={() => {
-              closeMenu();
-              onDelete();
-            }}
-          />
-        )}
       </div>
     </article>
   );
 }
 
-function RowMenu({
-  up,
-  onLaunch,
-  onLog,
-  onScan,
-  onEdit,
-  onDelete,
+// ---------------------------------------------------------------------------
+//  右键 / 更多菜单
+// ---------------------------------------------------------------------------
+
+interface MenuAction {
+  icon: IconName;
+  label: string;
+  danger?: boolean;
+  run: () => void;
+}
+
+function InstanceContextMenu({
+  instance,
+  x,
+  y,
+  actions,
   onClose,
 }: {
-  up: boolean;
-  onLaunch: () => void;
-  onLog: () => void;
-  onScan: () => void;
-  onEdit: () => void;
-  onDelete: () => void;
+  instance: Instance;
+  x: number;
+  y: number;
+  actions: MenuAction[];
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
+  // 菜单不能出视口：右/下越界时往回贴（不依赖 CSS max-width 猜高度）
+  const width = 200;
+  const height = actions.length * 32 + 16;
+  const left = Math.max(8, Math.min(x, window.innerWidth - width - 8));
+  const top = Math.max(8, Math.min(y, window.innerHeight - height - 8));
 
   useEffect(() => {
     const onPointerDown = (event: MouseEvent) => {
@@ -521,53 +1047,262 @@ function RowMenu({
   }, [onClose]);
 
   return (
-    <div className={`inst-menu${up ? " is-up" : ""}`} role="menu" aria-label={t("instances.instanceActions")} ref={ref}>
-      <button type="button" role="menuitem" className="inst-menu-item" onClick={onLaunch}>
-        <Icon name="play" size={16} />
-        {t("instances.launch")}
-      </button>
-      <button type="button" role="menuitem" className="inst-menu-item" onClick={onLog}>
-        <Icon name="terminal" size={16} />
-        {t("instances.openLog")}
-      </button>
-      <button type="button" role="menuitem" className="inst-menu-item" onClick={onScan}>
-        <Icon name="bug" size={16} />
-        {t("instances.checkMods")}
-      </button>
-      <button type="button" role="menuitem" className="inst-menu-item" onClick={onEdit}>
-        <Icon name="pen" size={16} />
-        {t("instances.editInstance")}
-      </button>
-      <div className="inst-menu-sep" />
-      <button
-        type="button"
-        role="menuitem"
-        className="inst-menu-item is-danger"
-        onClick={onDelete}
-      >
-        <Icon name="trash" size={16} />
-        {t("instances.deleteInstance2")}
-      </button>
+    <div
+      className="inst-context"
+      role="menu"
+      aria-label={t("instances.instanceActions")}
+      style={{ left, top, width }}
+      ref={ref}
+      data-instance-menu={instance.instanceId}
+    >
+      {actions.map((action) => (
+        <button
+          key={action.label}
+          type="button"
+          role="menuitem"
+          className={`inst-menu-item${action.danger ? " is-danger" : ""}`}
+          onClick={() => {
+            onClose();
+            action.run();
+          }}
+        >
+          <Icon name={action.icon} size={16} />
+          {action.label}
+        </button>
+      ))}
     </div>
   );
 }
+
+// ---------------------------------------------------------------------------
+//  空态（整块可点：安装第一个版本；同时给扫描 / 导入两个明确出口）
+// ---------------------------------------------------------------------------
+
+function InstanceEmpty({
+  onInstall,
+  onScan,
+  onImport,
+}: {
+  onInstall: () => void;
+  onScan: () => void;
+  onImport: () => void;
+}) {
+  return (
+    <div
+      className="inst-empty"
+      role="group"
+      aria-label={t("instances.emptyInstall")}
+      onClick={onInstall}
+    >
+      <div className="inst-empty-mark" aria-hidden="true">
+        <Icon name="folder" size={24} />
+      </div>
+      <div className="inst-empty-title">{t("instances.emptyTitle")}</div>
+      <p className="inst-empty-desc">{t("instances.emptyDescription")}</p>
+      <div className="inst-empty-actions">
+        <Button
+          variant="filled"
+          icon="download"
+          onClick={(event) => {
+            event.stopPropagation();
+            onInstall();
+          }}
+        >
+          {t("instances.emptyInstall")}
+        </Button>
+        <Button
+          variant="outlined"
+          icon="search"
+          onClick={(event) => {
+            event.stopPropagation();
+            onScan();
+          }}
+        >
+          {t("instances.emptyScan")}
+        </Button>
+        <Button
+          variant="outlined"
+          icon="package"
+          onClick={(event) => {
+            event.stopPropagation();
+            onImport();
+          }}
+        >
+          {t("instances.emptyImport")}
+        </Button>
+      </div>
+      <span className="inst-empty-hint">{t("instances.emptyScannedNone")}</span>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+//  识别问题抽屉（ListInstanceScanIssues）
+// ---------------------------------------------------------------------------
+
+function ScanIssuesDrawer({
+  issues,
+  loading,
+  onClose,
+  onRescan,
+}: {
+  issues: InstanceScanIssues | null;
+  loading: boolean;
+  onClose: () => void;
+  onRescan: () => void;
+}) {
+  const notify = useSnackbar();
+  const problems = issues?.problems ?? [];
+  const stats = issues?.stats ?? null;
+  const [expanded, setExpanded] = useState<Record<number, boolean>>({});
+  const blockingCount = problems.filter((problem) => problem.blocking).length;
+
+  const copyDiagnostics = () => {
+    const text = [
+      `[Dendrite] 实例识别问题 · ${stats?.gameDirectory ?? ""}`,
+      ...problems.map((problem) => {
+        const lines = [
+          `- [${problem.blocking ? "blocking" : "info"}] ${scanKindLabel(problem.kind)} · ${problem.directoryId}`,
+          `  path: ${problem.directoryPath}`,
+          problem.manifestPath ? `  manifest: ${problem.manifestPath}` : "",
+          `  message: ${problem.message}`,
+          problem.detail ? `  detail: ${problem.detail}` : "",
+        ];
+        return lines.filter(Boolean).join("\n");
+      }),
+    ].join("\n");
+    void navigator.clipboard
+      ?.writeText(text)
+      .then(() => notify(t("instances.scanDiagnosticsCopied")))
+      .catch(() => notify(t("instances.copyFailedSelectTheText"), "error"));
+  };
+
+  return (
+    <>
+      <div className="drawer-overlay" onClick={onClose} />
+      <aside className="drawer inst-scan-drawer" aria-label={t("instances.identifyIssuesTitle")}>
+        <header className="drawer-head">
+          <div className="drawer-title">
+            <h2>{t("instances.identifyIssuesTitle")}</h2>
+            <p className="muted">
+              {problems.length > 0
+                ? `${blockingCount} / ${problems.length}`
+                : t("instances.scanNoIssues")}
+            </p>
+          </div>
+          <IconButton icon="close" label={t("instances.close")} onClick={onClose} />
+        </header>
+
+        <div className="drawer-body">
+          {stats && (
+            <p className="inst-scan-stats tabular">
+              {t("instances.scanStats", {
+                scanned: stats.scannedDirectories,
+                elapsed: stats.elapsedMs,
+                cache: stats.cacheHits,
+              })}
+            </p>
+          )}
+          <p className="muted inst-scan-note">{t("instances.identifyIssuesSubtitle")}</p>
+
+          {loading && problems.length === 0 ? (
+            <LoadingState label={t("instances.loadingInstances")} rows={4} withTrailing={false} />
+          ) : problems.length === 0 ? (
+            <div className="inst-scan-empty" role="status">
+              <Icon name="check" size={20} />
+              <div>
+                <div className="inst-scan-empty-title">{t("instances.scanNoIssues")}</div>
+                <p className="muted">{t("instances.scanNoIssuesHint")}</p>
+              </div>
+            </div>
+          ) : (
+            <div className="inst-issue-list" role="list">
+              {problems.map((problem, index) => {
+                const open = expanded[index] ?? false;
+                return (
+                  <article
+                    key={`${problem.directoryPath}:${problem.kind}`}
+                    className={`inst-issue${problem.blocking ? " is-blocking" : ""}`}
+                    role="listitem"
+                    data-scan-kind={problem.kind}
+                  >
+                    <header className="inst-issue-head">
+                      <span className="inst-issue-kind">{scanKindLabel(problem.kind)}</span>
+                      <span className={`chip ${problem.blocking ? "chip-error" : "chip-warning"}`}>
+                        {problem.blocking
+                          ? t("instances.scanBlocking")
+                          : t("instances.scanNonBlocking")}
+                      </span>
+                      <span className="inst-issue-id mono selectable">{problem.directoryId}</span>
+                    </header>
+                    <p className="inst-issue-message">{problem.message}</p>
+                    <div className="inst-issue-path mono selectable">{problem.directoryPath}</div>
+                    {problem.detail !== "" && (
+                      <>
+                        <button
+                          type="button"
+                          className="btn btn-text inst-issue-toggle"
+                          onClick={() =>
+                            setExpanded((current) => ({ ...current, [index]: !open }))
+                          }
+                        >
+                          {open ? t("instances.scanHideReason") : t("instances.scanViewReason")}
+                        </button>
+                        {open && <pre className="inst-issue-detail selectable">{problem.detail}</pre>}
+                      </>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <footer className="drawer-foot">
+          <div className="drawer-foot-actions">
+            <Button variant="text" icon="copy" onClick={copyDiagnostics}>
+              {t("instances.scanCopyDiagnostics")}
+            </Button>
+            <Button variant="outlined" icon="refresh" loading={loading} onClick={onRescan}>
+              {t("instances.reloadScan")}
+            </Button>
+            <Button variant="tonal" onClick={onClose}>
+              {t("instances.close")}
+            </Button>
+          </div>
+        </footer>
+      </aside>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+//  实例详情抽屉（一张长滚动承载全部设置；M2 起无页签）
+// ---------------------------------------------------------------------------
 
 function InstanceDetailDrawer({
   instance,
   onClose,
   onChanged,
   onDelete,
+  onRemoveConfig,
+  onConvert,
+  onLaunch,
 }: {
   instance: Instance;
   onClose: () => void;
   onChanged: () => void;
   onDelete: () => void;
+  onRemoveConfig: () => void;
+  onConvert: () => void;
+  onLaunch: () => void;
 }) {
   const notify = useSnackbar();
   const dialog = useDialog();
-  const { start } = useLaunch();
   const runner = useInstallRunner();
   const { activeAccount } = useStore();
+  const missing = isMissing(instance);
+  const scanOnly = isScanOnly(instance);
 
   const [draft, setDraft] = useState(() => snapshotOf(instance));
   const [saving, setSaving] = useState(false);
@@ -586,8 +1321,7 @@ function InstanceDetailDrawer({
         name: draft.name,
         isolated: draft.isolated,
         // 实例 Java：非空 = pin 到该路径；空 = 恢复「跟随全局默认 / 自动选择」。
-        // 协议里空串 javaPath 是「不修改」（历史语义），所以清空必须走 clearJavaPath，
-        // 否则用户点「自动选择」再保存后，实例仍停在旧 Java 上。
+        // 协议里空串 javaPath 是「不修改」（历史语义），所以清空必须走 clearJavaPath。
         ...(draft.javaPath.trim()
           ? { javaPath: draft.javaPath.trim() }
           : { clearJavaPath: true }),
@@ -634,7 +1368,9 @@ function InstanceDetailDrawer({
                 notify(t("instances.cloneComplete"));
                 onChanged();
               })
-              .catch((error) => notify(t("instances.cloneFailed", { value: String(error) }), "error"));
+              .catch((error) =>
+                notify(t("instances.cloneFailed", { value: String(error) }), "error"),
+              );
           },
         },
       ],
@@ -671,7 +1407,13 @@ function InstanceDetailDrawer({
       result.bytes >= 1024 * 1024
         ? `${(result.bytes / 1024 / 1024).toFixed(1)} MB`
         : `${Math.max(1, Math.round(result.bytes / 1024))} KB`;
-    notify(t("instances.exportedFilesTo", { fileCount: result.fileCount, size: size, path: result.path }));
+    notify(
+      t("instances.exportedFilesTo", {
+        fileCount: result.fileCount,
+        size: size,
+        path: result.path,
+      }),
+    );
     if (result.warnings.length > 0) {
       dialog.showDialog({
         title: t("instances.exportCompleteAFewThings"),
@@ -703,34 +1445,58 @@ function InstanceDetailDrawer({
       children: <ExportBody initialName={instance.name} form={form} />,
       actions: [
         { label: t("instances.cancel"), variant: "text" },
-        { label: t("instances.saveAs"), icon: "package", autoFocus: true, onClick: () => void runExport(form) },
+        {
+          label: t("instances.saveAs"),
+          icon: "package",
+          autoFocus: true,
+          onClick: () => void runExport(form),
+        },
       ],
     });
   };
 
+  const iconSourceLabel = (() => {
+    switch (instance.iconSource) {
+      case "userCustom":
+        return t("instances.drawerIconUserCustom");
+      case "directory":
+        return t("instances.drawerIconDirectory");
+      case "loader":
+        return t("instances.drawerIconLoader");
+      case "version":
+        return t("instances.drawerIconVersion");
+      default:
+        return "—";
+    }
+  })();
+
   return (
     <>
       <div className="drawer-overlay" onClick={onClose} />
-      <aside className="drawer" aria-label={t("instances.instanceSettings", { name: instance.name })}>
+      <aside
+        className="drawer"
+        aria-label={t("instances.instanceSettings", { name: instance.name })}
+      >
         <header className="drawer-head">
-          <InstanceIcon
-            loader={instance.loader}
-            gameVersion={instance.gameVersion}
-            iconDataUrl={instance.iconDataUrl}
-            defaultIconKey={instance.defaultIconKey}
-            seed={instance.instanceId}
-            size={36}
-          />
+          <InstanceMark instance={instance} size={40} />
           <div className="drawer-title">
             <h2>{instance.name}</h2>
             <p className="muted">
               {instance.gameVersion}
               {instance.loader !== "vanilla" &&
-                ` · ${loaderLabel(instance.loader)}${instance.loaderVersion ? " " + instance.loaderVersion : ""}`}
+                ` · ${loaderLabel(instance.loader)}${
+                  instance.loaderVersion ? " " + instance.loaderVersion : ""
+                }`}
               {instance.isRunning && (
                 <>
                   {" · "}
-                  <Badge tone="success">{t("instances.running2")}</Badge>
+                  <span className="inst-inline-running">{t("instances.running2")}</span>
+                </>
+              )}
+              {missing && (
+                <>
+                  {" · "}
+                  <span className="chip chip-error">{t("instances.missingTag")}</span>
                 </>
               )}
             </p>
@@ -739,46 +1505,61 @@ function InstanceDetailDrawer({
         </header>
 
         <div className="drawer-actions">
-          <Button
-            icon="play"
-            disabled={instance.isRunning}
-            onClick={() => {
-              void start(instance.instanceId);
-              onClose();
-            }}
-          >
-            {t("instances.launch")}
-          </Button>
-          <Button variant="outlined" icon="copy" onClick={openClone}>
-            {t("instances.clone")}
-          </Button>
-          <Button variant="outlined" icon="package" onClick={openExport}>
-            {t("instances.exportModpack")}
-          </Button>
-          <Button
-            variant="text"
-            className="inst-danger-text"
-            icon="trash"
-            onClick={onDelete}
-          >
-            {t("instances.delete")}
-          </Button>
+          {missing ? (
+            <Button variant="danger" icon="trash" onClick={onRemoveConfig}>
+              {t("instances.removeConfig")}
+            </Button>
+          ) : (
+            <>
+              <Button icon="play" disabled={instance.isRunning} onClick={onLaunch}>
+                {t("instances.launch")}
+              </Button>
+              {scanOnly && (
+                <Button variant="outlined" icon="layers" onClick={onConvert}>
+                  {t("instances.convertToIsolated")}
+                </Button>
+              )}
+              <Button variant="outlined" icon="copy" onClick={openClone}>
+                {t("instances.clone")}
+              </Button>
+              <Button variant="outlined" icon="package" onClick={openExport}>
+                {t("instances.exportModpack")}
+              </Button>
+              {!scanOnly && (
+                <Button
+                  variant="text"
+                  className="inst-danger-text"
+                  icon="trash"
+                  onClick={onDelete}
+                >
+                  {t("instances.delete")}
+                </Button>
+              )}
+            </>
+          )}
         </div>
 
         <div className="drawer-body">
-          {/* 所有实例设置在一张长滚动里按段落排开：不再有页签，也没有第二步 */}
+          {missing && (
+            <div className="banner banner-error inst-missing-banner" role="status">
+              <Icon name="warning" size={16} />
+              <span className="grow">{t("instances.drawerMissingWarn")}</span>
+            </div>
+          )}
+          {scanOnly && !missing && (
+            <div className="banner banner-info" role="status">
+              <Icon name="info" size={16} />
+              <span className="grow">{t("instances.scanOnlyDrawerHint")}</span>
+            </div>
+          )}
+
           <section className="drawer-section" aria-label={t("instances.gamePerformance")}>
             <h3 className="drawer-section-title">{t("instances.gamePerformance")}</h3>
             <div className="setting-row static">
               <span className="setting-text">
                 <span className="setting-label">{t("instances.versionLoader")}</span>
                 <span className="setting-desc mono selectable">
-                  {instance.gameVersion}
-                  {instance.loader !== "vanilla"
-                    ? ` · ${loaderLabel(instance.loader)}${
-                        instance.loaderVersion ? ` ${instance.loaderVersion}` : ""
-                      }`
-                    : t("instances.vanilla2")}
+                  {t("instances.drawerSourceDir")}：{instance.sourceDir || instance.minecraftDir}
                 </span>
               </span>
               <div className="setting-control">
@@ -787,94 +1568,94 @@ function InstanceDetailDrawer({
                 </Button>
               </div>
             </div>
-              <div className="setting-row static">
-                <span className="setting-text">
-                  <span className="setting-label">{t("instances.instanceIcon")}</span>
-                  <span className="setting-desc">
-                    {t("instances.withoutACustomIconOne")}
-                  </span>
-                </span>
-                <div className="setting-control icon-picker">
-                  <InstanceIcon
-                    loader={instance.loader}
-                    gameVersion={instance.gameVersion}
-                    iconPath={draft.iconPath}
-                    seed={instance.instanceId}
-                    size={32}
-                  />
-                  <Button
-                    variant="outlined"
-                    icon="image"
-                    onClick={async () => {
-                      const path = await pickFile(t("instances.chooseInstanceIcon"), ["png", "jpg", "jpeg", "webp"]);
-                      if (path) patch({ iconPath: path });
-                    }}
-                  >
-                    {t("instances.choose")}
+            <div className="setting-row static">
+              <span className="setting-text">
+                <span className="setting-label">{t("instances.instanceIcon")}</span>
+                <span className="setting-desc">{t("instances.withoutACustomIconOne")}</span>
+              </span>
+              <div className="setting-control icon-picker">
+                <InstanceMark instance={{ ...instance, iconPath: draft.iconPath }} size={32} />
+                <Button
+                  variant="outlined"
+                  icon="image"
+                  onClick={async () => {
+                    const path = await pickFile(t("instances.chooseInstanceIcon"), [
+                      "png",
+                      "jpg",
+                      "jpeg",
+                      "webp",
+                    ]);
+                    if (path) patch({ iconPath: path });
+                  }}
+                >
+                  {t("instances.choose")}
+                </Button>
+                {draft.iconPath && (
+                  <Button variant="text" icon="refresh" onClick={() => patch({ iconPath: "" })}>
+                    {t("instances.reset")}
                   </Button>
-                  {draft.iconPath && (
-                    <Button variant="text" icon="refresh" onClick={() => patch({ iconPath: "" })}>
-                      {t("instances.reset")}
-                    </Button>
-                  )}
-                </div>
+                )}
               </div>
+            </div>
+            <TextField
+              label={t("instances.instanceName")}
+              value={draft.name}
+              onChange={(event) => patch({ name: event.target.value })}
+            />
+            <Slider
+              label={t("instances.maxMemoryMb")}
+              min={512}
+              max={32768}
+              step={256}
+              value={draft.maxMemoryMb}
+              onChange={(maxMemoryMb) => patch({ maxMemoryMb })}
+            />
+            <Slider
+              label={t("instances.minMemoryMb")}
+              min={256}
+              max={Math.max(1024, draft.maxMemoryMb)}
+              step={128}
+              value={Math.min(draft.minMemoryMb, draft.maxMemoryMb)}
+              onChange={(minMemoryMb) => patch({ minMemoryMb })}
+            />
+            <div className="field-pair">
               <TextField
-                label={t("instances.instanceName")}
-                value={draft.name}
-                onChange={(event) => patch({ name: event.target.value })}
+                label={t("instances.windowWidth")}
+                type="number"
+                value={String(draft.windowWidth)}
+                onChange={(event) => patch({ windowWidth: Number(event.target.value) || 854 })}
               />
-              <Slider
-                label={t("instances.maxMemoryMb")}
-                min={512}
-                max={32768}
-                step={256}
-                value={draft.maxMemoryMb}
-                onChange={(maxMemoryMb) => patch({ maxMemoryMb })}
+              <TextField
+                label={t("instances.windowHeight")}
+                type="number"
+                value={String(draft.windowHeight)}
+                onChange={(event) => patch({ windowHeight: Number(event.target.value) || 480 })}
               />
-              <Slider
-                label={t("instances.minMemoryMb")}
-                min={256}
-                max={Math.max(1024, draft.maxMemoryMb)}
-                step={128}
-                value={Math.min(draft.minMemoryMb, draft.maxMemoryMb)}
-                onChange={(minMemoryMb) => patch({ minMemoryMb })}
-              />
-              <div className="field-pair">
-                <TextField
-                  label={t("instances.windowWidth")}
-                  type="number"
-                  value={String(draft.windowWidth)}
-                  onChange={(event) => patch({ windowWidth: Number(event.target.value) || 854 })}
-                />
-                <TextField
-                  label={t("instances.windowHeight")}
-                  type="number"
-                  value={String(draft.windowHeight)}
-                  onChange={(event) => patch({ windowHeight: Number(event.target.value) || 480 })}
-                />
-              </div>
-              <Switch
-                label={t("instances.versionIsolation")}
-                description={t("instances.isolatedKeepsModsSavesConfig")}
-                checked={draft.isolated}
-                onChange={(isolated) => patch({ isolated })}
-              />
-              <div className="setting-row static">
-                <span className="setting-text">
-                  <span className="setting-label">{t("instances.gameDirectory")}</span>
-                  <span className="setting-desc mono selectable">{instance.minecraftDir}</span>
+            </div>
+            <Switch
+              label={t("instances.versionIsolation")}
+              description={t("instances.isolatedKeepsModsSavesConfig")}
+              checked={draft.isolated}
+              onChange={(isolated) => patch({ isolated })}
+            />
+            <div className="setting-row static">
+              <span className="setting-text">
+                <span className="setting-label">{t("instances.gameDirectory")}</span>
+                <span className="setting-desc mono selectable">{instance.minecraftDir}</span>
+              </span>
+            </div>
+            <div className="setting-row static">
+              <span className="setting-text">
+                <span className="setting-label">{t("instances.playHistory")}</span>
+                <span className="setting-desc">
+                  {t("instances.lastPlayedTotal", {
+                    value: formatRelativeTime(instance.lastPlayedAtMs),
+                    value2: " ",
+                  })}
+                  <span className="tabular">{formatPlayTime(instance.totalPlayTimeMs)}</span>
                 </span>
-              </div>
-              <div className="setting-row static">
-                <span className="setting-text">
-                  <span className="setting-label">{t("instances.playHistory")}</span>
-                  <span className="setting-desc">
-                    {t("instances.lastPlayedTotal", { value: formatRelativeTime(instance.lastPlayedAtMs), value2: " " })}
-                    <span className="tabular">{formatPlayTime(instance.totalPlayTimeMs)}</span>
-                  </span>
-                </span>
-              </div>
+              </span>
+            </div>
             <div className="setting-row static">
               <span className="setting-text">
                 <span className="setting-label">{t("instances.launchAccount")}</span>
@@ -903,24 +1684,78 @@ function InstanceDetailDrawer({
 
           <section className="drawer-section" aria-label={t("instances.advancedArguments")}>
             <h3 className="drawer-section-title">{t("instances.advancedArguments")}</h3>
-              <TextField
-                label={t("instances.notes")}
-                value={draft.notes}
-                onChange={(event) => patch({ notes: event.target.value })}
-                placeholder={t("instances.writeSomethingAboutThisInstance")}
-              />
-              <TextField
-                label={t("instances.extraJvmArgumentsOnePer")}
-                value={draft.extraJvmArgs}
-                onChange={(event) => patch({ extraJvmArgs: event.target.value })}
-                multiline
-              />
-              <TextField
-                label={t("instances.extraGameArgumentsOnePer")}
-                value={draft.extraGameArgs}
-                onChange={(event) => patch({ extraGameArgs: event.target.value })}
-                multiline
-              />
+            <TextField
+              label={t("instances.notes")}
+              value={draft.notes}
+              onChange={(event) => patch({ notes: event.target.value })}
+              placeholder={t("instances.writeSomethingAboutThisInstance")}
+            />
+            <TextField
+              label={t("instances.extraJvmArgumentsOnePer")}
+              value={draft.extraJvmArgs}
+              onChange={(event) => patch({ extraJvmArgs: event.target.value })}
+              multiline
+            />
+            <TextField
+              label={t("instances.extraGameArgumentsOnePer")}
+              value={draft.extraGameArgs}
+              onChange={(event) => patch({ extraGameArgs: event.target.value })}
+              multiline
+            />
+          </section>
+
+          {/* 识别诊断：扫描器给的元数据，用户排障时不用去翻目录 */}
+          <section className="drawer-section" aria-label={t("instances.drawerScanSection")}>
+            <h3 className="drawer-section-title">{t("instances.drawerScanSection")}</h3>
+            <dl className="inst-diag">
+              <div className="inst-diag-row">
+                <dt>{t("instances.drawerManifest")}</dt>
+                <dd className="mono selectable">
+                  {instance.manifestPath || "—"}
+                  {instance.manifestPath !== "" && instance.manifestIsConventional === false && (
+                    <span className="chip chip-warning inst-diag-chip">
+                      {t("instances.drawerManifestFallback")}
+                    </span>
+                  )}
+                </dd>
+              </div>
+              <div className="inst-diag-row">
+                <dt>{t("instances.drawerPrimaryJar")}</dt>
+                <dd>{instance.hasPrimaryJar === false ? t("instances.drawerAbsent") : t("instances.drawerPresent")}</dd>
+              </div>
+              <div className="inst-diag-row">
+                <dt>{t("instances.drawerIconSource")}</dt>
+                <dd>{iconSourceLabel}</dd>
+              </div>
+              <div className="inst-diag-row">
+                <dt>{t("instances.drawerOverlay")}</dt>
+                <dd>{scanOnly ? t("instances.drawerOverlayScan") : t("instances.drawerOverlayUser")}</dd>
+              </div>
+              <div className="inst-diag-row">
+                <dt>{t("instances.drawerLastModified")}</dt>
+                <dd className="tabular">
+                  {instance.lastModifiedMs ? formatDateTime(instance.lastModifiedMs) : "—"}
+                </dd>
+              </div>
+              {instance.mainClass !== "" && (
+                <div className="inst-diag-row">
+                  <dt>{t("instances.drawerMainClass")}</dt>
+                  <dd className="mono selectable">{instance.mainClass}</dd>
+                </div>
+              )}
+              {instance.hasOptifine && (
+                <div className="inst-diag-row">
+                  <dt>{t("instances.drawerOptifine")}</dt>
+                  <dd>{t("instances.drawerPresent")}</dd>
+                </div>
+              )}
+              {instance.isClassic && (
+                <div className="inst-diag-row">
+                  <dt>{t("instances.drawerClassic")}</dt>
+                  <dd>{t("instances.drawerPresent")}</dd>
+                </div>
+              )}
+            </dl>
           </section>
         </div>
 
@@ -1042,15 +1877,15 @@ function ExportBody({ initialName, form }: { initialName: string; form: ExportFo
           form.version = event.target.value;
         }}
       />
-        <Switch
-          checked={includeSaves}
+      <Switch
+        checked={includeSaves}
         onChange={(value) => {
           setIncludeSaves(value);
           form.includeSaves = value;
-          }}
-          label={t("instances.includeSaves")}
-          description={t("instances.offByDefaultSavesAre")}
-        />
+        }}
+        label={t("instances.includeSaves")}
+        description={t("instances.offByDefaultSavesAre")}
+      />
       <p className="muted">{t("instances.packagesModsConfigResourcePacks")}</p>
     </div>
   );
@@ -1128,9 +1963,7 @@ function JavaPicker({
 
       <div className="java-list">
         {runtimes.length === 0 && (
-          <div className="java-list-empty muted">
-            {t("instances.noJavaFoundDownloadOne")}
-          </div>
+          <div className="java-list-empty muted">{t("instances.noJavaFoundDownloadOne")}</div>
         )}
         {runtimes.map((runtime) => (
           <button
@@ -1153,13 +1986,17 @@ function JavaPicker({
             <span className="java-row-main">
               <span className="java-row-title">
                 {runtime.vendor} · {runtime.versionString}
-                {runtime.isRecommended && <span className="chip chip-primary">{t("instances.recommended2")}</span>}
+                {runtime.isRecommended && (
+                  <span className="chip chip-primary">{t("instances.recommended2")}</span>
+                )}
               </span>
               <span className="java-row-path" title={runtime.path}>
                 {runtime.path}
               </span>
             </span>
-            <span className="java-row-score muted tabular">{t("instances.pts", { suitabilityScore: runtime.suitabilityScore })}</span>
+            <span className="java-row-score muted tabular">
+              {t("instances.pts", { suitabilityScore: runtime.suitabilityScore })}
+            </span>
           </button>
         ))}
       </div>
@@ -1300,7 +2137,12 @@ function CreateInstanceDialog({
       className="dialog-overlay"
       onMouseDown={(event) => event.target === event.currentTarget && onClose()}
     >
-      <div className="dialog" style={{ width: 680 }} role="dialog" aria-label={t("instances.newInstance")}>
+      <div
+        className="dialog"
+        style={{ width: 680 }}
+        role="dialog"
+        aria-label={t("instances.newInstance")}
+      >
         <header className="dialog-head">
           <div>
             <h2 className="dialog-title">{t("instances.newInstance")}</h2>
@@ -1308,7 +2150,8 @@ function CreateInstanceDialog({
               {t("instances.chooseAGameVersionAnd")}
               {source && (
                 <span className="muted">
-                  {t("instances.listSource")}{source === "bmclapi" ? t("instances.bmclapiMirror") : t("instances.mojangOfficial")}
+                  {t("instances.listSource")}
+                  {source === "bmclapi" ? t("instances.bmclapiMirror") : t("instances.mojangOfficial")}
                   {t("common.punctCloseParen")}
                 </span>
               )}
@@ -1373,8 +2216,10 @@ function CreateInstanceDialog({
                   <>
                     <div className="create-selected-version">{selectedVersion.id}</div>
                     <div className="muted">
-                      {selectedVersion.kind === "release" ? t("instances.releases") : t("instances.snapshot")} ·{" "}
-                      {formatDate(selectedVersion.releasedAtMs)}
+                      {selectedVersion.kind === "release"
+                        ? t("instances.releases")
+                        : t("instances.snapshot")}{" "}
+                      · {formatDate(selectedVersion.releasedAtMs)}
                     </div>
                   </>
                 ) : (
@@ -1497,7 +2342,9 @@ function ModScanBody({ report }: { report: ModScanReport }) {
       <div className="modscan">
         <p className="modscan-ok">
           <Icon name="check" size={16} />
-          {t("instances.noIssuesAllRequiredDependencies", { recognisedMods: report.recognisedMods })}
+          {t("instances.noIssuesAllRequiredDependencies", {
+            recognisedMods: report.recognisedMods,
+          })}
         </p>
         <p className="muted">{t("instances.checksMissingDependenciesDuplicatesLoader")}</p>
       </div>
@@ -1513,17 +2360,17 @@ function ModScanBody({ report }: { report: ModScanReport }) {
           <div className="modscan-head">
             <Icon
               name={
-                issue.severity === "FATAL"
-                  ? "error"
-                  : issue.severity === "WARNING"
-                    ? "warning"
-                    : "info"
+                issue.severity === "FATAL" ? "error" : issue.severity === "WARNING" ? "warning" : "info"
               }
               size={16}
             />
             <span className="modscan-title">{issue.title}</span>
             <span className="chip">
-              {issue.severity === "FATAL" ? t("instances.fatal") : issue.severity === "WARNING" ? t("instances.warning") : t("instances.info")}
+              {issue.severity === "FATAL"
+                ? t("instances.fatal")
+                : issue.severity === "WARNING"
+                  ? t("instances.warning")
+                  : t("instances.info")}
             </span>
           </div>
           <p className="modscan-detail">{issue.detail}</p>
@@ -1546,7 +2393,11 @@ function ModScanBody({ report }: { report: ModScanReport }) {
 function renderModScanText(instanceName: string, report: ModScanReport): string {
   const lines = [
     t("instances.modCheck2", { instanceName: instanceName }),
-    t("instances.jarsRecognizedMs2", { jarCount: report.jarCount, recognisedMods: report.recognisedMods, elapsedMs: report.elapsedMs }),
+    t("instances.jarsRecognizedMs2", {
+      jarCount: report.jarCount,
+      recognisedMods: report.recognisedMods,
+      elapsedMs: report.elapsedMs,
+    }),
   ];
   if (report.issues.length === 0) {
     lines.push(t("instances.resultNoIssuesFound"));
@@ -1560,7 +2411,9 @@ function renderModScanText(instanceName: string, report: ModScanReport): string 
         "",
         `[${issue.severity}] ${issue.title}`,
         issue.detail,
-        issue.files.length > 0 ? t("instances.files", { value: issue.files.join(t("common.punctEnum")) }) : "",
+        issue.files.length > 0
+          ? t("instances.files", { value: issue.files.join(t("common.punctEnum")) })
+          : "",
       );
     }
   }

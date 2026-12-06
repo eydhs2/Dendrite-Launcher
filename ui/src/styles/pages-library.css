@@ -1284,3 +1284,307 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ==========================================================================
+   N3 · 下载页（HMCL 式：页签第一层 + 游戏页「左版本列表 + 右就地安装配置」）
+   --------------------------------------------------------------------------
+   游戏页占满内容区高度：左侧版本清单自己滚，右侧配置卡可滚、dock 固定底部。
+   主操作只有一个（dock 里的「开始安装 / 启动」），同屏填充主按钮 ≤1。
+   ========================================================================== */
+
+.download-page.is-game {
+  overflow: hidden;
+}
+
+.download-page.is-game .ds-page-inner {
+  height: 100%;
+  min-height: 0;
+}
+
+.download-page.is-game .ds-page-body {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.download-game-layout {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(0, 1fr) 336px;
+  gap: var(--ds-card-gap);
+  height: 100%;
+  min-height: 0;
+}
+
+/* ---- 左：版本清单（卡内表格，自己滚） ---- */
+
+.download-game-versions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-3);
+  min-width: 0;
+  min-height: 0;
+  padding: var(--ds-space-4);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-card);
+  background: var(--ds-surface-1);
+  box-shadow: none;
+}
+
+.download-game-versions .ds-section-header {
+  margin-bottom: 0;
+}
+
+.download-game-versions .download-toolbar {
+  flex-wrap: wrap;
+}
+
+.download-game-versions .download-toolbar .content-search {
+  flex: 1 1 160px;
+  max-width: none;
+}
+
+.download-game-versions .library-meta {
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+/* 版本表不再按视口封顶：弹性占满左栏剩余高度，自己滚（窄栏下收列宽） */
+.download-game-versions .version-table {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+  border-bottom: 0;
+}
+
+.download-game-versions .version-table-head,
+.download-game-versions .version-table-row {
+  grid-template-columns: minmax(0, 1fr) 96px 84px 100px;
+  gap: var(--ds-space-2);
+  padding: var(--ds-space-2) var(--ds-space-2);
+}
+
+.download-game-versions .version-table-head {
+  background: var(--ds-surface-1);
+}
+
+/* 窄栏里的分级徽标：inline-block 才能让 text-overflow: ellipsis 真的生效
+   （inline-flex 的文本是匿名 flex item，长年代名会被从中间裁掉） */
+.download-game-versions .version-kind {
+  display: inline-block;
+  line-height: 18px;
+  vertical-align: middle;
+}
+
+/* 第二行读数：Java 标柱 + 说明文本（失传条目的介绍），挤在一行内截断 */
+.version-table-sub {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-1);
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.version-table-sub .version-java {
+  flex: 0 0 auto;
+}
+
+.version-table-sub .version-notes {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.version-table-row {
+  position: relative;
+  cursor: pointer;
+}
+
+.version-table-row.is-selected {
+  background: var(--ds-layer-3);
+}
+
+.version-table-row.is-selected::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 2px;
+  height: 20px;
+  border-radius: 0 2px 2px 0;
+  background: var(--ds-accent);
+  transform: translateY(-50%);
+}
+
+/* ---- 右：就地安装配置 ---- */
+
+.download-install {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-3);
+  min-width: 0;
+  min-height: 0;
+}
+
+/* 配置卡可滚：加载器选择器在 336 宽里会占几行，不让 dock 被顶出视口 */
+.download-install > .ds-card {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.download-install-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-3);
+  min-width: 0;
+}
+
+.download-install-version {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-2);
+  min-height: var(--ds-control-md);
+  padding: 0 var(--ds-space-2);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-control);
+  background: var(--ds-layer-2);
+}
+
+.download-install-version-id {
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-text-14);
+  font-weight: var(--ds-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  color: var(--ds-text);
+}
+
+.download-install-empty {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ds-space-2);
+  margin: 0;
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-12);
+  line-height: var(--ds-leading-body);
+}
+
+.download-install-hint {
+  margin: 0;
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-12);
+  line-height: var(--ds-leading-body);
+}
+
+.download-install-label {
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-12);
+  font-weight: var(--ds-weight-medium);
+}
+
+.download-install-loader {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-2);
+  min-width: 0;
+  padding-top: var(--ds-space-2);
+  border-top: 1px solid var(--ds-border-soft);
+}
+
+/* 窄栏里的加载器选择：单列排布，不横向溢出 */
+.download-install .loader-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.download-install .loader-option {
+  min-width: 0;
+}
+
+.download-install .loader-picker-head {
+  flex-wrap: wrap;
+  gap: var(--ds-space-2);
+}
+
+.download-install .chip-wrap {
+  flex-wrap: wrap;
+}
+
+/* 动作 dock：始终可见的「将安装什么 + 开始安装 / 启动」 */
+.download-install-dock {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: var(--ds-space-3);
+  padding: var(--ds-space-3) var(--ds-space-4);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-card);
+  background: var(--ds-surface-1);
+  box-shadow: none;
+}
+
+.download-install-summary {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.download-install-summary-title {
+  overflow: hidden;
+  color: var(--ds-text);
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-text-13);
+  font-weight: var(--ds-weight-medium);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.download-install-summary-sub {
+  overflow: hidden;
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-12);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.download-install-dock-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-space-2);
+}
+
+.download-install-dock-actions .btn-filled {
+  flex: 1 1 auto;
+}
+
+/* ---- 窄窗适配 ---- */
+
+@media (max-width: 1180px) {
+  .download-game-layout {
+    grid-template-columns: minmax(0, 1fr) 300px;
+  }
+
+  .download-game-versions .version-table-head,
+  .download-game-versions .version-table-row {
+    grid-template-columns: minmax(0, 1fr) 88px 76px 92px;
+  }
+}
+
+@media (max-width: 900px) {
+  .download-game-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+
+  .download-game-versions .version-table-head,
+  .download-game-versions .version-table-row {
+    grid-template-columns: minmax(0, 1fr) 84px 76px 92px;
+  }
+}

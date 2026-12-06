@@ -528,6 +528,21 @@ Rust 外壳（Tauri 2）──gRPC(tonic)──> Java 21 Core（无 UI）
 49. **断言要跟着设计一起演进，但不许悄悄删**：本轮 39 → 85 条，两条旧令牌断言按新系统重写，
     每条旧断言的去向都写进 `docs/design/REVIEW.md §6`。新增断言要能"保护规格"
     （圆角集合、字号集合、动效时长集合、间距 4 倍数、图标尺寸集合），而不是"保护像素"。
+50. **绝不要全局杀 `msedge`**。`Get-Process msedge | Stop-Process -Force` / `taskkill /f /im msedge.exe`
+    会把**用户正在用的 Edge**一起杀掉——我们的 headless Edge 与用户 Edge 进程名完全相同。
+    2026-12-06 实测事故：agent 在跑 ui-check 前执行了那句全局杀，19:34:19 瞬间杀掉用户 Edge
+    整棵进程树（24 个 msedge 一起消失），8 秒后 `explorer.exe → pwahelper.exe` 又把 Edge PWA
+    拉起来——用户看到的就是「标签页全部关闭、后台还有进程」，而 Windows 事件日志里
+    **没有任何 msedge 崩溃记录**（外部 TerminateProcess 不产生 WER），所以这不是 Edge 的 bug。
+    取证与时间线见 `docs/design/EDGE-STABILITY.md`。
+    **正确做法**：启动时记录自己创建的浏览器 PID 与 `--user-data-dir`；结束时只
+    `taskkill /PID <记录的PID> /T /F`（先发 `Browser.close` 让浏览器自己退）；`finally` 里删除
+    本次临时 profile（`%TEMP%\dendrite-check-*`），否则每次 60–70 MB 永久累积
+    （曾累计 218 个 / 33 GB 写满磁盘导致 ENOSPC）。手动清理用
+    `pwsh -File scripts/clean-edge-sessions.ps1`（默认 DryRun，只列本项目产生的；`-Force` 才执行）；
+    环境自检用 `pwsh -File scripts/check-dev-env.ps1`（C 盘 <5 GB 或 profile >2 GB 会告警）。
+    **不要**用 `taskkill /IM`、`Stop-Process -Name msedge`、`Get-Process msedge | Stop-Process -Force`
+    这类按名字全局匹配的命令，也不要为了"清端口"而杀浏览器。
 
 ---
 
@@ -685,6 +700,9 @@ Rust 外壳（Tauri 2）──gRPC(tonic)──> Java 21 Core（无 UI）
   本轮可复用目录：`%TEMP%\dendrite-core-smoke18176613860675775780`（含 1.20.1 / Fabric / Quilt / Forge 版本）。
 - 接手时只检查与当前测试有关的残留 `java.exe` / `javaw.exe`，核对命令行、PID 与所属目录后
   才决定是否停止；不要宽泛匹配并强杀用户游戏或其它任务。
+  同理：**绝不要全局杀 `msedge`**（会杀掉用户浏览器，见 §7 第 50 条）。只按
+  `--user-data-dir=%TEMP%\dendrite-*` 或自己记录的 PID 清理，工具是
+  `scripts/clean-edge-sessions.ps1`（默认 DryRun）与 `scripts/check-dev-env.ps1`（磁盘/TEMP 自检）。
 
 ---
 

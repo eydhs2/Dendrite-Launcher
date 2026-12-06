@@ -8,7 +8,6 @@ import {
   type JavaEnv,
 } from "../api";
 import { Icon } from "../icons";
-import { InstanceIcon } from "../InstanceIcon";
 import { navigate, type InstanceFocus } from "../nav";
 import {
   PHASE_ORDER,
@@ -19,7 +18,15 @@ import {
 } from "../state/launch";
 import { useStore } from "../state/store";
 import { Badge, Button, IconButton, useSnackbar } from "../ui";
-import { Card, EmptyState, LoadingState, PageShell, SectionHeader } from "../design";
+import {
+  Card,
+  EmptyState,
+  InstanceMark,
+  LoadingState,
+  PageShell,
+  SectionHeader,
+  instanceIsMissing,
+} from "../design";
 import { formatDateTime, t } from "../i18n";
 
 /**
@@ -167,9 +174,11 @@ export default function Home({
           <div className="home-launch-block">
             <LaunchZone
               instance={selectedInstance}
+              instances={instances}
               session={session}
               consoleOpen={consoleOpen}
               onOpenConsole={() => setConsoleOpen(true)}
+              onSwitch={(instanceId) => selectInstance(instanceId)}
             />
             <LaunchBanners session={session} onOpenConsole={() => setConsoleOpen(true)} />
             <QuickActions />
@@ -218,23 +227,58 @@ export default function Home({
 
 function LaunchZone({
   instance,
+  instances,
   session,
   consoleOpen,
   onOpenConsole,
+  onSwitch,
 }: {
   instance: Instance;
+  instances: Instance[];
   session: LaunchSession | null;
   consoleOpen: boolean;
   onOpenConsole: () => void;
+  onSwitch: (instanceId: string) => void;
 }) {
   const { start, stop } = useLaunch();
   const notify = useSnackbar();
   const java = useJavaRuntime(instance);
+  const [switchOpen, setSwitchOpen] = useState(false);
+  const [launchMenuOpen, setLaunchMenuOpen] = useState(false);
+  const switchRef = useRef<HTMLDivElement | null>(null);
+  const launchRef = useRef<HTMLSpanElement | null>(null);
+
+  // 两个浮层（实例切换 / 启动菜单）共用一个「点外面或 Esc 关闭」监听
+  useEffect(() => {
+    if (!switchOpen && !launchMenuOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (switchOpen && switchRef.current && !switchRef.current.contains(target)) {
+        setSwitchOpen(false);
+      }
+      if (launchMenuOpen && launchRef.current && !launchRef.current.contains(target)) {
+        setLaunchMenuOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setSwitchOpen(false);
+        setLaunchMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [switchOpen, launchMenuOpen]);
 
   const running = session?.running ?? instance.isRunning;
   const status: "running" | "missing" | "stopped" = running
     ? "running"
-    : instance.versionInstalled === false
+    : instance.versionInstalled === false || instance.availability === "missing"
       ? "missing"
       : "stopped";
 
@@ -245,27 +289,82 @@ function LaunchZone({
 
   const javaReadout = describeJava(instance, java);
 
+  /** 启动（打开日志面板：启动器在游戏旁边挂着时，日志就是主界面）。 */
   const launch = () => {
+    setLaunchMenuOpen(false);
+    if (status === "missing") {
+      notify(t("home.launchBlockedMissing"), "error");
+      return;
+    }
     onOpenConsole();
+    void start(instance.instanceId).catch(() => notify(t("home.launchFailedSeeTheGame"), "error"));
+  };
+
+  /** 快速启动：不主动展开日志面板，直接拉起游戏。 */
+  const quickLaunch = () => {
+    setLaunchMenuOpen(false);
+    if (status === "missing") {
+      notify(t("home.launchBlockedMissing"), "error");
+      return;
+    }
     void start(instance.instanceId).catch(() => notify(t("home.launchFailedSeeTheGame"), "error"));
   };
 
   return (
     <Card as="section" className="home-launch">
       <div className="home-launch-head">
-        <InstanceIcon
-          loader={instance.loader}
-          gameVersion={instance.gameVersion}
-          iconDataUrl={instance.iconDataUrl}
-          defaultIconKey={instance.defaultIconKey}
-          seed={instance.instanceId}
-          size={40}
-        />
+        <InstanceMark instance={instance} size={64} />
 
         <div className="home-launch-id">
-          <h2 className="home-instance-name" title={instance.name}>
-            {instance.name}
-          </h2>
+          <div className="home-switch" ref={switchRef}>
+            <button
+              type="button"
+              className="home-inst-pick home-switch-trigger"
+              aria-haspopup="menu"
+              aria-expanded={switchOpen}
+              title={t("home.switchInstanceHint")}
+              onClick={() => setSwitchOpen((open) => !open)}
+            >
+              <span className="home-instance-name" title={instance.name}>
+                {instance.name}
+              </span>
+              <Icon name="chevronDown" size={16} />
+            </button>
+
+            {switchOpen && (
+              <div className="home-switch-menu" role="menu" aria-label={t("home.switchInstance")}>
+                {instances.length <= 1 ? (
+                  <div className="home-switch-empty">{t("home.noOtherInstances")}</div>
+                ) : (
+                  instances.map((item) => {
+                    const current = item.instanceId === instance.instanceId;
+                    return (
+                      <button
+                        key={item.instanceId}
+                        type="button"
+                        role="menuitem"
+                        className={`home-switch-item${current ? " is-current" : ""}`}
+                        aria-label={t("home.switchToInstance", { name: item.name })}
+                        onClick={() => {
+                          setSwitchOpen(false);
+                          if (!current) onSwitch(item.instanceId);
+                        }}
+                      >
+                        <InstanceMark instance={item} size={20} />
+                        <span className="home-switch-name">{item.name}</span>
+                        <span className="home-switch-meta tabular">
+                          {item.gameVersion}
+                          {item.loader !== "vanilla" ? ` · ${loaderLabel(item.loader)}` : ""}
+                        </span>
+                        {current && <Icon name="check" size={14} />}
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            )}
+          </div>
+
           <div className="home-instance-sub">
             <span className="tabular">{instance.gameVersion}</span>
             <span className="home-sub-sep" aria-hidden="true" />
@@ -280,28 +379,68 @@ function LaunchZone({
             )}
             <span className="home-sub-sep" aria-hidden="true" />
             <span>{instance.isolated ? t("home.isolated") : t("home.sharedDir")}</span>
+            <span className="home-sub-sep" aria-hidden="true" />
+            <span className="tabular">
+              {instance.lastPlayedAtMs > 0
+                ? formatRelativeTime(instance.lastPlayedAtMs)
+                : t("home.neverPlayed")}
+            </span>
           </div>
         </div>
 
         <span className={`home-status home-status-${status}`}>
           <span className="home-status-dot" aria-hidden="true" />
-          {status === "running" ? t("home.running") : status === "missing" ? t("home.versionMissing") : t("home.stopped")}
+          {status === "running"
+            ? t("home.running")
+            : status === "missing"
+              ? t("home.versionMissing")
+              : t("home.stopped")}
         </span>
 
         <div className="home-launch-actions">
           {running ? (
             <Button
               variant="danger"
-              className="launch-btn"
+              className="launch-btn is-large"
               icon="stop"
               onClick={() => void stop(instance.instanceId)}
             >
               {t("home.stopGame")}
             </Button>
           ) : (
-            <Button variant="filled" className="launch-btn" icon="play" onClick={launch}>
-              {t("home.launchGame")}
-            </Button>
+            <span className="home-launch-wrap" ref={launchRef}>
+              <Button
+                variant="filled"
+                className="launch-btn is-large"
+                icon="play"
+                onClick={launch}
+                onContextMenu={(event) => {
+                  // 右键 = 启动/快速启动菜单（HMCL 习惯：主操作只有一个，变体收进右键）
+                  event.preventDefault();
+                  setLaunchMenuOpen((open) => !open);
+                }}
+              >
+                {t("home.launchGame")}
+              </Button>
+              {launchMenuOpen && (
+                <div className="home-launch-menu" role="menu" aria-label={t("home.launchMenu")}>
+                  <button type="button" role="menuitem" className="inst-menu-item" onClick={launch}>
+                    <Icon name="play" size={16} />
+                    {t("home.launchNow")}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="inst-menu-item"
+                    title={t("home.quickLaunchHint")}
+                    onClick={quickLaunch}
+                  >
+                    <Icon name="zap" size={16} />
+                    {t("home.quickLaunch")}
+                  </button>
+                </div>
+              )}
+            </span>
           )}
           <IconButton
             icon="terminal"
@@ -336,7 +475,11 @@ function LaunchZone({
           <dt>{t("home.lastPlayed")}</dt>
           <dd
             className={`tabular${instance.lastPlayedAtMs <= 0 ? " is-muted" : ""}`}
-            title={instance.lastPlayedAtMs > 0 ? formatDateTime(instance.lastPlayedAtMs) : t("home.neverPlayed")}
+            title={
+              instance.lastPlayedAtMs > 0
+                ? formatDateTime(instance.lastPlayedAtMs)
+                : t("home.neverPlayed")
+            }
           >
             {formatRelativeTime(instance.lastPlayedAtMs)}
           </dd>
@@ -591,14 +734,7 @@ function RecentInstances({
                 }
               }}
             >
-              <InstanceIcon
-                loader={instance.loader}
-                gameVersion={instance.gameVersion}
-                iconDataUrl={instance.iconDataUrl}
-                defaultIconKey={instance.defaultIconKey}
-                seed={instance.instanceId}
-                size={20}
-              />
+              <InstanceMark instance={instance} size={20} />
               <span className="home-inst-name" title={instance.name}>
                 {instance.name}
               </span>
@@ -609,11 +745,10 @@ function RecentInstances({
               <span className="home-inst-time tabular">
                 {instance.isRunning ? t("home.running") : formatRelativeTime(instance.lastPlayedAtMs)}
               </span>
-              {current && (
-                <span className="home-inst-mark" aria-hidden="true">
-                  {t("home.current")}
-                </span>
-              )}
+              {/* 固定槽位：非当前行也占位，否则行内动作会错位到「当前」列 */}
+              <span className="home-inst-mark" aria-hidden={!current}>
+                {current ? t("home.current") : ""}
+              </span>
               <span className="home-inst-actions">
                 {instance.isRunning ? (
                   <IconButton
@@ -628,8 +763,13 @@ function RecentInstances({
                 ) : (
                   <IconButton
                     icon="play"
-                    label={t("home.launch", { name: instance.name })}
+                    label={
+                      instanceIsMissing(instance)
+                        ? t("home.launchBlockedMissing")
+                        : t("home.launch", { name: instance.name })
+                    }
                     size={16}
+                    disabled={instanceIsMissing(instance)}
                     onClick={(event) => {
                       event.stopPropagation();
                       onLaunch(instance);

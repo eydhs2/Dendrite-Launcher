@@ -65,7 +65,36 @@ interface FakeInstance {
   iconPath?: string;
   iconDataUrl?: string;
   defaultIconKey?: string;
+  // -------------------------------------------------------------------------
+  //  扫描优先 / 清单叠加（P0-B · task-21 契约；与 InstanceDto 同名可选字段）
+  //
+  //  浏览器预览里这些字段让实例页能真实演示：图标来源（version = 画色块）、
+  //  纯扫描条目（hasOverlay=false，改设置时懒建叠加层）、缺失条目、来源目录诊断。
+  // -------------------------------------------------------------------------
+  versionId?: string;
+  availability?: "available" | "missing";
+  iconSource?: "userCustom" | "directory" | "loader" | "version";
+  hasOverlay?: boolean;
+  sourceDir?: string;
+  manifestPath?: string;
+  manifestIsConventional?: boolean;
+  hasPrimaryJar?: boolean;
+  mainClass?: string;
+  lastModifiedMs?: number;
+  isClassic?: boolean;
+  hasOptifine?: boolean;
+  /**
+   * 预览垫片内部字段：该条目属于哪个游戏目录。
+   *
+   * 真实 Core 的 ListInstances 只返回「当前生效的游戏目录」里的条目；
+   * 浏览器预览要在两个目录之间切换看列表变化，只能由垫片自己过滤。
+   */
+  gameDirectory?: string;
 }
+
+/** 预览里的两个游戏目录（必须与 fakeGameDirectories 的 path 一致）。 */
+const ACTIVE_GAME_DIR = "C:\\Users\\预览\\AppData\\Roaming\\.minecraft";
+const MODPACK_GAME_DIR = "D:\\Games\\MC-Modpacks";
 
 const fakeInstances: FakeInstance[] = [
   {
@@ -89,6 +118,19 @@ const fakeInstances: FakeInstance[] = [
     extraJvmArgs: [],
     extraGameArgs: [],
     createdAtMs: now - 120 * 86400000,
+    versionId: "1.20.1-fabric",
+    availability: "available",
+    iconSource: "userCustom",
+    hasOverlay: true,
+    sourceDir: `${ACTIVE_GAME_DIR}\\versions\\1.20.1-fabric`,
+    manifestPath: `${ACTIVE_GAME_DIR}\\versions\\1.20.1-fabric\\1.20.1-fabric.json`,
+    manifestIsConventional: true,
+    hasPrimaryJar: true,
+    mainClass: "net.fabricmc.loader.impl.launch.knot.KnotClient",
+    lastModifiedMs: now - 30 * 86400000,
+    isClassic: false,
+    hasOptifine: false,
+    gameDirectory: ACTIVE_GAME_DIR,
   },
   {
     instanceId: "inst-vanilla-1214",
@@ -96,7 +138,7 @@ const fakeInstances: FakeInstance[] = [
     gameVersion: "1.21.4",
     loader: "vanilla",
     loaderVersion: "",
-    isolated: true,
+    isolated: false,
     minecraftDir: "C:\\Users\\demo\\AppData\\Roaming\\.minecraft\\versions\\1.21.4",
     javaPath: "",
     maxMemoryMb: 4096,
@@ -111,6 +153,20 @@ const fakeInstances: FakeInstance[] = [
     extraJvmArgs: [],
     extraGameArgs: [],
     createdAtMs: now - 30 * 86400000,
+    versionId: "1.21.4",
+    availability: "available",
+    // 扫描优先：版本目录里没有图标文件、加载器也没有官方图形 → 如实画「版本色块」
+    iconSource: "version",
+    hasOverlay: false,
+    sourceDir: `${ACTIVE_GAME_DIR}\\versions\\1.21.4`,
+    manifestPath: `${ACTIVE_GAME_DIR}\\versions\\1.21.4\\1.21.4.json`,
+    manifestIsConventional: true,
+    hasPrimaryJar: true,
+    mainClass: "net.minecraft.client.main.Main",
+    lastModifiedMs: now - 90 * 86400000,
+    isClassic: false,
+    hasOptifine: false,
+    gameDirectory: ACTIVE_GAME_DIR,
   },
   {
     instanceId: "inst-vanilla-820",
@@ -133,15 +189,174 @@ const fakeInstances: FakeInstance[] = [
     extraJvmArgs: [],
     extraGameArgs: [],
     createdAtMs: now - 400 * 86400000,
+    versionId: "1.8.9-forge-11.15.1.2318",
+    availability: "available",
+    iconSource: "loader",
+    hasOverlay: true,
+    sourceDir: `${ACTIVE_GAME_DIR}\\versions\\1.8.9-forge-11.15.1.2318`,
+    // 识别契约：清单回退规则找到的其它 json —— UI 可显示「清单名不规范」诊断
+    manifestPath: `${ACTIVE_GAME_DIR}\\versions\\1.8.9-forge-11.15.1.2318\\1.8.9-forge.json`,
+    manifestIsConventional: false,
+    hasPrimaryJar: true,
+    mainClass: "net.minecraftforge.fml.relauncher.ServerLaunchWrapper",
+    lastModifiedMs: now - 300 * 86400000,
+    isClassic: false,
+    hasOptifine: true,
+    gameDirectory: ACTIVE_GAME_DIR,
+  },
+  {
+    instanceId: "inst-scan-1122",
+    name: "1.12.2 机械时代（扫描）",
+    gameVersion: "1.12.2",
+    loader: "vanilla",
+    loaderVersion: "",
+    isolated: false,
+    minecraftDir: "C:\\Users\\demo\\AppData\\Roaming\\.minecraft\\versions\\1.12.2",
+    javaPath: "",
+    maxMemoryMb: 4096,
+    minMemoryMb: 1024,
+    windowWidth: 854,
+    windowHeight: 480,
+    modCount: 0,
+    isRunning: false,
+    lastPlayedAtMs: 0,
+    totalPlayTimeMs: 0,
+    notes: "",
+    extraJvmArgs: [],
+    extraGameArgs: [],
+    createdAtMs: 0,
+    versionId: "1.12.2",
+    availability: "available",
+    // 纯扫描条目：没有叠加层、没有真图标 → 版本色块；改设置时 Core 会懒建叠加层
+    iconSource: "version",
+    hasOverlay: false,
+    sourceDir: `${ACTIVE_GAME_DIR}\\versions\\1.12.2`,
+    manifestPath: `${ACTIVE_GAME_DIR}\\versions\\1.12.2\\1.12.2.json`,
+    manifestIsConventional: true,
+    hasPrimaryJar: true,
+    mainClass: "net.minecraft.launchwrapper.Launch",
+    lastModifiedMs: now - 700 * 86400000,
+    isClassic: false,
+    hasOptifine: false,
+    gameDirectory: ACTIVE_GAME_DIR,
+  },
+  {
+    instanceId: "inst-missing-1165",
+    name: "1.16.5 老整合包（配置）",
+    gameVersion: "1.16.5",
+    loader: "forge",
+    loaderVersion: "36.2.39",
+    isolated: true,
+    minecraftDir: "C:\\Users\\demo\\AppData\\Roaming\\.minecraft\\versions\\1.16.5-oldpack",
+    javaPath: "",
+    maxMemoryMb: 6144,
+    minMemoryMb: 1024,
+    windowWidth: 1280,
+    windowHeight: 720,
+    modCount: 0,
+    isRunning: false,
+    lastPlayedAtMs: 0,
+    totalPlayTimeMs: 0,
+    notes: "版本目录被删掉了，配置还在",
+    extraJvmArgs: [],
+    extraGameArgs: [],
+    createdAtMs: now - 200 * 86400000,
+    versionId: "1.16.5-oldpack",
+    // 叠加层引用的版本已被删除 → 列表显示「缺失」并允许移除配置
+    availability: "missing",
+    iconSource: "version",
+    hasOverlay: true,
+    sourceDir: `${ACTIVE_GAME_DIR}\\versions\\1.16.5-oldpack`,
+    manifestPath: "",
+    manifestIsConventional: false,
+    hasPrimaryJar: false,
+    mainClass: "",
+    lastModifiedMs: 0,
+    isClassic: false,
+    hasOptifine: false,
+    gameDirectory: ACTIVE_GAME_DIR,
+  },
+  {
+    instanceId: "inst-atm10-1201",
+    name: "ATM10 · All the Mods 10",
+    gameVersion: "1.20.1",
+    loader: "neoforge",
+    loaderVersion: "21.1.80",
+    isolated: true,
+    minecraftDir: "D:\\Games\\MC-Modpacks\\instances\\ATM10\\.minecraft",
+    javaPath: "",
+    maxMemoryMb: 8192,
+    minMemoryMb: 2048,
+    windowWidth: 1280,
+    windowHeight: 720,
+    modCount: 412,
+    isRunning: false,
+    lastPlayedAtMs: now - 6 * 3600000,
+    totalPlayTimeMs: 12 * 3600000,
+    notes: "",
+    extraJvmArgs: [],
+    extraGameArgs: [],
+    createdAtMs: now - 60 * 86400000,
+    versionId: "1.20.1-neoforge-21.1.80",
+    availability: "available",
+    iconSource: "version",
+    hasOverlay: true,
+    sourceDir: `${MODPACK_GAME_DIR}\\versions\\1.20.1-neoforge-21.1.80`,
+    manifestPath: `${MODPACK_GAME_DIR}\\versions\\1.20.1-neoforge-21.1.80\\1.20.1-neoforge-21.1.80.json`,
+    manifestIsConventional: true,
+    hasPrimaryJar: true,
+    mainClass: "cpw.mods.bootstraplauncher.BootstrapLauncher",
+    lastModifiedMs: now - 10 * 86400000,
+    isClassic: false,
+    hasOptifine: false,
+    gameDirectory: MODPACK_GAME_DIR,
+  },
+  {
+    instanceId: "inst-create-1201",
+    name: "Create 机械生存",
+    gameVersion: "1.20.1",
+    loader: "forge",
+    loaderVersion: "47.2.0",
+    isolated: false,
+    minecraftDir: "D:\\Games\\MC-Modpacks\\versions\\1.20.1-forge-47.2.0",
+    javaPath: "",
+    maxMemoryMb: 6144,
+    minMemoryMb: 1024,
+    windowWidth: 1280,
+    windowHeight: 720,
+    modCount: 86,
+    isRunning: false,
+    lastPlayedAtMs: 0,
+    totalPlayTimeMs: 3 * 3600000,
+    notes: "",
+    extraJvmArgs: [],
+    extraGameArgs: [],
+    createdAtMs: 0,
+    versionId: "1.20.1-forge-47.2.0",
+    availability: "available",
+    iconSource: "version",
+    hasOverlay: false,
+    sourceDir: `${MODPACK_GAME_DIR}\\versions\\1.20.1-forge-47.2.0`,
+    manifestPath: `${MODPACK_GAME_DIR}\\versions\\1.20.1-forge-47.2.0\\1.20.1-forge-47.2.0.json`,
+    manifestIsConventional: true,
+    hasPrimaryJar: true,
+    mainClass: "net.minecraftforge.fml.relauncher.ServerLaunchWrapper",
+    lastModifiedMs: now - 45 * 86400000,
+    isClassic: false,
+    hasOptifine: false,
+    gameDirectory: MODPACK_GAME_DIR,
   },
 ];
 
-// 只用于浏览器演示：同一PNG Base64字段形态，真实Tauri由Core gRPC填充。
+// 只用于浏览器演示：同一 PNG Base64 字段形态，真实 Tauri 由 Core gRPC 填充。
+// 有真实图标的条目才填 iconDataUrl；iconSource=version 的条目没有真图，
+// 实例页必须画「版本色块 + 首字母」（不能拿 grass 冒充真实图标）。
 for (const instance of fakeInstances) {
   instance.iconPath = "";
   instance.defaultIconKey = instance.loader === "vanilla" ? "grass" : instance.loader;
-  instance.iconDataUrl = instance.loader === "fabric" ? fabricIcon :
-    instance.loader === "forge" ? forgeIcon : grassIcon;
+  if (instance.iconSource === "userCustom") instance.iconDataUrl = fabricIcon;
+  else if (instance.iconSource === "loader") instance.iconDataUrl = forgeIcon;
+  else if (instance.iconSource === "directory") instance.iconDataUrl = grassIcon;
 }
 
 const fakeAccounts = [
@@ -198,29 +413,187 @@ let fakeGameDirectories: {
   versionCount: number;
 }[] = [
   {
-    path: "C:\\Users\\预览\\AppData\\Roaming\\.minecraft",
+    path: ACTIVE_GAME_DIR,
     isActive: true,
     isPlatformDefault: true,
     exists: true,
-    versionCount: 75,
+    versionCount: 4,
   },
   {
-    path: "D:\\Games\\MC-Modpacks",
+    path: MODPACK_GAME_DIR,
     isActive: false,
     isPlatformDefault: false,
     exists: true,
-    versionCount: 6,
+    versionCount: 2,
   },
 ];
 
 function fakeDirectoryList() {
   const active = fakeGameDirectories.find((dir) => dir.isActive);
   return {
-    directories: fakeGameDirectories.map((dir) => ({ ...dir })),
+    // versionCount 按当前演示实例数刷新：切目录后侧栏读数与列表一致，不写死旧数字
+    directories: fakeGameDirectories.map((dir) => ({
+      ...dir,
+      versionCount: fakeInstances.filter(
+        (instance) =>
+          (instance.gameDirectory ?? ACTIVE_GAME_DIR) === dir.path &&
+          instance.availability !== "missing",
+      ).length,
+    })),
     activePath: active?.path ?? "",
     restartRequired: false,
   };
 }
+
+/**
+ * 识别问题演示数据（ListInstanceScanIssues）。
+ *
+ * 按游戏目录分开：切到「整合包」目录后问题列表也要跟着变，否则「识别问题」
+ * 徽标看起来像个假数字。kind 覆盖阻断/非阻断两类，UI 负责本地化 kind、
+ * message 直接展示、detail 放「查看原因」。
+ */
+function fakeScanIssues(gameDirectory: string) {
+  if (gameDirectory === MODPACK_GAME_DIR) {
+    return [
+      {
+        directoryPath: `${MODPACK_GAME_DIR}\\versions\\broken-pack`,
+        directoryId: "broken-pack",
+        manifestPath: `${MODPACK_GAME_DIR}\\versions\\broken-pack\\broken-pack.json`,
+        kind: "malformedManifest",
+        message: "版本清单 JSON 无法解析：broken-pack.json（第 7 行缺少逗号）",
+        detail: "com.google.gson.stream.MalformedJsonException: Expected ',' at line 7 column 18",
+        blocking: true,
+      },
+      {
+        directoryPath: `${MODPACK_GAME_DIR}\\versions\\half-installed`,
+        directoryId: "half-installed",
+        manifestPath: "",
+        kind: "noManifest",
+        message: "目录里没有版本清单（缺少 half-installed.json）：下载中断留下的半装目录",
+        detail: "expected half-installed.json, found: libraries/ assets/",
+        blocking: true,
+      },
+    ];
+  }
+  return [
+    {
+      directoryPath: `${ACTIVE_GAME_DIR}\\versions\\broken-json`,
+      directoryId: "broken-json",
+      manifestPath: `${ACTIVE_GAME_DIR}\\versions\\broken-json\\broken-json.json`,
+      kind: "malformedManifest",
+      message: "版本清单 JSON 无法解析：broken-json.json",
+      detail: "com.google.gson.stream.MalformedJsonException: Unexpected end of input at line 1 column 42",
+      blocking: true,
+    },
+    {
+      directoryPath: `${ACTIVE_GAME_DIR}\\versions\\empty-dir`,
+      directoryId: "empty-dir",
+      manifestPath: "",
+      kind: "emptyDirectory",
+      message: "空版本目录：里面没有清单，也没有 bin/minecraft.jar",
+      detail: "",
+      blocking: true,
+    },
+    {
+      directoryPath: `${ACTIVE_GAME_DIR}\\versions\\not-json`,
+      directoryId: "not-json",
+      manifestPath: "",
+      kind: "noManifest",
+      message: "目录里没有版本清单（缺少 not-json.json）",
+      detail: "checked: not-json.json, *.json (0 candidates)",
+      blocking: true,
+    },
+    {
+      directoryPath: `${ACTIVE_GAME_DIR}\\versions\\missing-jar`,
+      directoryId: "missing-jar",
+      manifestPath: `${ACTIVE_GAME_DIR}\\versions\\missing-jar\\missing-jar.json`,
+      kind: "missingPrimaryJar",
+      message: "缺少主 jar：missing-jar.jar（清单同名 sibling 不存在）",
+      detail: "resolved primary jar: versions/missing-jar/missing-jar.jar (not found)",
+      blocking: false,
+    },
+    {
+      directoryPath: `${ACTIVE_GAME_DIR}\\versions\\broken-chain`,
+      directoryId: "broken-chain",
+      manifestPath: `${ACTIVE_GAME_DIR}\\versions\\broken-chain\\broken-chain.json`,
+      kind: "missingParent",
+      message: "inheritsFrom 指向的版本不存在：9.9.9（半装或父版本被删）",
+      detail: "inheritsFrom=9.9.9, parent manifest not found",
+      blocking: false,
+    },
+  ];
+}
+
+function fakeScanStats(gameDirectory: string) {
+  const visible = fakeInstances.filter(
+    (instance) =>
+      (instance.gameDirectory ?? ACTIVE_GAME_DIR) === gameDirectory &&
+      instance.availability !== "missing",
+  ).length;
+  return {
+    gameDirectory,
+    scannedDirectories: visible + 5,
+    cacheHits: visible + 3,
+    failedDirectories: 3,
+    elapsedMs: 287,
+    scannedAtMs: Date.now(),
+    incremental: true,
+    classicInstances: 0,
+  };
+}
+
+/**
+ * `?instances=1000`：生成大量扫描条目，用来验证实例列表虚拟化。
+ *
+ * 生成的是「纯扫描条目」（hasOverlay=false、iconSource=version）：
+ * 列 1000 条时每行都画版本色块 + 首字母，正好覆盖最坏渲染路径。
+ */
+function fakeManyInstances(count: number, gameDirectory: string): FakeInstance[] {
+  const loaders = ["vanilla", "fabric", "forge", "neoforge", "quilt"];
+  const versions = ["1.21.4", "1.20.1", "1.19.4", "1.18.2", "1.16.5", "1.12.2", "1.8.9"];
+  const created = Date.now();
+  return Array.from({ length: count }, (_, index) => {
+    const loader = loaders[index % loaders.length];
+    const version = versions[index % versions.length];
+    const versionId = `${version}-${loader}-${index + 1}`;
+    return {
+      instanceId: `inst-bulk-${index + 1}`,
+      name: `${version} ${loader} #${index + 1}`,
+      gameVersion: version,
+      loader,
+      loaderVersion: loader === "vanilla" ? "" : `0.${(index % 20) + 1}.0`,
+      isolated: false,
+      minecraftDir: `${gameDirectory}\\versions\\${versionId}`,
+      javaPath: "",
+      maxMemoryMb: 4096,
+      minMemoryMb: 1024,
+      windowWidth: 854,
+      windowHeight: 480,
+      modCount: 0,
+      isRunning: false,
+      lastPlayedAtMs: 0,
+      totalPlayTimeMs: 0,
+      notes: "",
+      extraJvmArgs: [],
+      extraGameArgs: [],
+      createdAtMs: 0,
+      versionId,
+      availability: "available" as const,
+      iconSource: "version" as const,
+      hasOverlay: false,
+      sourceDir: `${gameDirectory}\\versions\\${versionId}`,
+      manifestPath: `${gameDirectory}\\versions\\${versionId}\\${versionId}.json`,
+      manifestIsConventional: true,
+      hasPrimaryJar: true,
+      mainClass: "net.minecraft.client.main.Main",
+      lastModifiedMs: created - index * 3600000,
+      isClassic: false,
+      hasOptifine: false,
+      gameDirectory,
+    };
+  });
+}
+
 /** 设置页代理：演示一个"配置里已有本地代理"的常见形态。 */
 let fakeHttpProxy = "http://127.0.0.1:7890";
 
@@ -441,6 +814,39 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
       };
       window.setTimeout(openAccountMenu, 300);
     }
+    /*
+     * N2/N3/N4 截图联调（等价用户手动操作，真实交互仍由页面自己处理）：
+     *   ?scanDrawer=1  打开「识别问题」抽屉
+     *   ?instMenu=1    在第一条实例行上派发右键（行内上下文菜单）
+     *   ?launchMenu=1  在主页大启动按钮上派发右键（启动/快速启动菜单）
+     *   ?homeSwitch=1  打开主页「当前实例」切换弹层
+     */
+    const dispatchOn = (selector: string, eventName: "click" | "contextmenu", delay = 320) => {
+      let attempts = 0;
+      const run = () => {
+        attempts += 1;
+        const target = document.querySelector<HTMLElement>(selector);
+        if (target) {
+          const rect = target.getBoundingClientRect();
+          target.dispatchEvent(
+            new MouseEvent(eventName, {
+              bubbles: true,
+              cancelable: true,
+              button: eventName === "contextmenu" ? 2 : 0,
+              clientX: Math.round(rect.left + rect.width / 2),
+              clientY: Math.round(rect.top + rect.height / 2),
+            }),
+          );
+          return;
+        }
+        if (attempts < 40) window.setTimeout(run, 100);
+      };
+      window.setTimeout(run, delay);
+    };
+    if (params.get("scanDrawer") === "1") dispatchOn("[data-scan-issues-button]", "click");
+    if (params.get("instMenu") === "1") dispatchOn(".instance-card", "contextmenu");
+    if (params.get("launchMenu") === "1") dispatchOn(".launch-btn", "contextmenu");
+    if (params.get("homeSwitch") === "1") dispatchOn(".home-switch-trigger", "click");
     /*
      * 截图/预览用：?onboarding=done 视为「已完成首次引导」。
      *
@@ -757,12 +1163,32 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
             note: index === 0 ? "稳定版" : "",
           }));
         }
-        case "list_instances":
-          return fakeInstances.map((instance) => ({ ...instance }));
+        case "list_instances": {
+          const params = new URLSearchParams(window.location.search);
+          const activeDir = fakeGameDirectories.find((dir) => dir.isActive)?.path ?? ACTIVE_GAME_DIR;
+          // 真实 Core 只返回「当前生效的游戏目录」里的条目；预览垫片同样过滤
+          const list = fakeInstances.filter(
+            (instance) => (instance.gameDirectory ?? ACTIVE_GAME_DIR) === activeDir,
+          );
+          // ?instances=0 → 空态；?instances=1000 → 虚拟化压测（含基础条目）
+          const requested = params.get("instances");
+          if (requested === "0") return [];
+          const bulk = Number(requested ?? "");
+          const base = list.map(({ gameDirectory: _dir, ...instance }) => ({ ...instance }));
+          if (!Number.isFinite(bulk) || bulk <= 0) return base;
+          return [...base, ...fakeManyInstances(bulk, activeDir)];
+        }
         case "get_instance": {
           const instance = fakeInstances.find((item) => item.instanceId === args.instanceId);
           if (!instance) throw new Error("实例不存在（浏览器演示数据）");
           return { ...instance };
+        }
+        case "list_instance_scan_issues": {
+          const activeDir = fakeGameDirectories.find((dir) => dir.isActive)?.path ?? ACTIVE_GAME_DIR;
+          return {
+            problems: fakeScanIssues(activeDir),
+            stats: fakeScanStats(activeDir),
+          };
         }
         case "update_instance": {
           const instance = fakeInstances.find((item) => item.instanceId === args.instanceId);
@@ -779,18 +1205,25 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
           if (typeof args.notes === "string") instance.notes = args.notes;
           if (Array.isArray(args.extraJvmArgs)) instance.extraJvmArgs = args.extraJvmArgs.map(String);
           if (Array.isArray(args.extraGameArgs)) instance.extraGameArgs = args.extraGameArgs.map(String);
+          // 纯扫描条目：Core 在第一次 UpdateInstance 时**懒建叠加层**，
+          // 之后 hasOverlay=true（浏览器预览同样切换，抽屉里的入口随之变化）
+          if (instance.hasOverlay === false) instance.hasOverlay = true;
           return { ...instance };
         }
         case "create_instance": {
           const id = `inst-new-${Date.now()}`;
+          const activeDir = fakeGameDirectories.find((dir) => dir.isActive)?.path ?? ACTIVE_GAME_DIR;
+          const versionId = String(args.gameVersion ?? "1.21.4");
           const instance: FakeInstance = {
             instanceId: id,
             name: String(args.name ?? "新实例"),
             gameVersion: String(args.gameVersion ?? "1.21.4"),
             loader: "vanilla",
             loaderVersion: "",
-            isolated: true,
-            minecraftDir: `C:\\Users\\demo\\AppData\\Roaming\\.minecraft\\versions\\${args.gameVersion}`,
+            // 「转为独立实例」= create_instance(..., { isolation: true })；
+            // 不传时跟随新实例默认值（预览里默认 isolated）
+            isolated: args.isolation === undefined ? true : Boolean(args.isolation),
+            minecraftDir: `${activeDir}\\versions\\${versionId}`,
             javaPath: "",
             maxMemoryMb: Number(args.maxMemoryMb ?? 4096),
             minMemoryMb: 1024,
@@ -804,11 +1237,32 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
             extraJvmArgs: [],
             extraGameArgs: [],
             createdAtMs: Date.now(),
+            versionId,
+            availability: "available",
+            iconSource: "version",
+            hasOverlay: true,
+            sourceDir: `${activeDir}\\versions\\${versionId}`,
+            manifestPath: `${activeDir}\\versions\\${versionId}\\${versionId}.json`,
+            manifestIsConventional: true,
+            hasPrimaryJar: true,
+            mainClass: "net.minecraft.client.main.Main",
+            lastModifiedMs: Date.now(),
+            isClassic: false,
+            hasOptifine: false,
+            gameDirectory: activeDir,
           };
           fakeInstances.unshift(instance);
           return { ...instance };
         }
         case "delete_instance": {
+          const instance = fakeInstances.find((item) => item.instanceId === args.instanceId);
+          // 与 Core 契约一致：纯扫描条目没有叠加层，明确拒绝（绝不动磁盘）
+          if (instance && instance.hasOverlay === false) {
+            return {
+              deleted: false,
+              reason: "这是扫描到的版本目录，没有可删除的配置；删除磁盘文件请手动处理",
+            };
+          }
           const index = fakeInstances.findIndex((item) => item.instanceId === args.instanceId);
           if (index >= 0) fakeInstances.splice(index, 1);
           return { deleted: true, reason: "" };
@@ -821,6 +1275,9 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
             instanceId: `inst-clone-${Date.now()}`,
             name: String(args.newName ?? `${source.name} 副本`),
             isRunning: false,
+            availability: "available",
+            hasOverlay: true,
+            iconSource: source.iconSource === "version" ? "version" : source.iconSource,
           };
           fakeInstances.unshift(clone);
           return { ...clone };

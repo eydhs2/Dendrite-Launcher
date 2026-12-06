@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
+  createInstance,
   formatBytes,
+  getInstanceDefaults,
+  installGame,
+  installLoader,
   installMod,
   installModpack,
+  invalidateInstallCaches,
   listGameVersions,
   listModVersions,
   loadGameVersions,
@@ -21,11 +26,21 @@ import {
   type SearchModsResult,
 } from "../api";
 import { Icon, type IconName } from "../icons";
-import { navigate } from "../nav";
+import { LoaderPicker } from "../LoaderPicker";
 import { INSTALL_VERSION_KEY } from "./InstallGame";
+import { useLaunch } from "../state/launch";
 import { useStore } from "../state/store";
-import { Button, IconButton, Segmented, Select, useDialog, useSnackbar } from "../ui";
 import {
+  Button,
+  IconButton,
+  Segmented,
+  Select,
+  TextField,
+  useDialog,
+  useSnackbar,
+} from "../ui";
+import {
+  Card,
   EmptyState,
   ErrorState,
   LoadingState,
@@ -36,24 +51,28 @@ import { useInstallRunner } from "./InstallDialog";
 import { formatDate, formatNumber, t, type MessageKey } from "../i18n";
 
 /**
- * 资源下载（对应 HMCL 下载页，页面结构按「石墨仪器」重排）：
- *   游戏版本 → 版本清单（40 行等宽读数）+ 考古视图（分级图例 + 失传条目）
- *   模组 / 整合包 / 材质包 / 光影 → 左侧筛选卡 + 右侧内容卡片网格 + 详情弹窗
+ * 资源下载（HMCL 式：页签在第一层，游戏页 = 左版本列表 + 右就地安装配置）。
  *
- * 设计约束（见 /DESIGN.md「页面巡检清单」）：
- *   - 页面骨架只用 PageShell（唯一 h1），本页不自写标题字号与页面 padding；
- *   - 版本表行内只用文本按钮「安装」——主按钮只出现在详情弹窗（一个）；
- *   - 版本号 / 日期 / 大小 / 下载量全部等宽（tabular-nums）。
+ * 结构：
+ *   页签：游戏 / 模组 / 整合包 / 资源包（世界与光影后置；本轮只做 4 个）
+ *   游戏：左侧版本列表（版本号 / 类型 / 日期 / 已安装标记 / 行内「安装 / 启动」），
+ *         右侧「加载器 + 加载器版本 + 目标实例 + 安装」——不再弹窗、不再跳安装页。
+ *   模组 / 整合包 / 资源包：沿用内容浏览（左侧筛选 + 卡片网格 + 详情弹窗）。
+ *
+ * preview.8 已有的清单加载体验全部保留：内存缓存首帧、>1.2s / >8s 分级提示、
+ * 失败可操作（重试 / 切换下载源 / 打开日志）、「缓存 · N 分钟前」+ 刷新（force）。
+ *
+ * 设计约束（见 DESIGN.md）：页面骨架只用 PageShell；版本号 / 日期 / 大小等宽；
+ * 主按钮只有右侧 dock 一个（同屏 ≤1 个填充主按钮）。
  */
 
-type DownloadTab = "game" | "mod" | "modpack" | "resourcepack" | "shader";
+type DownloadTab = "game" | "mod" | "modpack" | "resourcepack";
 
 const TABS: { id: DownloadTab; labelKey: MessageKey; icon: IconName }[] = [
   { id: "game", labelKey: "download.tabGame", icon: "package" },
   { id: "mod", labelKey: "download.tabMod", icon: "zap" },
   { id: "modpack", labelKey: "download.tabModpack", icon: "layers" },
   { id: "resourcepack", labelKey: "download.tabResourcepack", icon: "image" },
-  { id: "shader", labelKey: "download.tabShader", icon: "sparkle" },
 ];
 
 const TAB_LABELS: Record<DownloadTab, MessageKey> = {
@@ -61,7 +80,6 @@ const TAB_LABELS: Record<DownloadTab, MessageKey> = {
   mod: "download.tabMod",
   modpack: "download.tabModpack",
   resourcepack: "download.tabResourcepack",
-  shader: "download.tabShader",
 };
 
 export default function Download() {
@@ -70,7 +88,7 @@ export default function Download() {
 
   return (
     <PageShell
-      className="download-page"
+      className={`download-page${tab === "game" ? " is-game" : ""}`}
       title={t("download.downloads")}
       subtitle={t("download.gameVersionsComeFromOfficial")}
       toolbar={
@@ -78,7 +96,11 @@ export default function Download() {
           <Segmented<DownloadTab>
             value={tab}
             onChange={setTab}
-            options={TABS.map((item) => ({ value: item.id, label: t(item.labelKey), icon: item.icon }))}
+            options={TABS.map((item) => ({
+              value: item.id,
+              label: t(item.labelKey),
+              icon: item.icon,
+            }))}
           />
         </div>
       }
@@ -97,7 +119,7 @@ export default function Download() {
 }
 
 // ---------------------------------------------------------------------------
-//  游戏 Tab：版本清单（正式版 / 快照 / 考古分级）
+//  游戏 Tab：左版本清单（含考古视图）+ 右就地安装配置
 // ---------------------------------------------------------------------------
 
 type Scope = "release" | "all" | "archaeology";
@@ -148,9 +170,35 @@ function cacheAgeLabel(list: GameVersionList): string {
   return t("download.cacheBadgeHoursAgo", { hours: Math.floor(minutes / 60) });
 }
 
+/** 分级徽标：失传用危险色（状态），考古/正式版/快照用中性底。 */
+function versionKindClass(version: GameVersion): string {
+  if (version.lost) return "version-kind kind-lost";
+  if (version.era !== "") return "version-kind kind-legacy";
+  if (version.kind === "release") return "version-kind kind-release";
+  if (version.kind === "snapshot") return "version-kind kind-snapshot";
+  return "version-kind kind-legacy";
+}
+
+function versionKindLabel(version: GameVersion): string {
+  if (version.lost) return t("download.lost");
+  if (version.eraLabel !== "") return version.eraLabel;
+  if (version.kind === "release") return t("download.releases");
+  if (version.kind === "snapshot") return t("download.snapshot");
+  return t("download.old");
+}
+
+/** 0 = 元数据里没有日期（失传条目）：显示破折号，绝不渲染成 1970。 */
+function formatReleaseDate(ms: number): string {
+  return ms > 0 ? formatDate(ms) : "—";
+}
+
+type InstallTargetMode = "new" | "existing";
+
 function GameTab() {
-  const { instances, core } = useStore();
+  const { instances, core, reloadInstances, selectInstance } = useStore();
+  const { start } = useLaunch();
   const notify = useSnackbar();
+  const runner = useInstallRunner();
 
   /**
    * 清单口径：正式版 / 含快照与旧版 / 考古版本。
@@ -172,11 +220,23 @@ function GameTab() {
   const [list, setList] = useState<GameVersionList | null>(() => peekGameVersions(false, 0) ?? null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(list === null);
-  /** seq 变更 = 重新拉一次；force = 穿透 Core 磁盘缓存（重试/手动刷新/like） */
+  /** seq 变更 = 重新拉一次；force = 穿透 Core 磁盘缓存（重试/手动刷新/切换源） */
   const [reload, setReload] = useState({ seq: 0, force: false });
   const [sourcePreference, setSourcePreference] = useState<DownloadSourcePreference>(
     readDownloadSourcePreference,
   );
+
+  // ---- 就地安装配置 ----
+  const preselected = useMemo(() => sessionStorage.getItem(INSTALL_VERSION_KEY) ?? "", []);
+  const [selectedVersion, setSelectedVersion] = useState(preselected);
+  const [targetMode, setTargetMode] = useState<InstallTargetMode>(
+    instances.length === 0 ? "new" : "existing",
+  );
+  const [targetId, setTargetId] = useState(instances[0]?.instanceId ?? "");
+  const [newName, setNewName] = useState("");
+  const [memory, setMemory] = useState(4096);
+  const [loader, setLoader] = useState("vanilla");
+  const [loaderVersion, setLoaderVersion] = useState("");
 
   const requestReload = useCallback((force: boolean) => {
     setReload((current) => ({ seq: current.seq + 1, force }));
@@ -213,9 +273,7 @@ function GameTab() {
     if (!list) return [];
     // 考古视图只保留带分级标签的条目（含失传条目）
     const scoped =
-      scope === "archaeology"
-        ? list.versions.filter((version) => version.era !== "")
-        : list.versions;
+      scope === "archaeology" ? list.versions.filter((version) => version.era !== "") : list.versions;
     const keyword = query.trim().toLowerCase();
     if (!keyword) return scoped;
     return scoped.filter(
@@ -226,23 +284,120 @@ function GameTab() {
     );
   }, [list, query, scope]);
 
-  const installedVersions = useMemo(
-    () => new Set(instances.map((instance) => instance.gameVersion)),
-    [instances],
-  );
-
   /**
-   * 点版本行的「安装」→ 跳到独立的安装页面（选版本 / 选加载器版本 / 选目标 / 看进度）。
+   * 版本 → 已安装的实例。
    *
-   * 以前是弹对话框，但一次安装要选四样东西、还要盯住上百个文件的进度，
-   * 塞进 560px 的弹窗里既挤又容易误关。版本号通过 sessionStorage 带过去。
+   * 扫描优先后，实例的 gameVersion 与 versionId 都可能等于清单里的版本号
+   *（扫描条目 instanceId=版本目录名）；两个键都查，才能既认旧实例也认扫描条目。
    */
-  const openInstall = (version: GameVersion) => {
-    sessionStorage.setItem(INSTALL_VERSION_KEY, version.id);
-    navigate({ page: "install" });
+  const installedByVersion = useMemo(() => {
+    const map = new Map<string, Instance>();
+    for (const instance of instances) {
+      if (instance.availability === "missing" || instance.versionInstalled === false) continue;
+      map.set(instance.gameVersion, instance);
+      if (instance.versionId) map.set(instance.versionId, instance);
+    }
+    return map;
+  }, [instances]);
+
+  // 新实例默认值：内存预填；拿到后才有「主要版本」以外的反馈
+  useEffect(() => {
+    let alive = true;
+    void getInstanceDefaults()
+      .then((defaults) => {
+        if (alive) setMemory(defaults.maxMemoryMb);
+      })
+      .catch(() => {
+        // 默认值拿不到不影响安装（沿用 4096）
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // 实例列表就绪后补默认目标实例
+  useEffect(() => {
+    if (targetId === "" && instances[0]) setTargetId(instances[0].instanceId);
+    if (instances.length > 0 && targetMode === "new" && targetId === "") {
+      setTargetMode("existing");
+    }
+  }, [instances, targetId, targetMode]);
+
+  // 清单就绪后自动选第一个可安装版本（失传条目不可选）
+  useEffect(() => {
+    if (selectedVersion !== "" || !list) return;
+    const first = list.versions.find((version) => !version.lost);
+    if (first) setSelectedVersion(first.id);
+  }, [list, selectedVersion]);
+
+  // 切 MC 版本：加载器版本清单由 LoaderPicker 自己拉（内存缓存先铺，再刷新）
+  const selectedVersionMeta = useMemo(
+    () => list?.versions.find((version) => version.id === selectedVersion) ?? null,
+    [list, selectedVersion],
+  );
+  const installedInstance = installedByVersion.get(selectedVersion) ?? null;
+
+  /** 已在某实例安装过 → 行内「启动」；否则「安装」把版本选到右侧配置。 */
+  const launchVersion = (version: GameVersion) => {
+    const instance = installedByVersion.get(version.id);
+    if (!instance) {
+      notify(t("download.noMatchingInstance"), "error");
+      return;
+    }
+    selectInstance(instance.instanceId);
+    void start(instance.instanceId)
+      .then(() => notify(t("download.launched", { name: instance.name })))
+      .catch((reason) => notify(t("download.launchFailed", { value: String(reason) }), "error"));
   };
 
-  /** 「打开日志」：Core 的日志目录 = 配置目录下的 logs/（Core 启动时创建）。 */
+  /** 就地安装：目标实例 / 加载器全在同一张配置里，装完直接可启动。 */
+  const installSelected = () => {
+    if (selectedVersion === "") {
+      notify(t("download.selectVersionFirst"), "error");
+      return;
+    }
+    const version = selectedVersionMeta;
+    if (version?.lost) {
+      notify(t("download.lostNoMetadataInThe"), "error");
+      return;
+    }
+    const effectiveTarget = targetMode === "existing" ? targetId : "";
+    if (targetMode === "existing" && effectiveTarget === "" && instances.length > 0) {
+      notify(t("download.existingInstanceRequired"), "error");
+      return;
+    }
+    runner({
+      title:
+        loader === "vanilla"
+          ? t("instances.downloadGameFiles2", { id: selectedVersion })
+          : t("instances.install", { label: loaderLabel(loader), id: selectedVersion }),
+      run: async (onEvent) => {
+        let instanceId = effectiveTarget;
+        if (instanceId === "" || targetMode === "new") {
+          const created = await createInstance(
+            newName.trim() || selectedVersion,
+            selectedVersion,
+            memory,
+            { isolation: true },
+          );
+          instanceId = created.instanceId;
+          selectInstance(instanceId);
+          await reloadInstances();
+        }
+        return loader === "vanilla"
+          ? installGame(instanceId, selectedVersion, onEvent)
+          : installLoader(instanceId, selectedVersion, loader, onEvent, {
+              loaderVersion: loaderVersion || undefined,
+              installGameFirst: true,
+            });
+      },
+      onSettled: () => {
+        invalidateInstallCaches();
+        void reloadInstances();
+      },
+    });
+  };
+
   const openLogs = () => {
     const root = core?.configRoot ?? "";
     if (root === "") {
@@ -267,242 +422,385 @@ function GameTab() {
     setScope(scope === "archaeology" ? "all" : "release");
   };
 
+  const targetName =
+    targetMode === "new"
+      ? newName.trim() || selectedVersion
+      : instances.find((instance) => instance.instanceId === targetId)?.name ??
+        t("download.noMatchingInstance");
+
   return (
-    <>
-      <SectionHeader
-        title={t("download.versionList")}
-        count={list === null ? (error === "" ? "…" : "—") : filtered.length}
-        subtitle={
-          scope === "archaeology"
-            ? t("download.groupedByEraLostBuilds")
-            : t("download.sortedByReleaseDateClick")
-        }
-        actions={
-          list !== null ? (
-            <div className="download-list-meta">
-              {list.fromCache && (
-                <span
-                  className="chip download-cache-badge"
-                  title={t("download.cacheBadgeHint")}
-                >
-                  {cacheAgeLabel(list)}
-                </span>
-              )}
-              <Button
-                variant="text"
-                icon="refresh"
-                loading={loading}
-                onClick={() => requestReload(true)}
-              >
-                {t("download.refreshVersionList")}
-              </Button>
-            </div>
-          ) : undefined
-        }
-      />
-
-      <div className="download-toolbar">
-        <Segmented<Scope>
-          value={scope}
-          onChange={(value) => setScope(value)}
-          options={[
-            { value: "release", label: t("download.releases") },
-            { value: "all", label: t("download.withSnapshots") },
-            { value: "archaeology", label: t("download.archaeology") },
-          ]}
-        />
-        <label className="content-search">
-          <Icon name="search" size={16} />
-          <input
-            placeholder={t("download.searchVersions")}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            aria-label={t("download.searchGameVersions")}
-          />
-        </label>
-        <span className="library-meta">
-          {list === null
-            ? error === ""
-              ? t("download.loadingList")
-              : t("download.listUnavailable")
-            : t("download.listSource", { sourceLabel: sourceLabelOf(list.fetchedFrom) })}
-        </span>
-      </div>
-
-      {error !== "" && list !== null && (
-        <div className="banner banner-warning download-refresh-error">
-          <Icon name="info" size={16} />
-          <span>{t("download.refreshFailedKeepOld")}</span>
-          <button type="button" className="btn btn-text" onClick={() => requestReload(true)}>
-            {t("common.retry")}
-          </button>
-        </div>
-      )}
-
-      {error !== "" && list === null ? (
-        <ErrorState
-          title={t("download.couldnTLoadTheVersion")}
-          message={t("download.noVersionDataFromThe")}
-          detail={error}
-          onRetry={() => requestReload(true)}
-          retryLabel={t("download.reload")}
-          action={
-            <div className="download-recovery">
-              <span className="download-recovery-label">{t("download.downloadSource")}</span>
-              <Segmented<DownloadSourcePreference>
-                value={sourcePreference}
-                onChange={switchSource}
-                options={[
-                  { value: "mirror", label: t("download.sourceMirror") },
-                  { value: "official", label: t("download.sourceOfficial") },
-                ]}
-              />
-              <button
-                type="button"
-                className="btn btn-text"
-                onClick={openLogs}
-                title={t("download.openCoreLogsHint")}
-              >
-                <Icon name="terminal" size={16} />
-                {t("download.openCoreLogs")}
-              </button>
-            </div>
+    <div className="download-game-layout">
+      {/* 左：版本清单 */}
+      <section className="download-game-versions" aria-label={t("download.gameVersionList")}>
+        <SectionHeader
+          title={t("download.versionList")}
+          count={list === null ? (error === "" ? "…" : "—") : filtered.length}
+          subtitle={
+            scope === "archaeology"
+              ? t("download.groupedByEraLostBuilds")
+              : t("download.sortedByReleaseDateClick")
           }
-        />
-      ) : list === null ? (
-        <LoadingState
-          label={
-            slowTier === 2
-              ? t("download.fetchingStillTrying")
-              : slowTier === 1
-                ? t("download.fetchingFromMirrors")
-                : t("download.loadingVersionList")
-          }
-          rows={6}
-        />
-      ) : list.versions.length === 0 ? (
-        <EmptyState
-          title={t("download.couldnTLoadTheVersion")}
-          description={t("download.emptyManifest")}
-          action={
-            <Button variant="outlined" icon="refresh" onClick={() => requestReload(true)}>
-              {t("download.reload")}
-            </Button>
-          }
-        />
-      ) : filtered.length === 0 ? (
-        <EmptyState
-          title={t("download.noMatchingVersions")}
-          description={
-            query
-              ? t("download.noVersionsContainTryAnother", { query: query })
-              : t("download.noVersionsToShowIn")
-          }
-          action={
-            <Button variant="outlined" onClick={resetFilters}>
-              {t("download.switchView")}
-            </Button>
-          }
-        />
-      ) : (
-        <div className="version-table" aria-label={t("download.gameVersionList")}>
-          <div className="version-table-head">
-            <span>{t("download.version")}</span>
-            <span>{t("download.tier")}</span>
-            <span>Java</span>
-            <span>{t("download.releaseDate")}</span>
-            <span>{t("download.actions")}</span>
-          </div>
-
-          {scope === "archaeology" && (
-            <div className="version-legend">
-              <span className="version-legend-title">{t("download.era")}</span>
-              {[t("download.preClassic"), t("download.classic"), "Indev", "Infdev", "Alpha", "Beta"].map((era) => (
-                <span key={era} className="version-legend-tag">
-                  {era}
-                </span>
-              ))}
-              <span className="version-legend-note">
-                {t("download.lostNoMetadataInThe")}
-              </span>
-            </div>
-          )}
-
-          {filtered.slice(0, 160).map((version) => (
-            <div
-              key={version.id}
-              className={`version-table-row${version.lost ? " version-lost" : ""}`}
-            >
-              <span className="version-table-id">
-                <span className="version-table-name">{version.id}</span>
-                {version.notes !== "" && (
-                  <span className="version-notes" title={version.notes}>
-                    {version.notes}
+          actions={
+            list !== null ? (
+              <div className="download-list-meta">
+                {list.fromCache && (
+                  <span className="chip download-cache-badge" title={t("download.cacheBadgeHint")}>
+                    {cacheAgeLabel(list)}
                   </span>
                 )}
-              </span>
-              <span className="version-table-kind">
-                <span className={versionKindClass(version)}>{versionKindLabel(version)}</span>
-              </span>
-              <span className="version-table-java">
-                {version.javaMajor > 0 ? (
-                  <span className="version-java">Java {version.javaMajor}</span>
-                ) : (
-                  <span className="version-java-empty">—</span>
-                )}
-              </span>
-              <span className="version-table-date">{formatReleaseDate(version.releasedAtMs)}</span>
-              <span className="version-table-actions">
-                {installedVersions.has(version.id) && (
-                  <span className="chip chip-success">{t("download.instanceCreated")}</span>
-                )}
-                {!version.lost && (
-                  <button
-                    type="button"
-                    className="btn btn-text"
-                    onClick={() => openInstall(version)}
-                  >
-                    {t("download.install")}
-                  </button>
-                )}
-              </span>
-            </div>
-          ))}
+                <Button
+                  variant="text"
+                  icon="refresh"
+                  loading={loading}
+                  onClick={() => requestReload(true)}
+                >
+                  {t("download.refreshVersionList")}
+                </Button>
+              </div>
+            ) : undefined
+          }
+        />
 
-          <div className="version-table-foot">
-            {t("download.listSourceVersions", {
-              sourceLabel: sourceLabelOf(list.fetchedFrom),
-              length: filtered.length,
-            })}
-            {filtered.length > 160 ? t("download.showingFirst160SearchTo") : ""}
-          </div>
+        <div className="download-toolbar">
+          <Segmented<Scope>
+            value={scope}
+            onChange={(value) => setScope(value)}
+            options={[
+              { value: "release", label: t("download.releases") },
+              { value: "all", label: t("download.withSnapshots") },
+              { value: "archaeology", label: t("download.archaeology") },
+            ]}
+          />
+          <label className="content-search">
+            <Icon name="search" size={16} />
+            <input
+              placeholder={t("download.searchVersions")}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              aria-label={t("download.searchGameVersions")}
+            />
+          </label>
+          <span className="library-meta">
+            {list === null
+              ? error === ""
+                ? t("download.loadingList")
+                : t("download.listUnavailable")
+              : t("download.listSource", { sourceLabel: sourceLabelOf(list.fetchedFrom) })}
+          </span>
         </div>
-      )}
-    </>
+
+        {error !== "" && list !== null && (
+          <div className="banner banner-warning download-refresh-error">
+            <Icon name="info" size={16} />
+            <span>{t("download.refreshFailedKeepOld")}</span>
+            <button type="button" className="btn btn-text" onClick={() => requestReload(true)}>
+              {t("common.retry")}
+            </button>
+          </div>
+        )}
+
+        {error !== "" && list === null ? (
+          <ErrorState
+            title={t("download.couldnTLoadTheVersion")}
+            message={t("download.noVersionDataFromThe")}
+            detail={error}
+            onRetry={() => requestReload(true)}
+            retryLabel={t("download.reload")}
+            action={
+              <div className="download-recovery">
+                <span className="download-recovery-label">{t("download.downloadSource")}</span>
+                <Segmented<DownloadSourcePreference>
+                  value={sourcePreference}
+                  onChange={switchSource}
+                  options={[
+                    { value: "mirror", label: t("download.sourceMirror") },
+                    { value: "official", label: t("download.sourceOfficial") },
+                  ]}
+                />
+                <button
+                  type="button"
+                  className="btn btn-text"
+                  onClick={openLogs}
+                  title={t("download.openCoreLogsHint")}
+                >
+                  <Icon name="terminal" size={16} />
+                  {t("download.openCoreLogs")}
+                </button>
+              </div>
+            }
+          />
+        ) : list === null ? (
+          <LoadingState
+            label={
+              slowTier === 2
+                ? t("download.fetchingStillTrying")
+                : slowTier === 1
+                  ? t("download.fetchingFromMirrors")
+                  : t("download.loadingVersionList")
+            }
+            rows={6}
+          />
+        ) : list.versions.length === 0 ? (
+          <EmptyState
+            title={t("download.couldnTLoadTheVersion")}
+            description={t("download.emptyManifest")}
+            action={
+              <Button variant="outlined" icon="refresh" onClick={() => requestReload(true)}>
+                {t("download.reload")}
+              </Button>
+            }
+          />
+        ) : filtered.length === 0 ? (
+          <EmptyState
+            title={t("download.noMatchingVersions")}
+            description={
+              query
+                ? t("download.noVersionsContainTryAnother", { query: query })
+                : t("download.noVersionsToShowIn")
+            }
+            action={
+              <Button variant="outlined" onClick={resetFilters}>
+                {t("download.switchView")}
+              </Button>
+            }
+          />
+        ) : (
+          <div className="version-table" aria-label={t("download.gameVersionList")}>
+            <div className="version-table-head">
+              <span>{t("download.version")}</span>
+              <span>{t("download.tier")}</span>
+              <span>{t("download.releaseDate")}</span>
+              <span>{t("download.actions")}</span>
+            </div>
+
+            {scope === "archaeology" && (
+              <div className="version-legend">
+                <span className="version-legend-title">{t("download.era")}</span>
+                {[
+                  t("download.preClassic"),
+                  t("download.classic"),
+                  "Indev",
+                  "Infdev",
+                  "Alpha",
+                  "Beta",
+                ].map((era) => (
+                  <span key={era} className="version-legend-tag">
+                    {era}
+                  </span>
+                ))}
+                <span className="version-legend-note">{t("download.lostNoMetadataInThe")}</span>
+              </div>
+            )}
+
+            {filtered.slice(0, 160).map((version) => {
+              const installed = installedByVersion.get(version.id);
+              const selected = selectedVersion === version.id;
+              return (
+                <div
+                  key={version.id}
+                  className={`version-table-row${version.lost ? " version-lost" : ""}${
+                    selected ? " is-selected" : ""
+                  }`}
+                  onClick={() => {
+                    if (!version.lost) setSelectedVersion(version.id);
+                  }}
+                >
+                  <span className="version-table-id">
+                    <span className="version-table-name">{version.id}</span>
+                    <span className="version-table-sub">
+                      {version.javaMajor > 0 && (
+                        <span className="version-java">Java {version.javaMajor}</span>
+                      )}
+                      {version.notes !== "" && (
+                        <span className="version-notes" title={version.notes}>
+                          {version.notes}
+                        </span>
+                      )}
+                    </span>
+                  </span>
+                  <span className="version-table-kind">
+                    <span className={versionKindClass(version)} title={versionKindLabel(version)}>
+                      {versionKindLabel(version)}
+                    </span>
+                  </span>
+                  <span className="version-table-date">{formatReleaseDate(version.releasedAtMs)}</span>
+                  <span className="version-table-actions">
+                    {installed && <span className="chip chip-success">{t("download.installed")}</span>}
+                    {installed ? (
+                      <button
+                        type="button"
+                        className="btn btn-text"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          launchVersion(version);
+                        }}
+                      >
+                        {t("download.launch")}
+                      </button>
+                    ) : (
+                      !version.lost && (
+                        <button
+                          type="button"
+                          className="btn btn-text"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setSelectedVersion(version.id);
+                          }}
+                        >
+                          {t("download.install")}
+                        </button>
+                      )
+                    )}
+                  </span>
+                </div>
+              );
+            })}
+
+            <div className="version-table-foot">
+              {t("download.listSourceVersions", {
+                sourceLabel: sourceLabelOf(list.fetchedFrom),
+                length: filtered.length,
+              })}
+              {filtered.length > 160 ? t("download.showingFirst160SearchTo") : ""}
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* 右：就地安装配置（不再弹窗 / 不再跳安装页） */}
+      <aside className="download-install" aria-label={t("download.installConfig")}>
+        <Card title={t("download.installConfig")} subtitle={t("download.installConfigHint")}>
+          {selectedVersion === "" ? (
+            <p className="download-install-empty">
+              <Icon name="layers" size={16} />
+              <span>{t("download.noVersionSelected")}</span>
+            </p>
+          ) : (
+            <div className="download-install-body">
+              <div className="download-install-version">
+                <span className="download-install-version-id mono tabular">
+                  {selectedVersion}
+                </span>
+                {selectedVersionMeta && (
+                  <span className={versionKindClass(selectedVersionMeta)}>
+                    {versionKindLabel(selectedVersionMeta)}
+                  </span>
+                )}
+                {installedInstance && (
+                  <span className="chip chip-success">{t("download.installed")}</span>
+                )}
+              </div>
+
+              <Segmented<InstallTargetMode>
+                value={targetMode}
+                onChange={(value) => setTargetMode(value)}
+                options={[
+                  { value: "new", label: t("download.targetNew") },
+                  {
+                    value: "existing",
+                    label: t("download.targetExisting"),
+                    disabled: instances.length === 0,
+                  },
+                ]}
+              />
+
+              {targetMode === "new" ? (
+                <>
+                  <TextField
+                    label={t("download.newInstanceName")}
+                    value={newName}
+                    placeholder={selectedVersion}
+                    onChange={(event) => setNewName(event.target.value)}
+                  />
+                  <TextField
+                    label={t("download.memoryMb")}
+                    value={String(memory)}
+                    inputMode="numeric"
+                    onChange={(event) =>
+                      setMemory(Number(event.target.value.replace(/\D/g, "")) || 2048)
+                    }
+                  />
+                </>
+              ) : instances.length === 0 ? (
+                <p className="download-install-hint">{t("download.existingInstanceRequired")}</p>
+              ) : (
+                <Select
+                  label={t("download.targetInstance")}
+                  value={targetId}
+                  onChange={(event) => setTargetId(event.target.value)}
+                >
+                  {instances.map((instance) => (
+                    <option key={instance.instanceId} value={instance.instanceId}>
+                      {instance.name}
+                      {t("common.punctOpenParen")}
+                      {instance.gameVersion}
+                      {instance.loader !== "vanilla" ? ` · ${loaderLabel(instance.loader)}` : ""}
+                      {t("common.punctCloseParen")}
+                    </option>
+                  ))}
+                </Select>
+              )}
+
+              <div className="download-install-loader">
+                <span className="download-install-label">{t("download.loader")}</span>
+                <LoaderPicker
+                  minecraftVersion={selectedVersion}
+                  value={loader}
+                  version={loaderVersion}
+                  onChange={(loaderId, version) => {
+                    setLoader(loaderId);
+                    setLoaderVersion(version);
+                  }}
+                />
+              </div>
+            </div>
+          )}
+        </Card>
+
+        <div className="download-install-dock">
+          <div className="download-install-summary">
+            <span className="download-install-summary-title">
+              {selectedVersion === "" ? t("download.noVersionSelected") : selectedVersion}
+            </span>
+            <span className="download-install-summary-sub">
+              {selectedVersion === ""
+                ? t("download.inlineInstallHint")
+                : t("download.installTargetOfVersion") + " " + targetName}
+            </span>
+          </div>
+          {installedInstance ? (
+            <div className="download-install-dock-actions">
+              <Button
+                variant="filled"
+                icon="play"
+                onClick={() => {
+                  if (selectedVersionMeta) launchVersion(selectedVersionMeta);
+                }}
+              >
+                {t("download.launch")}
+              </Button>
+              <Button variant="outlined" icon="download" onClick={installSelected}>
+                {t("download.startInstall")}
+              </Button>
+            </div>
+          ) : (
+            <div className="download-install-dock-actions">
+              <Button
+                variant="filled"
+                icon="download"
+                disabled={selectedVersion === ""}
+                onClick={installSelected}
+              >
+                {t("download.startInstall")}
+              </Button>
+            </div>
+          )}
+        </div>
+      </aside>
+    </div>
   );
 }
 
-/** 分级徽标：失传用危险色（状态），考古/正式版/快照用中性底。 */
-function versionKindClass(version: GameVersion): string {
-  if (version.lost) return "version-kind kind-lost";
-  if (version.era !== "") return "version-kind kind-legacy";
-  if (version.kind === "release") return "version-kind kind-release";
-  if (version.kind === "snapshot") return "version-kind kind-snapshot";
-  return "version-kind kind-legacy";
-}
-
-function versionKindLabel(version: GameVersion): string {
-  if (version.lost) return t("download.lost");
-  if (version.eraLabel !== "") return version.eraLabel;
-  if (version.kind === "release") return t("download.releases");
-  if (version.kind === "snapshot") return t("download.snapshot");
-  return t("download.old");
-}
-
-/** 0 = 元数据里没有日期（失传条目）：显示破折号，绝不渲染成 1970。 */
-function formatReleaseDate(ms: number): string {
-  return ms > 0 ? formatDate(ms) : "—";
-}
 
 // ---------------------------------------------------------------------------
 //  内容 Tab（模组 / 整合包 / 材质包 / 光影）
