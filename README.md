@@ -18,13 +18,13 @@
 
 | 主页 · 启动中心 | 实例管理 |
 | --- | --- |
-| ![主页：当前实例卡、大号启动按钮与最近实例](docs/design/after/n2n4/dark-home-1080x700.png) | ![实例管理：左侧游戏目录、右侧实例列表与识别问题](docs/design/after/n2n4/dark-instances-1080x700.png) |
+| ![主页：当前实例卡、大号启动按钮与最近实例](docs/screenshots/home.png) | ![实例管理：左侧游戏目录、右侧实例列表与识别问题](docs/screenshots/instances.png) |
 | **资源下载 · 游戏** | **侧栏账户** |
-| ![资源下载：左侧版本清单、右侧就地安装配置](docs/design/after/n2n4/dark-download-game-1080x700.png) | ![侧栏账户卡：头像、账户名与登录类型](docs/design/after/n1/dark-sidebar-account-1080x700.png) |
+| ![资源下载：左侧版本清单、右侧就地安装配置](docs/screenshots/download.png) | ![侧栏账户卡：头像、账户名与登录类型](docs/screenshots/sidebar-account.png) |
 
 > 深色外观，1080×700，取自当前布局轮次的实际生产构建。完整截图与复现命令见
-> [`docs/design/after/n2n4/README.md`](docs/design/after/n2n4/README.md) 与
-> [`docs/design/after/n1/README.md`](docs/design/after/n1/README.md)。
+> 截图目录：
+> [`docs/screenshots/`](docs/screenshots/)。
 
 ## 这是什么
 
@@ -162,7 +162,7 @@ pwsh -File scripts/build-release.ps1
 
 - **代码**：以 **GNU Affero General Public License v3.0** 发布，全文见 [`LICENSE`](LICENSE)。
 - **品牌资产**：名称 "Dendrite Launcher"、Logo / 图标族、视觉母题「信号沿分支传递」、彩蛋文案与
-  `docs/design/` 中的品牌定义 **All Rights Reserved**。代码与品牌不冲突——AGPL 管代码，ARR 管品牌；
+  `BRAND.md` 中的品牌定义 **All Rights Reserved**。代码与品牌不冲突——AGPL 管代码，ARR 管品牌；
   fork 发布衍生版时必须替换品牌资产与名称。详见 [`BRAND.md`](BRAND.md) 与 [`TRADEMARKS.md`](TRADEMARKS.md)。
 - **非官方**：本项目与 Mojang Studios / Microsoft 无隶属或授权关系；不代为同意 Minecraft EULA，
   使用正版账号与合规联机的责任在用户。

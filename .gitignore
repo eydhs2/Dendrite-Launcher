@@ -62,3 +62,6 @@ dist/
 dendrite-*.log
 forge-installer.jar.log
 dendrite-neoforge-*-installer.jar.log
+
+# 设计过程产物（agent 生成的诊断/评审/截图证据，不入库；README 用图在 docs/screenshots/）
+docs/design/
