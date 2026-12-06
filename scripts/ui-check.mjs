@@ -1877,6 +1877,52 @@ const INPUT_WORKING_CHECK = `
     detail: problems.join('；') || '输入框可聚焦、可编辑，onChange 链路正常',
   };
 `;
+/**
+ * 对话框输入框：键入必须可见、重渲染后不能丢。
+ *
+ * 守的是 2026-12 的真实 P0：账号页「添加离线账户」对话框用了假受控
+ * （value 在创建 JSX 时固定成 ""，onChange 只改可变对象），
+ * 结果打字不显示但提交能成功——用户描述成"输入被吞"。
+ * 这条断言要求：键入后 value 立刻可见，且触发一次重渲染后仍保留。
+ */
+const DIALOG_INPUT_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await sleep(300);
+  const trigger = [...document.querySelectorAll('button')]
+    .find((b) => (b.textContent ?? '').includes('添加离线账户'));
+  if (!trigger) return { ok: false, detail: '找不到「添加离线账户」入口，无法验证对话框输入' };
+  trigger.click();
+  await sleep(500);
+  const input = document.querySelector('.dialog input, .dialog textarea');
+  if (!input) return { ok: false, detail: '对话框里没有输入框' };
+  input.focus();
+  const proto = input.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  const setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
+  let value = '';
+  for (const ch of 'TestUser') {
+    value += ch;
+    input.dispatchEvent(new Event('keydown', { bubbles: true, cancelable: true }));
+    setter.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  if (input.value !== 'TestUser') problems.push('键入后输入框没有显示文字（' + input.value + '）');
+  // 触发一次重渲染：假受控会在这里把 value 重置回 ""
+  const probe = document.createElement('div');
+  document.querySelector('.dialog')?.append(probe);
+  await sleep(350);
+  const after = document.querySelector('.dialog input, .dialog textarea')?.value;
+  if (after !== 'TestUser') problems.push('重渲染后输入内容被重置：' + JSON.stringify(after));
+  // 清理：取消对话框，避免污染后续断言
+  const cancel = [...document.querySelectorAll('.dialog button')]
+    .find((b) => (b.textContent ?? '').trim() === '取消');
+  if (cancel) cancel.click();
+  await sleep(200);
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') || '对话框输入：键入可见、重渲染后仍保留（非假受控）',
+  };
+`;
 const CASES = [
   {
     page: "instances",
@@ -1897,6 +1943,7 @@ const CASES = [
       { label: "无横向溢出", script: COMMON },
       { label: "伪 3D 头像", script: AVATAR_CHECK },
       { label: "微软登录向导", script: ACCOUNTS_MSA_CHECK },
+      { label: "对话框输入", script: DIALOG_INPUT_CHECK },
       { label: "页面骨架", script: SHELL_CHECK },
       { label: "卡片规格", script: CARD_CHECK },
       { label: "对话框规格", script: DIALOG_CHECK },

@@ -68,7 +68,7 @@ export default function Accounts() {
           <TextField
             label="用户名"
             autoFocus
-            value={state.name}
+            defaultValue={state.name}
             onChange={(event) => (state.name = event.target.value)}
             icon="user"
           />
@@ -110,14 +110,14 @@ export default function Accounts() {
             label="API Root"
             placeholder="https://example.com/api/yggdrasil"
             autoFocus
-            value={state.root}
+            defaultValue={state.root}
             onChange={(event) => (state.root = event.target.value)}
             icon="globe"
           />
           <TextField
             label="显示名（可选）"
             placeholder="留空自动读取服务器名称"
-            value={state.name}
+            defaultValue={state.name}
             onChange={(event) => (state.name = event.target.value)}
           />
           <p className="dialog-help">登记时会联网探测服务器元数据；之后即可用该服务器的账号登录。</p>
@@ -185,14 +185,14 @@ export default function Accounts() {
           <TextField
             label="用户名 / 邮箱"
             autoFocus
-            value={state.username}
+            defaultValue={state.username}
             onChange={(event) => (state.username = event.target.value)}
             icon="user"
           />
           <TextField
             label="密码"
             type="password"
-            value={state.password}
+            defaultValue={state.password}
             onChange={(event) => (state.password = event.target.value)}
             icon="key"
           />

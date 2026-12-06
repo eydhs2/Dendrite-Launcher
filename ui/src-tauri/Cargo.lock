@@ -778,7 +778,7 @@ dependencies = [
 
 [[package]]
 name = "dendrite-launcher"
-version = "1.0.0-preview.5"
+version = "1.0.0-preview.6"
 dependencies = [
  "prost",
  "protoc-bin-vendored",
