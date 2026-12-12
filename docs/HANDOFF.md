@@ -2,14 +2,14 @@
 
 > 用途：把当前进度、验证状态、剩余目标与踩过的坑一次性交给下一个会话。
 > **先读这一份，再读 `docs/ROADMAP.md`（里程碑）与 `docs/FEATURES.md`（功能现状）。**
-> 文档日期：2026-12-06（**Refined Matrix M1–M8 收口：Fluent 材质 / i18n / 个性化 / 引导 / 品牌**；上一版 2026-12-05 的石墨仪器 v1 内容仍保留在 §1.1 作为历史）。
+> 文档日期：2026-12-06（**N6 收口：实例扫描 / 侧栏账户 / HMCL 式三页 / 个性化收敛**；上一轮的 Refined Matrix M1–M8 内容保留在 §0 末尾与 §1 作为历史）。
 > 工作区：`C:/Users/zyr/Desktop/Minecraft`。
 
 ---
 
 ## 目录
 
-- [0. 2026-12-06 · Refined Matrix 收口（**先读这一节**）](#0-2026-12-06--refined-matrix-收口先读这一节)
+- [0. 2026-12-06 · N6 收口（**先读这一节**）](#0-2026-12-06--n6-收口先读这一节)
 - [1. 一句话状态](#1-一句话状态)
   - [1.1 UI 大重构（preview.4，本轮重点）](#11-ui-大重构preview4本轮重点)
   - [1.2 改名（preview.3）](#12-改名preview3)
@@ -26,33 +26,37 @@
 - [6. 环境变量一览](#6-环境变量一览)
 - [7. 别再踩的坑（全部是真实踩过的）](#7-别再踩的坑全部是真实踩过的)
   - [7.1 Refined Matrix（M1–M8）新增的坑（2026-12-06）](#71-refined-matrixm1m8新增的坑2026-12-06)
+  - [7.2 N6 收口（P0-B + N1–N5）新增的坑（2026-12-06）](#72-n6-收口p0-b--n1n5新增的坑2026-12-06)
 - [8. 当前工作区状态（新会话先看这里）](#8-当前工作区状态新会话先看这里)
 - [9. 建议的接手顺序](#9-建议的接手顺序)
 
-## 0. 2026-12-06 · Refined Matrix 收口（**先读这一节**）
+## 0. 2026-12-06 · N6 收口（**先读这一节**）
 
-**版本 `1.0.0-preview.7`**（四端一致：`gradle.properties` / `ui/package.json` / `Cargo.toml` / `tauri.conf.json`；`:core:checkVersion` 通过）。
-`Project: Refined Matrix` 的 **M1–M8 全部完成并各自通过全量验证**；M8 的独立评审报告在
-[`docs/design/REVIEW-M8.md`](design/REVIEW-M8.md)，方案与阶段清单在 [`docs/design/REFINED-MATRIX.md`](design/REFINED-MATRIX.md)。
+**版本 `1.0.0-preview.9`**（四端一致：`gradle.properties` / `ui/package.json` / `Cargo.toml` / `tauri.conf.json`；`:core:checkVersion` 通过）。
+本轮完成 **P0-B 实例扫描** + **N1 侧栏账户** + **N2/N3/N4 HMCL 式三页** + **N5 个性化收敛** + **N6 收口**；
+独立评审在 [`docs/design/REVIEW-N6.md`](design/REVIEW-N6.md)，目标/验收矩阵在
+[`docs/OPTIMIZATION-GOALS.md`](OPTIMIZATION-GOALS.md)（§0.2 / §P11 为完成状态）。
 
 | 项 | 结果 |
 | --- | --- |
-| 设计令牌 | Fluent 2 权威值：深/浅两套 `--ds-*`（canvas `#141414`/`#F5F5F5`、Fluent 蓝 brand[100] `#479EF5`、文字档 brand[90] `#62ABF5`、圆角 4/8、e1–e3 elevation、Mica/Acrylic、动效 150/200/250/100ms） |
-| 信息架构 | 一级导航 4 项（主页/实例/下载/设置）；设置单页 + 6 锚点（去 5 页签）；实例/下载详情抽屉；全站功能入口 ≤2 点击（`IA-AUDIT.md`） |
-| Java | 设置 → Java 一屏：默认 Java 下拉一步切换 + 已安装折叠 + 下载抽屉；实例级 Java 可 `clearJavaPath` 恢复自动选择 |
-| i18n | 中/英双语 1343 key，即时切换；EN 9 页 + 引导 + 彩蛋无 CJK 残留 |
-| 个性化 | 强调色/背景 6 张生成图/材质/密度/字号/圆角/动效/品牌特效；`.dendrite-theme` 声明式外观包（4 内置，非法包给具体原因） |
-| 动效 | 页面切换 200ms、浮层进出 250/100ms、hover 150ms；reduced-motion 与「动效=关闭」全部归零；标题栏树突信号 |
-| 引导 | 3 步（欢迎 → 条款滚到底同意 → 环境自检）；「下载 Java」直达并自动打开下载抽屉；设置→关于可重新查看 |
-| 品牌 | 树突母题三态 + 空态线稿 + 4 个彩蛋（可关）；代码 AGPL-3.0 + 品牌资产 ARR（`BRAND.md` / `TRADEMARKS.md`） |
-| 断言 | `ui-check` **153/153 PASS**（新增「代表性路径点击深度 ≤2」「彩蛋面板 EN 文案」；令牌/功能断言全部保留） |
-| detect | 源码 **0**；渲染 26 个状态（深/浅 × 中/英 + 首次引导）**0**（M8 新发现并修复 5 类渲染态问题） |
-| critique / audit | **38/40 Excellent**（M4 前 32）/ **19/20 Excellent**（M4 前 18），P0/P1 = 0 |
-| 主 chunk | **469.90 kB**（gzip 158.78，无 `>500 kB` 警告）；9 个页面 + 引导 `React.lazy`，浏览器预览垫片动态 import |
-| 全量验证 | tsc ✅ / vite build ✅ / ui-check 153 ✅ / cargo build ✅ / core **425 tests** ✅ / checkVersion ✅ |
+| 实例识别（P0-B） | **扫描优先 + 清单叠加**：只读扫描 `<gameDir>/versions/`（并行/增量缓存，1001 目录首扫 334–380 ms）；叠加层按 versionId 认领扫描条目；识别问题目录进抽屉（路径 + 原因）；缺失条目可移除配置 |
+| 侧栏账户（N1） | 侧栏从上到下 = 账户分类 + **账户卡**（40×40 2D 平面头像，8×8 + 帽子层最近邻放大；右键切换账户；折叠态只留头像）→ 分隔 → 主页/实例/下载/设置；**标题栏账户胶囊移除** |
+| 三页布局（N2/N3/N4） | 实例页 = 游戏目录列 216 + 56 高虚拟化列表（行内启动/日志/检查模组/更多 + 单选当前）；下载页 = 游戏/模组/整合包/材质包 4 页签 + 游戏页就地安装（左版本列表 + 右 336 配置）；主页 = 64px 当前实例卡 + 大号启动按钮（右键启动/快速启动）+ 最近游玩行内动作 |
+| 个性化（N5） | **去掉缩放轴**（密度/字号/圆角三档；localStorage v4 → v5 丢弃三字段）；主题包管理（预览/名称/作者·版本/启用/删除/导入/导出）；系统字体选择（安全字重 400/500/600，失败降级不阻塞）；旧包退役轴丢弃但给非阻断说明 |
+| 断言 | `ui-check` **203/203 PASS**（新增：旧包退役缩放轴非静默说明、转为独立实例后的合并语义、侧栏账户/三页关键路径等） |
+| detect | 源码 **0**；渲染 **32 状态 0**（深/浅 × 中/英 × 各页面 + 引导；替代 M8 的 26 状态口径） |
+| critique / audit | **39/40 Excellent** / **20/20 Excellent**（P0/P1 = 0；960×620 折叠态与 130% 字号本轮已有断言） |
+| 主 chunk | **492.02 kB**（gzip 166.20，无 `>500 kB` 警告）；路由级 `React.lazy` 保持 |
+| 全量验证 | tsc ✅ / vite build ✅ / ui-check 203 ✅ / cargo build ✅（preview.9）/ core **531 tests** + checkVersion ✅ / 两个真机脚本 ✅ |
+| 事实校正 | 7 项 docs 事实不一致全部修掉（LiteLoader 以代码为准可自动安装 / 微软登录改自建 Azure + 标准 OAuth / 崩溃决策树 41 根节点 / 版本与体积快照 / 多语言现状 / README 历史清单） |
 
-**接手注意**：UI 的视觉真相仍以本文 §7（设计系统）与根 `DESIGN.md` 为准；`docs/design/after/final/` 是 preview.7 的
-40 张最终截图（1080×700，深/浅 × 中/英 + 引导），`docs/design/after/final/tools/` 可一键复现。
+**接手注意**：UI 的视觉真相仍以根 `DESIGN.md`（已补 N1/N2N4/N5 结构）与 `ui/src/styles/tokens.css` 为准；
+`docs/design/after/final-n6/` 是本轮最终截图（1080×700 深/浅 × 中/英 × 6 类页面 + 960×620 折叠态 +
+关键交互态），`docs/design/after/final-n6/tools/` 可一键复现（`state-copy.mjs` + `capture.mjs`）。
+
+**上一轮里程碑（preview.7 · Refined Matrix M1–M8，仍有效）**：Fluent 2 令牌与材质、信息架构 4 项、
+设置单页 6 锚点、抽屉化、中英 1343 key、3 步引导、品牌母题/彩蛋、代码分割；详见
+[`docs/design/REVIEW-M8.md`](design/REVIEW-M8.md) 与 [`docs/design/REFINED-MATRIX.md`](design/REFINED-MATRIX.md)。
 
 ---
 
@@ -181,7 +185,7 @@ pwsh -File scripts/build-release.ps1           # 出安装包 + 便携版 + SHA2
 | **加载器版本误报 0 个（已修）** | ✓ | Core 不再按稳定版过滤（Forge/NeoForge/Quilt 元数据无 stable 字段，会被全滤掉）；前端空数组不缓存 + 选择器「重新检测」；文档见 FEATURES §6.4 后的修复说明 |
 | **Forbric / Morrow 版本清单（GitHub Releases）** | ✓ 清单 / ✗ 安装 | `GitHubReleaseCatalogTest` 6 项（真实 API 结构：Morrow 从资产名抠 MC 版本并精确过滤、Forbric 资产不含 MC 版本故不过滤、预发布标注、坏 JSON 返回空）；说明见 FEATURES §6.5 |
 | **OptiFine 决策变更** | ✓ | 不再作为加载器安装，改为按 mod 使用（Forge 放 `mods/`、Fabric 需 OptiFabric）；`LoaderCatalogTest` 已改成断言新决策 |
-| **LiteLoader 安装器（代码就位，上游不可用）** | △ | `LiteLoaderInstallerTest` 7 项（真实清单结构：artefacts/snapshots 两种写法、URL 拼接、版本 JSON 契约、缺原版时给可读错误）；**联网实测官方镜像 md5 与清单不符**（`d9c3f8d0…` vs `8a7c21f3…`），故 `implemented=false`，不接受对不上校验的下载 |
+| **LiteLoader 安装器** | ✓ | `LiteLoaderInstallerTest` 7 项（真实清单结构：artefacts/snapshots 两种写法、URL 拼接、版本 JSON 契约、缺原版时给可读错误）。**状态以代码为准（2026-12 复核）**：`LoaderCatalog.implemented=true`；`dl.liteloader.com/versions/…` 的 1.10.2/1.12/1.12.2/1.7.10 jar **md5 与官方清单一致**，`dl.liteloader.com/repo/…` 那份 `d9c3f8d0…` 是另一份文件、已排到候选末尾且校验不符即拒绝；SNAPSHOT 版本（如 1.8.9）字节不符会被拒 |
 | 从其它启动器导入（只读目录结构） | ✓ | `ExternalLauncherDetectorTest` 6 项（HMCL/Prism 布局、残缺实例不算、根不存在）+ 生产 UI 断言（含"不导入账号与令牌"字样） |
 | 内容源：Modrinth + CurseForge（免 Key 镜像） | ✓ | 联网用例 + 冒烟第 11/12 步，双源 SHA1 交叉一致 |
 | 整合包：Modrinth `.mrpack`（本地 + 在线一键） | ✓ | 冒烟第 14 步（含路径穿越被挡） |
@@ -593,6 +597,36 @@ Rust 外壳（Tauri 2）──gRPC(tonic)──> Java 21 Core（无 UI）
 11. **改 accent 家族要改两处。** `tokens.css` 的 `--ds-accent-text` 只是默认值；`theme.tsx` 的 `ACCENT_SPEC`
     还会为自定义种子推导 accent 家族（L/C 锚点）。M8 把深色 text 档从 brand[100] 的 L/C 调到 brand[90]
     （0.7250 / 0.1309），否则用户换强调色后导航选中行又只有 4.49:1。
+
+### 7.2 N6 收口（P0-B + N1–N5）新增的坑（2026-12-06）
+
+1. **浏览器预览垫片必须镜像 Core 的合并语义。** Core `InstanceServiceImpl.merge` 用 `versionId` 让叠加层
+   **认领**扫描条目（同版本只出现一次）；`ui/src/dev-browser.ts` 的 `create_instance` 一开始没去掉同版本
+   纯扫描条目，「转为独立实例」后预览里同版本出现两条目，看起来像 UI bug。垫片里已同步合并规则，
+   ui-check 的 `INSTANCE_CONVERT_CHECK` 断言「转换后同名条目恰好 1 条且 data-overlay=overlay」。
+2. **退役的个性化轴要"兼容 + 丢弃 + 说明"，不能直接判非法。** N5 删掉缩放轴后，M5 时期导出的
+   `.dendrite-theme` 仍可能带 `--ds-radius-scale/--ds-density/--ds-font-scale`。正确处理：
+   白名单继续接受（否则用户自己导出的包变"非法"）→ `splitPackVars` 丢弃并返回 `ignoredRetiredVars`
+   → 启用成功的 snackbar 带一条非阻断说明（断言 `N5_RETIRED_AXIS_NOTICE_CHECK`）。
+   UI 侧 `--ds-font-scale` 等令牌保留默认 1，别删令牌（删了样式会炸）。
+3. **`impeccable.cmd` 会把 URL 里的 `&` 交给 cmd.exe 拆开。** 扫渲染态时 `"http://…/?page=x&lang=zh-CN"`
+   在 `.cmd` 包装层被截断（报 `'lang' 不是内部或外部命令`）。直接调用
+   `%USERPROFILE%\.impeccable\bin\<版本>\impeccable.exe detect --json --viewport 1080x700 "<url>"`
+   （或 PowerShell 数组参数绕过 cmd）。detect 的 URL 扫描每个状态会起独立无头浏览器，32 个状态约 5–10 分钟。
+4. **渲染态扫描必须用"有状态副本"。** 直接扫 `ui/dist` 会停在首次引导层；用
+   `docs/design/after/final-n6/tools/state-copy.mjs` 注入 `dendrite.terms.accepted` +
+   `dendrite.onboarding.v1` + `dendrite.appearance.v5`（深/浅两份），再扫 32 个 URL。
+5. **ui-check 新增一个 case 会 +2 条断言**（标签 + 每页「无控制台错误」）。断言总数以日志末尾
+   `=== UI 自检全部通过 ✔（断言 N 条） ===` 为准，不要手数 CASES。
+6. **截图状态副本的键是 v5。** N5 改了存储键（v4 会被读取并迁移、但截图要"迁移后"的稳定态），
+   `dendrite.appearance.v5` 里**不允许**出现三个缩放轴字段；字体键是 `dendrite.language.v1`，
+   语言用 `?lang=zh-CN|en-US` 深链覆盖，不需要第三份副本。
+7. **转独立实例的入口语义。** 它走 `CreateInstance(versionId, isolation=true)`（要独立数据目录骨架），
+   **不是**改 `hasOverlay` 字段；纯扫描条目第一次 `UpdateInstance` 时 Core 会懒建叠加层（默认 SHARED，
+   避免用户已装 mods/saves"消失"）。这两条别搞混。
+8. **文档事实校正以代码为准。** 本轮清单：LiteLoader `LoaderCatalog.implemented=true`（`dl.liteloader.com/versions`
+   md5 与清单一致；SNAPSHOT 版本仍会被拒）· 微软登录是自建 Azure + 标准 OAuth（第一方 client id 老流程已停用）·
+   崩溃决策树 **41** 个根节点（不是 40）· 版本快照统一 `1.0.0-preview.9`。改完用 grep 全库扫旧值。
 
 ---
 

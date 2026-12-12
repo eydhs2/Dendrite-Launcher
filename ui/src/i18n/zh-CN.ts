@@ -103,6 +103,7 @@ export const zhCN = {
     "exportCanceled": "已取消导出",
     "enable": "启用",
     "enabled": "已启用",
+    "enabledRetiredAxesIgnored": "已启用；包内 {count} 项缩放轴变量已退役并忽略（布局固定标准档）",
     "delete": "删除",
     "deleteTitle": "删除外观资源包？",
     "deleteMessage": "会从本机移除「{name}」，不影响当前个性化设置。",

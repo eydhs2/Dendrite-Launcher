@@ -264,7 +264,7 @@ forge / neoforge 交给 `ForgeInstaller`（跑官方 installer），Fabric / Qui
 
 | RPC | 类型 | 状态 | 说明 |
 | --- | --- | --- | --- |
-| `StartMicrosoftLogin` | stream | ✓ | 回传授权页地址（`AUTH_FLOW_BROWSER_REDIRECT`）：官方第一方 client id + `login.live.com` 旧版端点，**不需要 Azure 应用注册与 Xbox 白名单** |
+| `StartMicrosoftLogin` | stream | ✓ | **自建 Azure 应用 + 标准 OAuth 2.0**：默认 `AUTH_FLOW_BROWSER_LOOPBACK`（Core 自己起回环端口收 code，**本机自动回调 + PKCE**）；`AUTH_FLOW_DEVICE_CODE` 走设备码（大字短码 + Core 轮询）。旧的「官方第一方 client id + `login.live.com` 粘贴回调」已被微软停用（`AUTH_FLOW_BROWSER_REDIRECT` 回 `UNIMPLEMENTED`），见 §AuthEvent |
 | `CompleteMicrosoftLogin` | unary | ✓ | 提交回调 URL/授权码 → MS token → XBL → XSTS → `login_with_xbox` → profile → 保存账号（含轮换后的 refresh token 与皮肤地址） |
 | `ListAccounts` | unary | ✓ | 含账号类型、外置认证所属服务器 |
 | `AddOfflineAccount` | unary | ✓ | 离线 UUID 由用户名稳定派生 |

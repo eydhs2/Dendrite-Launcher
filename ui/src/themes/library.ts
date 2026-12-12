@@ -41,13 +41,19 @@ export interface SplitPackVars {
   appearance: ThemePackAppearancePatch;
   /** 剩余运行时变量（颜色 + 材质强度） */
   rest: Record<string, string>;
+  /**
+   * 旧包声明里被忽略的退役缩放轴变量名（N5）。非空时调用方应给一条
+   * **非阻断说明**（"已启用，但包里的缩放轴已退役"），而不是静默丢弃。
+   */
+  ignoredRetiredVars: string[];
 }
 
-/** 拆分包变量：材质轴 → Appearance 补丁，退役缩放轴 → 丢弃，其余 → 运行时变量。 */
+/** 拆分包变量：材质轴 → Appearance 补丁，退役缩放轴 → 记入 ignoredRetiredVars，其余 → 运行时变量。 */
 export function splitPackVars(vars: Record<string, string>): SplitPackVars {
   const micaVar = vars["--ds-mica-blur"];
   const rest: Record<string, string> = {};
   const appearance: SplitPackVars["appearance"] = {};
+  const ignoredRetiredVars: string[] = [];
   if (micaVar) {
     const numeric = Number.parseFloat(micaVar);
     if (Number.isFinite(numeric)) {
@@ -55,11 +61,14 @@ export function splitPackVars(vars: Record<string, string>): SplitPackVars {
     }
   }
   for (const [name, value] of Object.entries(vars)) {
-    // 退役缩放轴：旧包可能声明，静默丢弃（不参与 Appearance，也不写运行时变量）
-    if ((RETIRED_AXIS_VARS as readonly string[]).includes(name)) continue;
+    // 退役缩放轴：旧包可能声明，丢弃但记下来（启用结果里给非阻断说明）
+    if ((RETIRED_AXIS_VARS as readonly string[]).includes(name)) {
+      ignoredRetiredVars.push(name);
+      continue;
+    }
     rest[name] = value;
   }
-  return { appearance, rest };
+  return { appearance, rest, ignoredRetiredVars };
 }
 
 /** 判定某个变量 key 是否属于白名单（导出时用）。 */

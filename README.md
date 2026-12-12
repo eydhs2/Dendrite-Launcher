@@ -2,12 +2,12 @@
 
 **非官方的 Minecraft Java 版启动器**：Rust + Tauri 2 外壳负责界面与进程托管，Java 21 无头 Core 通过 gRPC 负责下载、安装、启动与崩溃诊断。装游戏、开游戏、管实例、装模组、查崩溃，一个程序完成；数据全部留在本机，无遥测。
 
-[![版本](https://img.shields.io/badge/version-1.0.0--preview.8-479EF5)](https://github.com/eydhs2/Dendrite-Launcher/releases)
+[![版本](https://img.shields.io/badge/version-1.0.0--preview.9-479EF5)](https://github.com/eydhs2/Dendrite-Launcher/releases)
 [![代码许可](https://img.shields.io/badge/code-AGPL--3.0-2EA043)](LICENSE)
 [![品牌资产](https://img.shields.io/badge/brand%20assets-ARR-8B949E)](BRAND.md)
 [![平台](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D6)](docs/RELEASE.md)
 [![Core 测试](https://img.shields.io/badge/core%20tests-531%20passing-2EA043)](docs/DEVELOPMENT.md)
-[![UI 自检](https://img.shields.io/badge/ui%20self--check-191%20passing-2EA043)](docs/DEVELOPMENT.md)
+[![UI 自检](https://img.shields.io/badge/ui%20self--check-203%20passing-2EA043)](docs/DEVELOPMENT.md)
 
 > 本项目与 Mojang Studios、Microsoft 无任何隶属、授权或背书关系。
 > 不提供、不分发任何 Minecraft 游戏本体文件——所有游戏内容都在运行时从官方渠道下载并校验。
@@ -36,7 +36,7 @@
   构建与验证以 Windows 为主）；运行在 WebView2 里，默认 1080×700、最小 960×620。
 - **数据边界清晰**：配置与游戏目录分离，已有 `.minecraft` 可直接复用；无遥测、无账号服务端，
   网络只用于下载与你主动发起的登录。
-- **当前状态**：`1.0.0-preview.8` 预览版，主流程已打通；未完成项与已知限制如实列在
+- **当前状态**：`1.0.0-preview.9` 预览版，主流程已打通；未完成项与已知限制如实列在
   [`docs/FEATURES.md`](docs/FEATURES.md)。
 
 ## 主要特性
@@ -310,7 +310,7 @@ DENDRITE_CORE_READY {"port":52341,"pid":8123,"protocol":"v1","token":"ca4c8e22�
 ```text
 # 署名：Minecraft 官方约定的品牌参数，游戏会写进日志与崩溃报告
 -Dminecraft.launcher.brand=Dendrite Launcher
--Dminecraft.launcher.version=1.0.0-preview.8
+-Dminecraft.launcher.version=1.0.0-preview.9
 -Dminecraft.launcher.brand.url=…
 
 # 标记：自有命名空间，含每次启动唯一的 sessionId
@@ -406,9 +406,11 @@ DENDRITE_SMOKE=true ./gradlew :core:test --tests "*NetworkSmokeTest*"
 - [x] **Java 并入设置**：原「Java 管理」一级页面改为 `设置 → Java`（概览 / 下载 Java / 已装运行时三张卡），侧栏少一个入口
 - [x] **游戏意外退出排查面板**：异常退出即弹出（主动停止不弹），给出 Core 的诊断结论 + 退出码/时长/版本，并提供 8 个可执行动作（崩溃诊断 / 看日志 / 打开日志位置 / 打开崩溃报告 / 检查 Java / 检查模组冲突 / 调大内存 / 复制排查摘要）
 - [x] **资源下载页内容平台化**：左侧筛选（内容源 / 游戏版本 / 加载器 / 分类 / 排序 / 安装目标）+ 右侧卡片网格 + 加载更多 + 详情弹窗；**只借布局与信息密度，不含任何品牌元素**
-- [ ] 阶段二 · 剩余：LiteLoader/OptiFine/Forbric/Morrow 自动安装器、CurseForge 整合包在线浏览与一键导入
+- [x] **加载器收尾**：LiteLoader（官方 jar + md5 校验）与 Forbric（GitHub Releases installer 无头运行）自动安装器均已接通（`LoaderCatalog.implemented=true`，见 `docs/FEATURES.md` §6.4）
+- [x] **按页面代码分割**：9 个页面 + 引导改路由级 `React.lazy`（M8 落地；preview.9 主 chunk 492.02 kB，仍在 500 kB 警告线内）
+- [ ] 阶段二 · 剩余：OptiFine 按 mod 使用（官方禁止第三方直链，不做自动安装）、Morrow 只列版本（官方无 installer）、CurseForge 整合包在线浏览与一键导入
 - [ ] 阶段五 · 设置面剩余：下载 provider 顺序自定义、HMCL 配置键值迁移、OS 凭据库
-- [ ] 阶段四 · UI 剩余：世界/数据包视图、独立游戏设置页、皮肤库、按页面代码分割
+- [ ] 阶段四 · UI 剩余：世界/数据包视图、独立游戏设置页、皮肤库
 - [ ] 阶段四：离线急救包（只打包启动器 + 用户配置备份，**不含任何游戏文件**——见 `docs/FEATURES.md` §6.6）
 
 </details>

@@ -106,6 +106,7 @@ export const enUS: Localized<typeof zhCN> = {
     "exportCanceled": "Export canceled",
     "enable": "Enable",
     "enabled": "Enabled",
+    "enabledRetiredAxesIgnored": "Enabled; {count} scale-axis variables from the pack were retired and ignored (layout stays at the standard scale)",
     "delete": "Delete",
     "deleteTitle": "Delete appearance pack?",
     "deleteMessage": "Removes \"{name}\" from this machine; your current appearance settings stay.",

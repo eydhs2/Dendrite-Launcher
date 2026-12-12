@@ -35,7 +35,7 @@
 # Java Core（含全部单元测试）
 ./gradlew.bat :core:build
 
-# 单文件可执行 jar → core/build/libs/core-1.0.0-beta.3-all.jar（约 22.6 MB）
+# 单文件可执行 jar → core/build/libs/core-1.0.0-preview.9-all.jar（约 23.4 MB）
 ./gradlew.bat :core:fatJar
 
 # 四处版本号一致性（gradle.properties / Cargo.toml / tauri.conf.json / package.json）
@@ -54,8 +54,9 @@ cargo build --manifest-path ui/src-tauri/Cargo.toml   # 开发构建
 cargo run --manifest-path ui/src-tauri/Cargo.toml     # 拉起窗口 + Core 子进程
 ```
 
-本轮 `pnpm build` 通过（主包 441.34 kB / gzip 161.81 kB），`cargo build` 通过但有增量 lock 拒绝访问警告；
-未删除缓存。本轮已出包：版本 `1.0.0-beta.3`（构建测试版），产物在 `dist/`。
+本轮（`1.0.0-preview.9`）`pnpm build` 通过（主包 491.71 kB / gzip 166.03 kB，仍在 500 kB 警告线内；
+9 个页面 + 引导已按路由 `React.lazy` 代码分割），`cargo build` 通过。
+未删除缓存。`dist/` 下产物由 `scripts/build-release.ps1` 生成（不入库）。
 
 出安装包 / 便携版（含 Core jar 内嵌、校验和、发行说明位置）见 [RELEASE.md](RELEASE.md)；
 一条命令：`pwsh -File scripts/build-release.ps1`。
@@ -431,7 +432,7 @@ assertTrue(game.root().startsWith(tmp.toAbsolutePath().normalize()));   // 守�
 | 配置了 `assetProtocol.enable` 却报 `Please add the protocol-asset feature` | `Cargo.toml` 的 `tauri` 依赖必须带 `features = ["protocol-asset"]`，否则本地图片/图标显示不出来 |
 | CurseForge 搜索报 403 / 无结果 | 官方接口要 API Key。不配 Key 时应自动走免 Key 镜像；若镜像也不可用，配 `DENDRITE_CURSEFORGE_KEY` |
 | esbuild 安装脚本被拦 | 需要 `ui/pnpm-workspace.yaml` 里的 `allowBuilds: esbuild: true` |
-| 前端打包体积 | 本轮约 450 kB（gzip 165 kB），`pnpm build` 与生产 UI 自检已通过，仍在 500 kB 警告线以内 |
+| 前端打包体积 | 本轮约 492 kB（gzip 166 kB），`pnpm build` 与生产 UI 自检已通过，仍在 500 kB 警告线以内 |
 | Forge `ResolutionException`：minecraft 与 `_1._20._1` 重复导出包 | 检查 ignoreList 是否排除了实际原版 primary jar；根因已证实，不归咎 Java 21，见 HANDOFF §4/§7 |
 | 子进程退出但尾部异常缺失 | 检查 stdout/stderr EOF 与 dispatcher 排空；共享 3 秒 + 5 秒有界预算，超时明确警告，回归见 `GameProcessTest` |
 | 内容 API 长时间挂在 DNS/send/响应体 | 两 API 共用 `ContentHttp` 的每次请求整体 30 秒 + 100ms 预算；超时/中断取消，中断不再尝试后端 |

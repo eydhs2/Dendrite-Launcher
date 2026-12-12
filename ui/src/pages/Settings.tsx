@@ -369,8 +369,16 @@ function Personalization() {
   };
 
   const enablePack = (pack: (typeof packs.packs)[number]) => {
-    void packs.enable(pack).then((ok) => {
-      if (ok) notify(t("themes.enabled"));
+    void packs.enable(pack).then((result) => {
+      if (!result.ok) return;
+      // N5：旧包里的缩放轴变量已退役 —— 启用成功，但给一条非阻断说明（不静默丢弃）
+      if (result.ignoredRetiredVars.length > 0) {
+        notify(
+          t("themes.enabledRetiredAxesIgnored", { count: result.ignoredRetiredVars.length }),
+        );
+      } else {
+        notify(t("themes.enabled"));
+      }
     });
   };
 

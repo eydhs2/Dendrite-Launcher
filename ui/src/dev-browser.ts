@@ -1252,6 +1252,20 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
             gameDirectory: activeDir,
           };
           fakeInstances.unshift(instance);
+          // 与真实 Core 的合并规则对齐（InstanceServiceImpl.merge）：
+          // 叠加层按 versionId 认领扫描条目 —— 创建（含「转为独立实例」）后，
+          // 同版本的**纯扫描条目**必须被叠加层吃掉，列表里同一版本只出现一次。
+          // 之前这里没做合并，浏览器预览会出现「转换后同版本两条目」的假象。
+          for (let index = fakeInstances.length - 1; index >= 0; index -= 1) {
+            const candidate = fakeInstances[index];
+            if (
+              candidate !== instance &&
+              candidate.hasOverlay === false &&
+              (candidate.versionId ?? candidate.gameVersion) === versionId
+            ) {
+              fakeInstances.splice(index, 1);
+            }
+          }
           return { ...instance };
         }
         case "delete_instance": {
@@ -2066,6 +2080,11 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
                 "--ds-accent-text": "#7FD1C7",
                 "--ds-layer-1": "#1B2430",
                 "--ds-canvas": "#11161D",
+                // 模拟 M5 时期导出的旧包：三个缩放轴在 N5 已退役。
+                // 启用时前端必须**丢弃不应用**并给出非阻断说明（不是非法包，不报错）。
+                "--ds-radius-scale": "1.5",
+                "--ds-density": "1.15",
+                "--ds-font-scale": "1.2",
               },
               assets: [],
               capabilities: [],

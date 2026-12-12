@@ -119,7 +119,7 @@ Rust → 前端这一层用 `tauri::ipc::Channel<T>`：命令拿到 tonic 流后
 ## 7. 版本号唯一来源
 
 ```text
-gradle.properties  dendrite.version=1.0.0-beta.3
+gradle.properties  dendrite.version=1.0.0-preview.9
         │
         ├─→ generateBuildInfo ─→ build-info.properties ─→ LauncherBrand.VERSION（运行期）
         └─→ :core:checkVersion ── 校验 Cargo.toml / tauri.conf.json / package.json 是否一致
@@ -141,7 +141,8 @@ JVM 启动参数（`-Dminecraft.launcher.version`）、日志、安装包元数�
                               └─→ Finding{ 标题, 建议, 证据行号+摘录, 相关模组 }
 ```
 
-规则放在 `core/src/main/resources/crash/crash-tree-v1.json`（40 个根节点 / 13 分类），
+规则放在 `core/src/main/resources/crash/crash-tree-v1.json`（**41 个根节点** / 13 分类；实测以测试日志
+`DecisionTree - 崩溃决策树已加载：engineVersion=1.0.0，根节点 41 个` 为准，2026-12 复核），
 **改规则不用改代码**。加载失败会直接暴露规则错误而不是静默降级。
 
 两条硬性要求：

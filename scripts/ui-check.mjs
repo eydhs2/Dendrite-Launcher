@@ -4382,6 +4382,9 @@ const INSTANCE_CONVERT_CHECK = `
   await sleep(500);
   const scanRow = document.querySelector('.instance-card[data-overlay="scan"]');
   if (!scanRow) return { ok: false, detail: '没有纯扫描条目（hasOverlay=false）可测' };
+  const scanName = (scanRow.querySelector('.inst-name')?.textContent ?? '').trim();
+  const scanVersion = (scanRow.querySelector('.inst-sub-version')?.textContent ?? '').trim();
+  const scanId = scanRow.dataset.instanceId ?? '';
   scanRow.querySelector('.instance-card-head').click();
   await sleep(700);
   const drawer = document.querySelector('.drawer');
@@ -4403,11 +4406,43 @@ const INSTANCE_CONVERT_CHECK = `
       if (snacks.includes('已转为独立实例')) { done = true; break; }
     }
     if (!done) problems.push('点「转为独立实例」后没有成功提示');
+
+    // 合并语义（真实 Core 契约：InstanceServiceImpl.merge 用 versionId 认领扫描条目）：
+    // 转换后同版本只能剩**一条**（叠加层赢），不允许「扫描条目 + 新叠加层」两条目并存。
+    await sleep(1400);
+    const allCards = [...document.querySelectorAll('.instance-card')];
+    const sameName = allCards.filter(
+      (card) => ((card.querySelector('.inst-name')?.textContent ?? '').trim()) === scanName,
+    );
+    if (sameName.length !== 1) {
+      problems.push(
+        '转为独立实例后同版本条目应合并为 1 条（叠加层认领扫描条目），实际 ' + sameName.length + ' 条：'
+        + sameName.map((card) => card.dataset.instanceId + '/' + card.dataset.overlay).join(' + '),
+      );
+    } else {
+      const merged = sameName[0];
+      if (merged.dataset.overlay !== 'overlay') {
+        problems.push('合并后的条目仍标记为扫描条目（应为叠加层）：' + merged.dataset.overlay);
+      }
+      if (merged.dataset.instanceId === scanId) {
+        problems.push('合并后的条目还是原扫描 entry（instanceId 未换成新建的叠加层）');
+      }
+      const mergedVersion = (merged.querySelector('.inst-sub-version')?.textContent ?? '').trim();
+      if (scanVersion && mergedVersion !== scanVersion) {
+        problems.push('合并条目版本号漂移：' + mergedVersion + ' ≠ ' + scanVersion);
+      }
+    }
+    // 抽屉应切到新建的叠加层实例（详情页），而不是停在纯扫描条目上
+    const afterDrawer = document.querySelector('.drawer');
+    if (afterDrawer && (afterDrawer.textContent ?? '').includes('纯扫描条目')) {
+      problems.push('转换后抽屉仍显示「纯扫描条目」，没有切到新实例');
+    }
   }
   return {
     ok: problems.length === 0,
     detail: problems.join('；') ||
-      '纯扫描条目：抽屉说明叠加层语义，并提供「转为独立实例」（create_instance isolation=true）',
+      ('纯扫描条目：抽屉说明叠加层语义，提供「转为独立实例」（create_instance isolation=true）；'
+        + '转换后同版本合并为一条叠加层（' + scanName + '），抽屉切到新实例'),
   };
 `;
 
@@ -4737,6 +4772,83 @@ const N5_THEME_PACK_MANAGEMENT_CHECK = `
     detail: problems.join('；') ||
       ('主题包管理：4 内置 + ' + importedRows.length + ' 个导入包；每行有预览/名称/作者·版本/启用，'
         + '仅导入包可删除；导入与导出按钮齐备；当前启用标记唯一'),
+  };
+`;
+
+/**
+ * N5 · 旧 `.dendrite-theme` 包里的**退役缩放轴**不能被静默忽略：
+ * 启用成功（不报错、不判非法），但要给一条非阻断说明「包里 N 项缩放轴已退役并忽略」，
+ * 且布局轴仍固定标准档（令牌 = 1、无内联覆盖）。包里的颜色变量必须照常生效
+ * （证明只是丢弃缩放轴，不是整个包没启用）。
+ */
+const N5_RETIRED_AXIS_NOTICE_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await sleep(900);
+  const readVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const inlineVar = (name) => document.documentElement.style.getPropertyValue(name).trim();
+  const importedRow = [...document.querySelectorAll('.theme-pack-row')]
+    .find((row) => row.dataset.source === 'imported');
+  if (!importedRow) return { ok: false, detail: '缺少「已导入」外观包（旧包兼容用例）' };
+  const enable = [...importedRow.querySelectorAll('button')]
+    .find((el) => (el.textContent ?? '').trim() === '启用');
+  if (!enable) return { ok: false, detail: '导入包没有「启用」按钮' };
+
+  enable.click();
+  let notice = '';
+  for (let i = 0; i < 26; i += 1) {
+    await sleep(150);
+    const host = document.querySelector('.snackbar-host')?.textContent ?? '';
+    if (host.includes('已启用')) { notice = host; break; }
+  }
+  if (!notice) {
+    problems.push('启用旧包后没有「已启用」提示（说明可能被判成非法包或启用失败）');
+  } else if (!notice.includes('缩放轴')) {
+    problems.push('旧包的缩放轴被静默忽略：启用提示缺少非阻断说明（应说明已退役并忽略）');
+  } else if (!/3\\s*项/.test(notice)) {
+    problems.push('说明没有给出被忽略的缩放轴项数：' + notice.slice(0, 90));
+  }
+  if (document.querySelector('.theme-pack-error')) {
+    problems.push('旧包启用后出现阻断错误（兼容包不应报错）：'
+      + (document.querySelector('.theme-pack-error')?.textContent ?? '').trim().slice(0, 80));
+  }
+
+  // 布局轴必须仍是标准档：令牌默认 1，且没有写内联覆盖
+  for (const name of ['--ds-font-scale', '--ds-density', '--ds-radius-scale']) {
+    const value = readVar(name);
+    if (value !== '1') problems.push(name + ' 启用旧包后被改写成 ' + value + '（应保持标准档 1）');
+    const inline = inlineVar(name);
+    if (inline !== '') problems.push(name + ' 被旧包写成了内联覆盖：' + inline);
+  }
+  // 非缩放轴变量照常生效（证明：忽略的只有退役轴）
+  const inlineCanvas = inlineVar('--ds-canvas');
+  if (!/^#11161d$/i.test(inlineCanvas)) {
+    problems.push('旧包的 --ds-canvas 没有生效（应写入 #11161D）：' + (inlineCanvas || '空'));
+  }
+  const activeRow = [...document.querySelectorAll('.theme-pack-row')]
+    .find((row) => row.querySelector('.chip-primary'));
+  if (!activeRow || activeRow.dataset.source !== 'imported') {
+    problems.push('启用旧包后「当前启用」标记没有落在该导入包上');
+  }
+
+  // 复位到默认石墨包，避免污染后续断言
+  const graphite = [...document.querySelectorAll('.theme-pack-row')]
+    .find((row) => row.dataset.packId === 'graphite');
+  const restore = graphite
+    ? [...graphite.querySelectorAll('button')].find((el) => (el.textContent ?? '').trim() === '启用')
+    : null;
+  if (restore) {
+    restore.click();
+    await sleep(900);
+  }
+  if (inlineVar('--ds-canvas') !== '') {
+    problems.push('复位到石墨后仍残留外观包变量：--ds-canvas=' + inlineVar('--ds-canvas'));
+  }
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      ('旧 .dendrite-theme：启用成功且给出非阻断说明（3 项退役缩放轴已忽略）；'
+        + '布局令牌仍为 1、无内联覆盖；--ds-canvas=#11161D 照常生效；复位石墨无残留'),
   };
 `;
 
@@ -5277,6 +5389,14 @@ const CASES = [
       { label: "主题包管理（预览/作者/启用/删除/导入/导出）", script: N5_THEME_PACK_MANAGEMENT_CHECK },
       { label: "导出当前外观不含缩放轴", script: N5_THEME_PACK_EXPORT_CHECK },
       { label: "字体选择（系统枚举/降级 + 安全字重预览）", script: N5_FONT_SELECTION_CHECK },
+    ],
+  },
+  {
+    page: "settings",
+    query: "anchor=look",
+    name: "外观包 · 旧包退役缩放轴兼容",
+    checks: [
+      { label: "旧包缩放轴被忽略但非静默（启用结果给说明）", script: N5_RETIRED_AXIS_NOTICE_CHECK },
     ],
   },
   {

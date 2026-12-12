@@ -81,6 +81,16 @@ function validateImportedPack(pack: ThemePackModel): ThemeError | null {
   return null;
 }
 
+export interface ThemePackEnableResult {
+  /** 是否启用成功（对比度不足会整体回退） */
+  ok: boolean;
+  /**
+   * 旧包里被忽略的退役缩放轴变量（N5）。非空时调用方要额外给一条非阻断说明：
+   * "已启用，但包里的缩放轴变量已退役、未应用"——不阻止启用，也不静默。
+   */
+  ignoredRetiredVars: string[];
+}
+
 export interface ThemePacksApi {
   /** 内置 4 个 + 已导入包（按内置在前、导入按安装时间倒序） */
   packs: ThemePackModel[];
@@ -90,8 +100,8 @@ export interface ThemePacksApi {
   activePackId: string;
   clearError: () => void;
   reload: () => void;
-  /** 启用：返回是否成功（对比度不足会回退） */
-  enable: (pack: ThemePackModel) => Promise<boolean>;
+  /** 启用：返回是否成功（对比度不足会回退）与旧包被忽略的退役轴 */
+  enable: (pack: ThemePackModel) => Promise<ThemePackEnableResult>;
   remove: (pack: ThemePackModel) => Promise<boolean>;
   /** 选择并导入文件；成功返回包模型，取消返回 null，失败时 error 有值 */
   importFromFile: () => Promise<ThemePackModel | null>;
@@ -136,8 +146,8 @@ export function useThemePacks(): ThemePacksApi {
   const activePackId = appearance.themePackId || DEFAULT_THEME_PACK_ID;
 
   const enable = useCallback(
-    async (pack: ThemePackModel): Promise<boolean> => {
-      const { appearance: packSettings, rest } = splitPackVars(pack.vars);
+    async (pack: ThemePackModel): Promise<ThemePackEnableResult> => {
+      const { appearance: packSettings, rest, ignoredRetiredVars } = splitPackVars(pack.vars);
       const previous: Appearance = appearance;
       const scheme = pack.scheme ?? pack.appearance?.scheme;
       const next: Partial<Appearance> = {
@@ -158,10 +168,10 @@ export function useThemePacks(): ThemePacksApi {
         if (contrast) {
           update(previous);
           setError(contrast);
-          return false;
+          return { ok: false, ignoredRetiredVars };
         }
         setError(null);
-        return true;
+        return { ok: true, ignoredRetiredVars };
       } finally {
         setBusy(false);
       }
