@@ -67,6 +67,13 @@ public final class LoaderVersionResolver {
         }
         String mc = minecraftVersion.trim();
 
+        // 原版没有"加载器版本"这个维度：游戏版本本身就在版本清单里选。
+        // 返回空列表 + 明确原因，避免前端把它渲染成「原版 0 个」（用户报告的歧义）。
+        if (kind == LoaderKind.LOADER_KIND_VANILLA) {
+            return new Resolution(List.of(),
+                    "原版不需要加载器版本：直接选上方的游戏版本即可安装。", "");
+        }
+
         // Cleanroom / Forbric：官方在 GitHub Releases 发 installer jar
         GitHubReleaseInstaller.Flavor githubFlavor = GitHubReleaseInstaller.Flavor.of(kind);
         if (githubFlavor != null) {

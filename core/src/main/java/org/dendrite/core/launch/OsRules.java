@@ -43,6 +43,41 @@ public final class OsRules {
     }
 
     /**
+     * 新版（2026）版本 JSON 把 x64 与 arm64 的 natives 都标成 {@code allow/windows}
+     * （不带 arch 规则），所以 {@link #isAllowed(JsonObject)} 会在 x64 机器上同时放行
+     * {@code natives-windows} 与 {@code natives-windows-arm64}。必须在 rules 之外再按
+     * 库坐标里的 classifier 架构后缀过滤一次，否则会去下载本机用不到的 arm64 原生库
+     * （该 artifact 在镜像/官方往往不存在，表现为「所有候选源均下载失败」）。
+     *
+     * @param libraryName 库坐标，可能带 classifier，如
+     *                    {@code org.lwjgl:lwjgl:3.4.3:natives-windows-arm64}
+     * @return true 表示该库与当前 JVM 架构兼容
+     */
+    public static boolean archCompatible(String libraryName) {
+        if (libraryName == null || libraryName.isBlank()) {
+            return true;
+        }
+        String lower = libraryName.toLowerCase(Locale.ROOT);
+        boolean isArm64 = OS_ARCH.contains("aarch64") || OS_ARCH.contains("arm64");
+        boolean is64Bit = isArm64 || OS_ARCH.contains("64");
+
+        // 只处理 natives 族；普通库（无 classifier）始终兼容
+        boolean natives = lower.contains(":natives-") || lower.contains("-natives-");
+        if (!natives) {
+            return true;
+        }
+        if (lower.contains("arm64")) {
+            return isArm64;
+        }
+        // 32 位专用分类器（natives-windows-x86，注意排除 x86_64）
+        if (lower.contains("-x86") && !lower.contains("x86_64")) {
+            return !is64Bit;
+        }
+        // 无架构后缀的 natives（natives-windows / natives-linux / natives-macos）默认 64 位
+        return is64Bit;
+    }
+
+    /**
      * 判断带 {@code rules} 的元素在当前平台是否启用。
      *
      * @param element 含可选 {@code rules} 字段的 JSON 对象

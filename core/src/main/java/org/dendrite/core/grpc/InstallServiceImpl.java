@@ -362,7 +362,9 @@ public final class InstallServiceImpl extends InstallServiceGrpc.InstallServiceI
             sink.fail(ErrorCode.ERROR_CODE_TASK_CANCELLED, "安装已取消", true);
         } catch (IOException | RuntimeException e) {
             LOG.error("原版安装失败：task={}", taskId, e);
-            sink.fail(ErrorCode.ERROR_CODE_LOADER_INSTALL_FAILED,
+            // 原版没有"加载器"，失败基本是下载/校验问题；用下载失败码，
+            // 前端才会显示「下载失败…」而不是「加载器安装失败…」（用户报告的文案错位）。
+            sink.fail(ErrorCode.ERROR_CODE_DOWNLOAD_FAILED,
                     "原版安装失败："
                             + (e.getMessage() == null ? e.toString() : e.getMessage()), true);
         }

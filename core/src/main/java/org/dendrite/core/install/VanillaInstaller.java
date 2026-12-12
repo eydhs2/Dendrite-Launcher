@@ -488,6 +488,10 @@ public final class VanillaInstaller {
             if (!OsRules.isAllowed(library)) {
                 continue;
             }
+            // 新版 JSON 的 x64 / arm64 natives 共用 allow/windows，需再按架构过滤一次
+            if (!OsRules.archCompatible(str(library, "name"))) {
+                continue;
+            }
             JsonObject downloads = library.has("downloads")
                     ? library.getAsJsonObject("downloads") : null;
             if (downloads == null || !downloads.has("artifact")) {
