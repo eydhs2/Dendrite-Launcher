@@ -1688,16 +1688,18 @@ function AboutSettings() {
 }
 
 // ---------------------------------------------------------------------------
-//  账户 · 微软登录（自建 Azure 应用）
+//  账户 · 微软登录（官方内置客户端 + 可选自定义）
 // ---------------------------------------------------------------------------
 
 /**
- * 微软登录的 Azure 应用 ID。
+ * 微软登录使用的客户端 ID。
  *
- * 为什么要用户自己注册：微软已经拦停「借别家启动器 client id + 手动粘贴授权码」
- * 的旧做法（授权后会停在警告页）。标准 OAuth 需要应用自己的 client id，
- * 把别人的 id 内置进产品既不稳定也不合规。所以这里给一个可填的框 + 注册指引，
- * 并在没配置时明确说明"微软登录暂时不可用"，而不是让用户点了才发现登不上。
+ * Dendrite 的 AppID 已获 Mojang API allow list 批准，**默认使用官方内置客户端，
+ * 开箱即可登录**；这里只是给需要调试/自建应用的人一个可选覆盖入口。
+ * 留空即使用内置客户端；填写后优先使用填写的 GUID。
+ *
+ * 若内置客户端返回 AADSTS70002（应用未标记为公共客户端），需要在 Azure 门户
+ * 应用注册里勾选「允许公共客户端流」，见下方折叠说明。
  */
 function AccountSettings() {
   const notify = useSnackbar();
@@ -1773,7 +1775,7 @@ function AccountSettings() {
         <div className="kv-table">
           <Kv
             label={t("settings.status2")}
-            value={configured ? t("settings.configuredSource", { value: settings?.microsoftClientSource ?? "—" }) : t("settings.notConfigured")}
+            value={configured ? t("settings.configuredSource", { value: settings?.microsoftClientSource ?? "—" }) : t("settings.usingBuiltInClient")}
           />
         </div>
 
@@ -1795,6 +1797,10 @@ function AccountSettings() {
 
         {showGuide && (
           <>
+            <div className="banner banner-info">
+              <Icon name="info" size={16} />
+              <span>{t("settings.builtInClientApprovedBanner")}</span>
+            </div>
             <div className="banner banner-warning">
               <Icon name="warning" size={16} />
               <span>

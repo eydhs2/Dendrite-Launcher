@@ -264,8 +264,8 @@ forge / neoforge 交给 `ForgeInstaller`（跑官方 installer），Fabric / Qui
 
 | RPC | 类型 | 状态 | 说明 |
 | --- | --- | --- | --- |
-| `StartMicrosoftLogin` | stream | ✓ | **自建 Azure 应用 + 标准 OAuth 2.0**：默认 `AUTH_FLOW_BROWSER_LOOPBACK`（Core 自己起回环端口收 code，**本机自动回调 + PKCE**）；`AUTH_FLOW_DEVICE_CODE` 走设备码（大字短码 + Core 轮询）。旧的「官方第一方 client id + `login.live.com` 粘贴回调」已被微软停用（`AUTH_FLOW_BROWSER_REDIRECT` 回 `UNIMPLEMENTED`），见 §AuthEvent |
-| `CompleteMicrosoftLogin` | unary | ✓ | 提交回调 URL/授权码 → MS token → XBL → XSTS → `login_with_xbox` → profile → 保存账号（含轮换后的 refresh token 与皮肤地址） |
+| `StartMicrosoftLogin` | stream | ✓ | **内置已批准 AppID + 标准 OAuth 2.0**：默认 `AUTH_FLOW_BROWSER_LOOPBACK`（Core 自己起回环端口收 code，**本机自动回调 + PKCE**）；`AUTH_FLOW_DEVICE_CODE` 走设备码（大字短码 + Core 轮询）。client id 默认用 **Mojang AppID allow list 已批准的内置 AppID**，用户无需配置；`AUTH_FLOW_BROWSER_REDIRECT`（旧的粘贴回调）回 `UNIMPLEMENTED`，见 §AuthEvent |
+| `CompleteMicrosoftLogin` | unary | △ | 旧「粘贴回调地址」入口已停用：Core 直接回 `UNIMPLEMENTED` 并说明"授权后会停在警告页，请用账户页的本机回调/设备码"（历史字段保留） |
 | `ListAccounts` | unary | ✓ | 含账号类型、外置认证所属服务器 |
 | `AddOfflineAccount` | unary | ✓ | 离线 UUID 由用户名稳定派生 |
 | `RemoveAccount` | unary | ✓ | |
@@ -334,7 +334,8 @@ message InstallProgress {
 
 ### `AuthEvent`（`StartMicrosoftLogin`）
 
-微软登录在 2026-11 重做后是**一条完整的长连接流**（可能持续几分钟）：
+微软登录在 2026-12 换成**内置已获批 AppID** 后是**一条完整的长连接流**（可能持续几分钟），
+用户不需要自建 Azure 应用、也不复制任何东西：
 
 ```text
 browser{url, redirect_uri, callback_port}   或   device_code{user_code, verification_uri, interval_seconds}
@@ -349,7 +350,10 @@ account{AuthAccount}   ← 成功即写入账号并设为当前
   再调任何东西；`flow = AUTH_FLOW_DEVICE_CODE`：Core 自己轮询令牌端点。
 - `AUTH_FLOW_BROWSER_REDIRECT` + `CompleteMicrosoftLogin` 仍保留在协议里，但 Core 直接回
   `UNIMPLEMENTED` 并说明"该流程已被微软停用"——旧方案授权后会停在警告页。
-- client id 从设置读（或环境变量），也可用 `StartMicrosoftLoginRequest.client_id` 临时覆盖。
+- client id 默认是**内置已批准 AppID**（GUID，直接走 v2.0 端点）；可选用
+  `StartMicrosoftLoginRequest.client_id` 临时覆盖，或用环境变量 `DENDRITE_MS_CLIENT_ID`
+  （自定义 Azure 应用必须自行通过 Mojang AppID 审核）。16 位十六进制的旧 Live 形态
+  只保留识别，会在启动登录时被明确拒绝并提示清空覆盖值。
 - 令牌**从不回传前端**；`AuthAccount.avatar_url` 携带皮肤地址供头像组件使用。
 
 ## 流式调用的三条约定

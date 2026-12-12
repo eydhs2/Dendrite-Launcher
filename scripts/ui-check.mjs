@@ -2515,6 +2515,174 @@ const ACCOUNTS_MSA_CHECK = `
   };
 `;
 
+/**
+ * 微软登录前置条件 ①：内置 AppID 已获 Mojang 批准，向导里**不能**再出现
+ * 「注册 Azure 应用 / 填应用 ID / 去设置配置」这类阻塞步骤。
+ */
+const ACCOUNTS_MSA_BUILTIN_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await sleep(500);
+  const trigger = [...document.querySelectorAll('button')]
+    .find((button) => (button.textContent || '').includes('微软正版登录'));
+  if (!trigger) return { ok: false, detail: '账户页没有「微软正版登录」入口' };
+  trigger.click();
+  await sleep(700);
+  const dialog = document.querySelector('.dialog');
+  if (!dialog) return { ok: false, detail: '点微软登录后没有打开向导' };
+  const text = dialog.textContent || '';
+  if (!text.includes('已获 Mojang AppID allow list 批准')) {
+    problems.push('没有写明内置客户端已获 Mojang AppID allow list 批准');
+  }
+  if (!text.includes('无需自行配置')) problems.push('没有说明无需自行配置 Azure 应用');
+  for (const legacy of ['注册一个 Azure 应用', 'Azure 应用 ID', 'portal.azure.com', '应用注册']) {
+    if (text.includes(legacy)) problems.push('仍在要求自建 Azure 应用：' + legacy);
+  }
+  if (dialog.querySelector('.banner-warning')) problems.push('登录前仍有「需要配置」警告横幅');
+  const blocking = [...dialog.querySelectorAll('button')]
+    .find((button) => (button.textContent || '').includes('去设置里填写'));
+  if (blocking) problems.push('仍有「去设置里填写」阻塞按钮');
+  const close = [...dialog.querySelectorAll('button')].find((b) => (b.textContent || '').includes('关闭'));
+  if (close) close.click();
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      '微软登录向导：内置官方 AppID 已获 Mojang 批准，无自建 Azure 步骤 / 警告 / 阻塞按钮',
+  };
+`;
+
+/** 微软登录前置条件 ②：自定义客户端 ID 是**折叠的高级项**，默认收起、展开可用。 */
+const ACCOUNTS_MSA_CUSTOM_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await sleep(450);
+  const trigger = [...document.querySelectorAll('button')]
+    .find((button) => (button.textContent || '').includes('微软正版登录'));
+  if (!trigger) return { ok: false, detail: '账户页没有「微软正版登录」入口' };
+  trigger.click();
+  await sleep(650);
+  const dialog = document.querySelector('.dialog');
+  if (!dialog) return { ok: false, detail: '点微软登录后没有打开向导' };
+  const chip = [...dialog.querySelectorAll('button')]
+    .find((button) => (button.textContent || '').includes('使用自定义客户端 ID'));
+  if (!chip) problems.push('缺少「使用自定义客户端 ID」折叠项');
+  else {
+    if (chip.getAttribute('aria-expanded') !== 'false') {
+      problems.push('自定义客户端 ID 默认不是折叠状态');
+    }
+    if (dialog.querySelector('.msa-advanced')) problems.push('自定义客户端 ID 面板默认就展开了');
+    chip.click();
+    await sleep(300);
+    const panel = dialog.querySelector('.msa-advanced');
+    if (!panel) problems.push('展开后没有自定义客户端 ID 面板');
+    else {
+      const input = panel.querySelector('input');
+      if (!input) problems.push('自定义客户端 ID 面板缺少输入框');
+      else {
+        if (!(input.placeholder || '').includes('00000000-0000-0000-0000')) {
+          problems.push('自定义 ID 输入框占位不是 GUID 示例');
+        }
+        const setValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+        setValue.call(input, '00000000-1111-2222-3333-444444444444');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        await sleep(150);
+        if (input.value !== '00000000-1111-2222-3333-444444444444') {
+          problems.push('自定义客户端 ID 输入框不能输入');
+        }
+      }
+      if (!(panel.textContent || '').includes('留空则用启动器当前生效的客户端')) {
+        problems.push('缺少「留空回内置」的说明');
+      }
+    }
+  }
+  const close = [...dialog.querySelectorAll('button')].find((b) => (b.textContent || '').includes('关闭'));
+  if (close) close.click();
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      '微软登录向导：自定义客户端 ID 收在折叠高级项里（默认收起、可展开输入、留空回内置）',
+  };
+`;
+
+/** 微软登录前置条件 ③：未做任何配置就能直接点「开始登录」，且点击后真的进入等待态。 */
+const ACCOUNTS_MSA_START_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await sleep(450);
+  const trigger = [...document.querySelectorAll('button')]
+    .find((button) => (button.textContent || '').includes('微软正版登录'));
+  if (!trigger) return { ok: false, detail: '账户页没有「微软正版登录」入口' };
+  trigger.click();
+  await sleep(650);
+  const dialog = document.querySelector('.dialog');
+  if (!dialog) return { ok: false, detail: '点微软登录后没有打开向导' };
+  const start = [...dialog.querySelectorAll('button')]
+    .find((button) => (button.textContent || '').includes('开始登录'));
+  if (!start) problems.push('缺少「开始登录」按钮');
+  else {
+    if (start.disabled) problems.push('未做任何配置就把「开始登录」禁用了');
+    start.click();
+    await sleep(1000);
+    if (!(dialog.querySelector('.msa-running') || dialog.querySelector('.msa-code'))) {
+      problems.push('点「开始登录」后没有进入等待态');
+    }
+    const stateText = dialog.textContent || '';
+    if (stateText.includes('还没有配置')) problems.push('开始登录时仍提示未配置客户端 ID');
+    if (dialog.querySelector('.banner-warning')) problems.push('登录过程中出现「需要配置」警告横幅');
+  }
+  const close = [...dialog.querySelectorAll('button')].find((b) => (b.textContent || '').includes('关闭'));
+  if (close) close.click();
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      '微软登录向导：无需任何配置即可开始登录，点击后立即进入等待态',
+  };
+`;
+
+/** 微软登录前置条件 ④：设备码流程仍可用（短码 + 验证地址），前置条件放宽后没被破坏。 */
+const ACCOUNTS_MSA_DEVICECODE_CHECK = `
+  const problems = [];
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await sleep(450);
+  const trigger = [...document.querySelectorAll('button')]
+    .find((button) => (button.textContent || '').includes('微软正版登录'));
+  if (!trigger) return { ok: false, detail: '账户页没有「微软正版登录」入口' };
+  trigger.click();
+  await sleep(650);
+  const dialog = document.querySelector('.dialog');
+  if (!dialog) return { ok: false, detail: '点微软登录后没有打开向导' };
+  const flow = [...dialog.querySelectorAll('.msa-flow')]
+    .find((button) => (button.textContent || '').includes('设备码'));
+  if (!flow) problems.push('缺少设备码流程');
+  else {
+    flow.click();
+    await sleep(250);
+    const start = [...dialog.querySelectorAll('button')]
+      .find((button) => (button.textContent || '').includes('开始登录'));
+    if (!start) problems.push('设备码流程缺少「开始登录」按钮');
+    else {
+      start.click();
+      await sleep(1300);
+      const code = dialog.querySelector('.msa-code-value');
+      if (!code) problems.push('设备码流程没有显示短码');
+      else {
+        const value = (code.textContent || '').trim();
+        if (!/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(value)) problems.push('设备码短码形态异常：' + value);
+      }
+      if (!(dialog.textContent || '').includes('microsoft.com/link')) {
+        problems.push('设备码没有给出可打开的验证地址');
+      }
+    }
+  }
+  const close = [...dialog.querySelectorAll('button')].find((b) => (b.textContent || '').includes('关闭'));
+  if (close) close.click();
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('；') ||
+      '微软登录向导：设备码流程仍可用（短码大字 + 验证地址），前置条件放宽没有破坏它',
+  };
+`;
+
 /** 启动失败 ≠ 崩溃：环境问题只在主页提示，不弹崩溃排查面板。 */
 const LAUNCH_FAILED_CHECK = `
   const problems = [];
@@ -5135,6 +5303,10 @@ const CASES = [
       { label: "无横向溢出", script: COMMON },
       { label: "2D 平面头像", script: AVATAR_CHECK },
       { label: "微软登录向导", script: ACCOUNTS_MSA_CHECK },
+      { label: "微软登录：内置已批准 AppID（无自建步骤）", script: ACCOUNTS_MSA_BUILTIN_CHECK },
+      { label: "微软登录：自定义客户端 ID 折叠高级项", script: ACCOUNTS_MSA_CUSTOM_CHECK },
+      { label: "微软登录：无需配置即可开始", script: ACCOUNTS_MSA_START_CHECK },
+      { label: "微软登录：设备码流程保持可用", script: ACCOUNTS_MSA_DEVICECODE_CHECK },
       { label: "对话框输入", script: DIALOG_INPUT_CHECK },
       { label: "页面骨架", script: SHELL_CHECK },
       { label: "卡片规格", script: CARD_CHECK },

@@ -3,7 +3,6 @@ import {
   addExternalAccount,
   addExternalServer,
   addOfflineAccount,
-  getLauncherSettings,
   listExternalServers,
   openExternalUrl,
   refreshAccount,
@@ -14,11 +13,9 @@ import {
   type Account,
   type AuthEvent,
   type ExternalServer,
-  type LauncherSettings,
   type MicrosoftLoginFlow,
 } from "../api";
 import { Icon } from "../icons";
-import { navigate } from "../nav";
 import { useStore } from "../state/store";
 import {
   ACCOUNT_ROW_AVATAR_SIZE,
@@ -157,11 +154,10 @@ export default function Accounts() {
   /**
    * 微软正版登录向导。
    *
-   * 旧实现的「打开页面 → 复制地址栏 → 粘贴回来」已被微软拦停（授权后会停在
-   * "你已进入一个通常不会显示的页面"警告页），所以现在走自建 Azure 应用的标准 OAuth：
-   * 本机回调（默认）或设备码，用户全程不需要复制任何东西。
-   *
-   * 没配置 Azure 应用 ID 时不假装能登：直接告诉用户怎么弄，并给一个跳转按钮。
+   * 默认直接用 Dendrite 自己的、已获 Mojang AppID allow list 批准的公共客户端：
+   * 没有"先配置 Azure 应用 ID"这道前置条件，用户点开就能登录。
+   * 两条标准 OAuth 流程二选一：本机回调（默认，浏览器登录完自动回来）或设备码。
+   * 自定义客户端 ID 收在折叠的高级项里（填了只对本次登录生效，清空回内置）。
    */
   const openMicrosoftLogin = () => {
     const close = dialog.showDialog({
@@ -373,40 +369,23 @@ export default function Accounts() {
 /**
  * 微软登录向导（自管理状态机）。
  *
- * 状态：checking（查设置里有没有 client id）→ idle（选方式）→ running（等授权）
- * → done / failed。所有步骤都从 Core 的登录流里来，前端不猜。
+ * 状态：idle（选方式/可选自定义 ID）→ running（等授权）→ done / failed。
+ * 默认用 Core 内置的、已获 Mojang 批准的 AppID——这里**不再读取/校验任何"已配置"状态**，
+ * 也就没有"先去设置里填 Azure 应用 ID"的阻塞步骤。所有流程事实都从 Core 的登录流里来。
  */
 function MicrosoftLoginWizard({ onSuccess }: { onSuccess: (account: Account) => void }) {
   const notify = useSnackbar();
-  const [settings, setSettings] = useState<LauncherSettings | null>(null);
-  const [checking, setChecking] = useState(true);
   const [flow, setFlow] = useState<MicrosoftLoginFlow>("loopback");
   const [phase, setPhase] = useState<"idle" | "running" | "failed">("idle");
   const [status, setStatus] = useState(t("accounts.readyClickingStartSignIn"));
   const [browserUrl, setBrowserUrl] = useState("");
   const [userCode, setUserCode] = useState("");
   const [verifyUri, setVerifyUri] = useState("");
+  /** 可选覆盖：空 = 用内置已批准 AppID；填了只在本次登录里传给 Core。 */
+  const [customClientId, setCustomClientId] = useState("");
+  const [showCustomClientId, setShowCustomClientId] = useState(false);
   const [error, setError] = useState("");
   const startedRef = useRef(false);
-
-  useEffect(() => {
-    let alive = true;
-    void getLauncherSettings()
-      .then((value) => {
-        if (alive) setSettings(value);
-      })
-      .catch(() => {
-        if (alive) setSettings(null);
-      })
-      .finally(() => {
-        if (alive) setChecking(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, []);
-
-  const configured = settings?.microsoftClientConfigured ?? false;
 
   const handleEvent = (event: AuthEvent) => {
     switch (event.kind) {
@@ -448,100 +427,37 @@ function MicrosoftLoginWizard({ onSuccess }: { onSuccess: (account: Account) => 
 
   const begin = () => {
     if (startedRef.current) return;
+    const override = customClientId.trim();
+    if (override && !/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(override)) {
+      setPhase("failed");
+      setError(t("accounts.customClientIdInvalid"));
+      return;
+    }
     startedRef.current = true;
     setPhase("running");
     setError("");
     setUserCode("");
     setBrowserUrl("");
     setStatus(flow === "deviceCode" ? t("accounts.gettingADeviceCode") : t("accounts.startingTheLocalCallbackPort"));
-    void startMicrosoftLogin({ flow, timeoutSeconds: 300 }, handleEvent).catch((e) => {
+    void startMicrosoftLogin({
+      flow,
+      clientId: override || undefined,
+      timeoutSeconds: 300,
+    }, handleEvent).catch((e) => {
       startedRef.current = false;
       setPhase("failed");
       setError(String(e));
     });
   };
 
-  if (checking) {
-    return (
-      <div className="msa-wizard">
-        <LoadingState label={t("accounts.loadingSignInSettings")} rows={2} />
-      </div>
-    );
-  }
-
-  if (!configured) {
-    return (
-      <div className="msa-wizard">
-        <div className="banner banner-warning">
-          <Icon name="key" size={16} />
-          <span>
-            {t("accounts.noAzureApplicationIdConfigured")}
-          </span>
-        </div>
-        <div className="msa-section-title">{t("accounts.registerAnAzureApp6")}</div>
-        <ol className="msa-steps">
-          <li>
-            {t("accounts.open")} <code className="selectable">portal.azure.com</code> {t("accounts.thenGoToMicrosoftEntra")}
-          </li>
-          <li>
-            {t("accounts.forSupportedAccountTypesChoose")}<strong>{t("accounts.personalMicrosoftAccountsOnly")}</strong>
-            {t("accounts.theWrongChoiceGivesNo")}
-          </li>
-          <li>
-            {t("accounts.forTheRedirectUriPlatform")} <strong>{t("accounts.mobileAndDesktopApplications")}</strong>{t("accounts.andFillIn")}
-            <code className="selectable"> http://localhost </code>
-            {t("common.punctPeriod")}
-          </li>
-          <li>
-            {t("accounts.onTheAuthenticationPageEnable")} <strong>{t("accounts.allowPublicClientFlows")}</strong> {t("accounts.otherwiseYouLlGetAadsts7000218")}
-          </li>
-          <li>
-            <strong>{t("accounts.applyForAndPassThe")}</strong> {t("accounts.thisStepDecides")}
-            <code>XboxLive.signin</code> {t("accounts.whetherItWorksWithoutApproval")}
-            <code> 403 Invalid app registration</code>
-            {t("common.punctPeriod")}
-          </li>
-          <li>{t("accounts.pasteTheApplicationClientId")}</li>
-        </ol>
-        <div className="msa-links">
-          <Button
-            variant="outlined"
-            icon="external"
-            onClick={() =>
-              void openExternalUrl("https://developer.microsoft.com/games/publish").catch(() => {})
-            }
-          >
-            {t("accounts.xboxDeveloperProgram")}
-          </Button>
-          <Button
-            variant="text"
-            icon="external"
-            onClick={() => void openExternalUrl("https://aka.ms/AppRegInfo").catch(() => {})}
-          >
-            {t("accounts.appRegistrationHelp")}
-          </Button>
-          <Button
-            variant="text"
-            icon="external"
-            onClick={() => void openExternalUrl("https://portal.azure.com").catch(() => {})}
-          >
-            {t("accounts.azurePortal")}
-          </Button>
-        </div>
-        <div className="msa-foot">
-          <span className="msa-note">
-            {t("accounts.untilApprovedOfflineAccountsAnd")}
-          </span>
-          <Button icon="settings" onClick={() => navigate({ page: "settings", tab: "accounts" })}>
-            {t("accounts.fillItInSettings")}
-          </Button>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="msa-wizard">
+      {/* 默认就是已获批的官方客户端：没有"先去配置"这一步 */}
+      <div className="banner banner-info">
+        <Icon name="shield" size={16} />
+        <span>{t("accounts.builtInApprovedClient")}</span>
+      </div>
+
       <div className="msa-flow-picker">
         <button
           type="button"
@@ -568,6 +484,30 @@ function MicrosoftLoginWizard({ onSuccess }: { onSuccess: (account: Account) => 
           <span className="msa-flow-hint">{t("accounts.enterAShortCodeIn")}</span>
         </button>
       </div>
+
+      {/* 高级项默认折叠：内置 AppID 已经够用，只有自定义/调试时才需要展开 */}
+      <button
+        type="button"
+        className="chip chip-action"
+        aria-expanded={showCustomClientId}
+        disabled={phase === "running"}
+        onClick={() => setShowCustomClientId((shown) => !shown)}
+      >
+        {t("accounts.useCustomClientId")}
+      </button>
+      {showCustomClientId && (
+        <div className="msa-advanced">
+          <TextField
+            label={t("accounts.customClientIdLabel")}
+            placeholder="00000000-0000-0000-0000-000000000000"
+            value={customClientId}
+            onChange={(event) => setCustomClientId(event.target.value)}
+            icon="key"
+            disabled={phase === "running"}
+          />
+          <p className="dialog-help">{t("accounts.customClientIdHint")}</p>
+        </div>
+      )}
 
       {phase === "running" && (
         <div className="msa-running">
@@ -629,21 +569,14 @@ function MicrosoftLoginWizard({ onSuccess }: { onSuccess: (account: Account) => 
         </div>
       )}
 
-      {phase === "failed" && /Xbox 开发者|app registration|应用 ID 不被微软|未被批准/i.test(error) && (
+      {phase === "failed"
+        && customClientId.trim() !== ""
+        && /allow list|app registration|AppID|应用 ID|未被批准|未获批/i.test(error) && (
         <div className="msa-links">
           <Button
             variant="text"
             icon="external"
-            onClick={() =>
-              void openExternalUrl("https://developer.microsoft.com/games/publish").catch(() => {})
-            }
-          >
-            {t("accounts.viewTheXboxDeveloperProgram")}
-          </Button>
-          <Button
-            variant="text"
-            icon="external"
-            onClick={() => void openExternalUrl("https://aka.ms/AppRegInfo").catch(() => {})}
+            onClick={() => void openExternalUrl("https://aka.ms/mce-reviewappid").catch(() => {})}
           >
             {t("accounts.appRegistrationHelp")}
           </Button>

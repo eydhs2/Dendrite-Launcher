@@ -61,8 +61,8 @@
 ### 账户
 
 - **离线账户**：UUID 由用户名稳定派生，与官方启动器 / HMCL 一致。
-- **微软正版登录**：标准 OAuth 2.0（本机回调 + PKCE，或设备码）。需要自建 Azure 应用 `client id`，
-  且 Minecraft 服务只承认获批的 Xbox 开发者计划应用——准入现实见
+- **微软正版登录**：标准 OAuth 2.0（本机回调 + PKCE，或设备码）。内置 AppID 已获
+  Mojang AppID allow list 批准，**无需自建 Azure 应用、无需配置**；准入经过见
   [`docs/FEATURES.md` §5.0.1](docs/FEATURES.md)。
 - **外置认证**：authlib-injector / Yggdrasil，登记服务器后用户名密码登录，启动时自动注入 `-javaagent`。
 - **令牌加密**：`accounts.json` 的三个令牌字段用 AES-256-GCM + 本机密钥加密落盘。
@@ -330,7 +330,7 @@ DENDRITE_CORE_READY {"port":52341,"pid":8123,"protocol":"v1","token":"ca4c8e22�
 | --- | --- | --- |
 | 离线账号 | 可用 | UUID 由 `OfflinePlayer:<name>` 派生，与官方启动器 / HMCL 完全一致 |
 | 外置认证 | 可用 | authlib-injector / Yggdrasil：登记服务器 → 用户名密码登录 → 启动时自动注入 `-javaagent` |
-| 微软正版 | 可用（需自建 Azure 应用） | 标准 OAuth 2.0：本机回调 + PKCE，或设备码；client id 在 设置 → 账户 或环境变量 `DENDRITE_MS_CLIENT_ID` 配置 |
+| 微软正版 | 可用（官方已批准 AppID，无需自建应用） | 标准 OAuth 2.0：本机回调 + PKCE，或设备码；内置 Mojang AppID allow list 已批准的客户端，用户无需自行配置（环境变量 `DENDRITE_MS_CLIENT_ID` 可覆盖为自定义应用） |
 
 外置认证的使用流程：
 
@@ -343,7 +343,7 @@ LaunchGame → 自动带上 -javaagent:authlib-injector.jar=<api_root>
 
 令牌**永不通过 gRPC 回传**，只在 Core 内部用于拼接启动参数。
 
-微软登录的准入限制（Minecraft 服务只承认获批的 Xbox 开发者计划应用）、注册步骤与已知风险，
+微软登录的 AppID 准入经过（自建应用的 403 墙 → Mojang AppID allow list 获批记录）与已知风险，
 见 [`docs/FEATURES.md` §5.0](docs/FEATURES.md) 与 §5.0.1；相关踩坑记录见
 [`docs/HANDOFF.md`](docs/HANDOFF.md)。
 
@@ -401,7 +401,7 @@ DENDRITE_SMOKE=true ./gradlew :core:test --tests "*NetworkSmokeTest*"
 - [x] **阶段二 · 材质/光影**：`InstallMod` + `ContentTarget`，装进 `resourcepacks/` 或 `shaderpacks/`
 - [x] **发行工程**：Core jar 内嵌安装包、内置 JRE 优先查找、`scripts/build-release.ps1` 一条命令出包（NSIS + 便携版 + 校验和）
 - [x] **首个发行版 `0.4.0-alpha.1`**：安装包与便携版实测可装可跑（已归档到 `dist/previous/`）
-- [x] **微软正版登录**：自建 Azure 应用 + 标准 OAuth 2.0（本机回调 + PKCE / 设备码）；令牌加密落盘（AES-256-GCM + 本机密钥，老明文自动升级）
+- [x] **微软正版登录**：内置已获 Mojang AppID allow list 批准的客户端 + 标准 OAuth 2.0（本机回调 + PKCE / 设备码，无需自建 Azure 应用）；令牌加密落盘（AES-256-GCM + 本机密钥，老明文自动升级）
 - [x] **Java 运行时一键安装**：官方 Eclipse Temurin（Adoptium）清单 + **官方 SHA256 校验** + 解压自检，装进配置目录 `jre/`（可随便携版一起带走）；系统装的 Java 不会被删
 - [x] **Java 并入设置**：原「Java 管理」一级页面改为 `设置 → Java`（概览 / 下载 Java / 已装运行时三张卡），侧栏少一个入口
 - [x] **游戏意外退出排查面板**：异常退出即弹出（主动停止不弹），给出 Core 的诊断结论 + 退出码/时长/版本，并提供 8 个可执行动作（崩溃诊断 / 看日志 / 打开日志位置 / 打开崩溃报告 / 检查 Java / 检查模组冲突 / 调大内存 / 复制排查摘要）

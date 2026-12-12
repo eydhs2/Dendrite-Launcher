@@ -3,6 +3,10 @@
 > 用途：提交 https://aka.ms/mce-reviewappid 时，把下面「英文正文」整段贴进 Justification 字段。
 > 产品名已从 Aether Launcher 改为 **Dendrite Launcher**，旧名不再使用。
 >
+> **状态：已获批（2026-12，一次通过）**——批准的 AppID 已内置进启动器
+> （`core/.../auth/ClientIdVault.java` 异或存储），用户不再需要自建 Azure 应用。
+> 获批记录见文末「获批记录与后续落地检查」。
+>
 > 提交前确认四件事：
 > 1. 已注册 Azure 应用（公共客户端 / 重定向 `http://localhost` / 勾选「允许公共客户端流」）；
 > 2. 已记下 Application (client) ID；
@@ -61,3 +65,48 @@ Dendrite Launcher is a non-commercial, open-source launcher for Minecraft: Java 
 1. **别写"替代官方启动器""比官方更好"**——写清"用户登自己的号、玩自己买的游戏"。
 2. **数据用途必须写死**：只用于本地启动，不落服务器、不分析、不共享。
 3. **不承诺做不到的事**：不要写"我们不会收集任何数据"然后实现里带遥测；本项目确实没有任何遥测。
+
+---
+
+## 获批记录与后续落地检查
+
+| 项 | 记录 |
+| --- | --- |
+| 提交渠道 | [aka.ms/mce-reviewappid](https://aka.ms/mce-reviewappid)（Mojang Enforcement 的 AppID 审核表） |
+| 提交内容 | 本文件的英文正文 + 下方「各字段怎么填」 |
+| 审批结果 | **通过**（2026-12，一次通过，无补件往返；本记录写于 2026-12-12，批准早于该日） |
+| 批准的 AppID | `a89cf484-f724-4770-ac6d-139105d22451` |
+| 批准含义 | 该 Azure AD 公共客户端进入 Minecraft Services 的 AppID allow list，可调用 `login_with_xbox` 与 `minecraft/profile`（仅限正版账号登录与读取本人档案） |
+| 邮件要点（团队转述） | ① 申请的应用 ID 已加入 allow list；② 仅限已声明的用途（用户用自己的微软账号登录、读取本人档案并启动游戏），不得转售/共享账号或绕过所有权校验；③ 后续如需更换 AppID 需重新提交审核 |
+| 落地位置 | `core/src/main/java/org/dendrite/core/auth/ClientIdVault.java`（GUID 异或存储；注释说明"这是公开客户端 ID，不是机密"）；文档记录见 `docs/FEATURES.md` §5.0 |
+
+### 获批 ≠ Azure 应用已配好公共客户端
+
+Mojang 批准的是"这个 AppID 能访问 Minecraft 服务"；**OAuth 设备码 / 公共客户端能力
+属于 Azure 应用注册自己的配置**，两件事相互独立。2026-12-12 的真实 HTTP 冒烟
+（`POST https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode`，
+`client_id=a89cf484-f724-4770-ac6d-139105d22451`，`scope=XboxLive.signin offline_access`）
+返回：
+
+```text
+HTTP 401 invalid_client
+AADSTS70002: The provided client is not supported for this feature.
+The client application must be marked as 'mobile.'
+```
+
+这不是网络问题，也不是"AppID 未被批准"——AppID 确实存在（换成 `/common` 会回
+`AADSTS9002346: Application 'a89cf484-…' (Dendrite Launcher) is configured for use by
+Microsoft Account users only`，证明应用与类型都对）。它说明 Azure 门户里这两项还没生效：
+
+1. **身份验证 → 高级设置 → 允许公共客户端流 = 是**（清单 `allowPublicClient: true`，
+   或部分租户需要 `isFallbackPublicClient: true`）；
+2. 平台注册为「移动和桌面应用程序」，重定向 URI 含 `http://localhost`
+   （设备码流程还常用 `https://login.microsoftonline.com/common/oauth2/nativeclient`）。
+
+改完门户后重跑冒烟即可验收，命令见 `docs/FEATURES.md` §5.0.1 第 4 步
+（`DENDRITE_SMOKE=true` 的 `MicrosoftAuthClientTest.realDeviceCodeEndpointAcceptsBuiltInAppId`；
+**device_code 是凭据，任何日志/报告都不要打印**）。
+
+> 换 AppID 的清单：更新本文件的获批记录 → 重算 `ClientIdVault.MASKED_APP_ID` 掩码字节
+> → 更新 `docs/FEATURES.md` §5.0 的 AppID → 跑 `:core:build` + `DENDRITE_SMOKE` 冒烟
+> → 真实账号登录一次（用户自己的号）。

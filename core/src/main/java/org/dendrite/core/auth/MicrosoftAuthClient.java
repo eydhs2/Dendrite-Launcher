@@ -27,50 +27,89 @@ import java.util.Optional;
 /**
  * 微软账号登录的令牌链（自研实现，未复制任何第三方源码）。
  *
- * <h2>为什么要用「官方第一方 client id + login.live.com 旧版端点」</h2>
+ * <h2>默认走「内置 AppID + 微软身份平台 v2.0 标准 OAuth」</h2>
  *
- * Azure 应用注册那套（`login.microsoftonline.com/consumers` + `XboxLive.signin` scope +
- * 设备码）对个人启动器是死路：要在 Azure 里注册应用，Xbox Live 的 scope 还要过白名单审批。
- * 我们实测过：用官方第一方 client id（见 {@link ClientIdVault}，源码里不写明文）去请求
- * {@code /consumers/oauth2/v2.0/devicecode} 直接返回 **HTTP 400**，而旧版授权页
- * {@code login.live.com/oauth20_authorize.srf} 用同一个 client id 是 **HTTP 200 可用**。
- *
- * <p>所以走 Xbox Live 时代的旧版 OAuth：
+ * Dendrite Launcher 自己的 Azure AD 公共客户端已通过 **Mojang AppID allow list 审核**
+ * （见 docs/FEATURES.md §5.0 的获批记录），所以默认登录**不需要用户自建 Azure 应用、
+ * 也不需要手动粘贴任何东西**：
  * <ul>
- *   <li>client id：官方启动器自己的第一方应用（不需要我们注册任何东西）；</li>
- *   <li>scope：{@code service::user.auth.xboxlive.com::MBI_SSL}；</li>
- *   <li>redirect：{@code https://login.live.com/oauth20_desktop.srf} —— 微软给原生客户端留的
- *       空白回调页，登录完成后地址栏里带着 {@code ?code=...}；</li>
- *   <li>RPS 票据：该 scope 下 Xbox Live 收**原始 access token**，不能加 {@code d=} 前缀
- *       （新版 Azure 应用才需要前缀）。</li>
+ *   <li>client id：内置的已批准 AppID（GUID，见 {@link ClientIdVault}，源码不写明文）；</li>
+ *   <li>端点：{@code login.microsoftonline.com/consumers/oauth2/v2.0} 的
+ *       {@code /authorize} · {@code /token} · {@code /devicecode}；</li>
+ *   <li>scope：{@code XboxLive.signin offline_access}；</li>
+ *   <li>流程：授权码 + PKCE（本机回环回调，默认）或设备码（无浏览器/回调被拦时兜底）。</li>
  * </ul>
  *
- * <p><b>代价要讲清楚</b>：首登需要用户从浏览器地址栏把那段 URL 复制回来（没有回环端口可拦截），
- * 之后完全靠 {@code refresh_token} 静默续期。这也是我们不在协议里假装"全自动"的原因。
+ * <p>v2.0 令牌给 Xbox Live 时必须带 {@code d=} 前缀（{@link Method#prefixedTicket()}）。
+ * 授权码/refresh token 都绑定 client id：账号里存了 {@code msClientId}，续期时用当初登录的
+ * 那个（内置或用户自定义的）。
  *
- * <p><b>出处（协议事实，非代码）</b>：{@code CCBlueX/mc-authlib}（MPL-2.0）的 AuthMethod 表、
- * dreta.dev 的《How Minecraft launchers work》、以及官方 launcher 的实际请求。
- * 本类是独立实现：错误映射、URL 解析、刷新轮换、可读中文诊断都是我们自己写的。
+ * <h2>旧版 Live 流程只保留"形态兼容"，不再作为产品路径</h2>
  *
- * <p><b>风险要如实说明</b>：这个 client id 属于微软自己的启动器，不是我们的应用。
- * 微软有权在任何时候限流或封禁非官方客户端使用它；能用不代表被授权。
+ * 历史实现曾借官方启动器的第一方 client id 走 {@code login.live.com} 旧版授权页，
+ * 让用户把带 code 的回调地址复制回来。微软随后拦停了这条路（授权完成会停在
+ * "你绝不要分享此 URL"的警告页），所以：
+ * <ul>
+ *   <li>{@link Method#legacy(String)} / {@link #authorizeUrl} / {@link #loginWithCode} 仅为
+ *       识别 16 位十六进制 client id（{@code DENDRITE_MS_CLIENT_ID} 的老值）与协议回归保留；</li>
+ *   <li>{@link #methodFor} 按形态判定：GUID → 现代 v2.0，16 位 hex → legacy。
+ *       **GUID 永远不会被送进 legacy Live 流程**；</li>
+ *   <li>Core 的登录入口对 legacy 形态直接给出可操作提示（清空覆盖值用内置 AppID）。</li>
+ * </ul>
+ *
+ * <p><b>出处（协议事实，非代码）</b>：Microsoft identity platform v2.0 设备码/授权码文档、
+ * {@code CCBlueX/mc-authlib}（MPL-2.0）的 AuthMethod 表、dreta.dev 的
+ * 《How Minecraft launchers work》。本类是独立实现：错误映射、URL 解析、刷新轮换、
+ * 可读中文诊断都是我们自己写的。
  */
 public final class MicrosoftAuthClient {
 
     private static final Logger LOG = LoggerFactory.getLogger(MicrosoftAuthClient.class);
 
     /**
-     * 官方启动器的第一方公共客户端；不需要我们注册 Azure 应用。
+     * 内置客户端默认的回调地址（Azure 公共客户端允许 {@code http://localhost} 任意端口）。
      *
-     * <p>ID 本身不在源码里明文出现（见 {@link ClientIdVault} 的说明：这只是混淆，
-     * 不是机密，运行期仍可提取）。要换成自建应用时设环境变量 {@code DENDRITE_MS_CLIENT_ID}。
+     * <p>设备码/续期这类不需要真实回调的场合也用它占位；本机回环授权时会换成
+     * {@code http://localhost:<随机端口>/dendrite/callback}。
      */
-    public static final Method OFFICIAL_PC = new Method(
-            ClientIdVault.officialClientId(),
-            "https://login.live.com/oauth20_desktop.srf",
-            "service::user.auth.xboxlive.com::MBI_SSL",
-            false,
-            "官方启动器客户端（无需 Azure 注册）");
+    public static final String DEFAULT_REDIRECT_URI = "http://localhost";
+
+    /** 旧版 Live 流程的 scope / 回调（仅形态兼容，见类注释）。 */
+    private static final String LEGACY_SCOPE = "service::user.auth.xboxlive.com::MBI_SSL";
+    private static final String LEGACY_REDIRECT_URI = "https://login.live.com/oauth20_desktop.srf";
+
+    /** 内置（或环境变量覆盖后的）公共客户端 ID。Core 在用户没配自定义 ID 时用它。 */
+    public static String defaultClientId() {
+        return ClientIdVault.officialClientId();
+    }
+
+    /** 默认登录方式（等价于 {@link #methodFor}{@code (defaultClientId(), DEFAULT_REDIRECT_URI)}）。 */
+    public static Method defaultMethod() {
+        return methodFor(defaultClientId(), DEFAULT_REDIRECT_URI);
+    }
+
+    /**
+     * 按 client id 形态选登录方式：**GUID 必须走现代 v2.0**，16 位十六进制才落到 legacy。
+     *
+     * <p>这个判定只做一次、只写在这里，避免调用方各自猜。非法形态按现代处理——
+     * 让微软端点回一个可翻译的 {@code invalid_client}，好过在本地抛一个没法解释的错误。
+     */
+    public static Method methodFor(String clientId, String redirectUri) {
+        if (ClientIdVault.looksLikeLiveClientId(clientId)) {
+            return Method.legacy(clientId);
+        }
+        return Method.modern(clientId, redirectUri);
+    }
+
+    /** 形态校验：GUID（现代）或 16 位十六进制（旧 Live）都算。 */
+    public static boolean looksLikeClientId(String value) {
+        return ClientIdVault.looksLikeClientId(value);
+    }
+
+    /** 是否是 GUID 形态（→ 必须走现代 v2.0，绝不去 legacy Live 端点）。 */
+    public static boolean looksLikeModernClientId(String value) {
+        return ClientIdVault.looksLikeGuid(value);
+    }
 
     private static final String AUTHORIZE_URL = "https://login.live.com/oauth20_authorize.srf";
     private static final String TOKEN_URL = "https://login.live.com/oauth20_token.srf";
@@ -90,25 +129,36 @@ public final class MicrosoftAuthClient {
      * @param scope            授权 scope
      * @param prefixedTicket   XBL 的 RpsTicket 是否需要 {@code d=} 前缀
      *                         （v2.0 端点要，旧 login.live.com 端点不要）
+     * @param modern           true = 微软身份平台 v2.0（GUID 形态客户端）；
+     *                         false = 已停用的 Xbox Live 旧版 Live 流程
      * @param displayName      中文说明，便于界面展示
      */
     public record Method(String clientId, String redirectUri, String scope, boolean prefixedTicket,
-                         String displayName) {
+                         boolean modern, String displayName) {
 
-        /** v2.0 端点（自建 Azure 公共客户端 + PKCE）。 */
+        /** v2.0 端点（内置已批准 AppID / 自定义 Azure 公共客户端 + PKCE）。 */
         public static Method modern(String clientId, String redirectUri) {
             return new Method(clientId, redirectUri, MODERN_SCOPE, true,
-                    "自建 Azure 应用（标准 OAuth 2.0）");
+                    true, "标准 OAuth 2.0（微软身份平台 v2.0）");
+        }
+
+        /**
+         * 已停用的 Xbox Live 旧版 Live 流程。
+         *
+         * <p>只为识别 16 位十六进制 client id（老环境变量值）与协议回归保留；
+         * Core 登录入口不会真的发起它。
+         */
+        public static Method legacy(String clientId) {
+            return new Method(clientId, LEGACY_REDIRECT_URI, LEGACY_SCOPE, false,
+                    false, "Xbox Live 旧版 OAuth（已停用，仅兼容 16 位 ID 形态）");
         }
     }
 
     /**
      * 标准的微软身份平台 v2.0 端点。
      *
-     * <p>旧实现走 {@code login.live.com} 的旧版授权页（借官方启动器的 client id，
-     * 让用户手动复制回调地址）。这条路已被微软拦截：完成登录后浏览器会停在
-     * "你已进入一个通常不会显示的页面 / 绝不要分享此 URL" 的警告页，
-     * 拿不到可用的 code。所以现在只保留自建应用的标准 OAuth（授权码 + PKCE、设备码）。
+     * <p>内置 AppID 已通过 Mojang allow list 审核，直接打这三个端点即可；
+     * 旧的 {@code login.live.com} 流程见类注释（仅形态兼容）。
      */
     public static final String MODERN_AUTHORIZE_URL =
             "https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize";
@@ -119,6 +169,16 @@ public final class MicrosoftAuthClient {
 
     /** 拉 Minecraft 需要的 scope：XboxLive.signin 拿 Xbox 身份，offline_access 拿 refresh token。 */
     public static final String MODERN_SCOPE = "XboxLive.signin offline_access";
+
+    /**
+     * 内置登录方式：AppID 来自 {@link ClientIdVault}，按形态自动选端点。
+     *
+     * <p>内置值是 Mojang allow list 批准的 GUID，所以正常环境永远是现代 v2.0；
+     * 用户设了 {@code DENDRITE_MS_CLIENT_ID} 时这里也会跟着变（自定义/调试），
+     * 形态判定规则与 {@link #methodFor} 完全一致。
+     */
+    public static final Method DEFAULT =
+            methodFor(ClientIdVault.officialClientId(), DEFAULT_REDIRECT_URI);
 
     /**
      * 一次登录/续期的结果。
@@ -180,6 +240,9 @@ public final class MicrosoftAuthClient {
 
     /**
      * 构造要在系统浏览器里打开的授权页地址。
+     *
+     * <p>这是**旧版 Live** 的地址构造，仅用于 16 位十六进制 client id 的形态兼容与
+     * 协议回归；产品路径请用 {@link #authorizeUrlModern}（v2.0，GUID）。
      *
      * <p>{@code prompt=select_account} 让用户每次都能选账号（共用电脑时不至于登错人）；
      * {@code display=touch} 是旧版端点在移动/桌面都能正常渲染的取值。
@@ -280,8 +343,15 @@ public final class MicrosoftAuthClient {
         return exchangeAndResolve(method, form, "授权码已过期或已被使用，请重新登录");
     }
 
-    /** 用 refresh token 静默续期。**返回的 refresh token 会变，调用方必须落盘。** */
+    /**
+     * 用 refresh token 静默续期（按 {@link Method#modern()} 自动选端点）。
+     *
+     * <p>**返回的 refresh token 会变，调用方必须落盘。**
+     */
     public Result refresh(Method method, String refreshToken) throws AuthException {
+        if (method.modern()) {
+            return refreshModern(method, refreshToken);
+        }
         if (refreshToken == null || refreshToken.isBlank()) {
             throw new AuthException("no_refresh_token", "该账号没有保存刷新令牌，需要重新登录一次。");
         }
@@ -379,9 +449,14 @@ public final class MicrosoftAuthClient {
 
     /** 申请设备码。 */
     public DeviceCode requestDeviceCode(Method method) throws AuthException {
-        Map<String, String> form = new LinkedHashMap<>();
-        form.put("client_id", method.clientId());
-        form.put("scope", method.scope());
+        if (!method.modern()) {
+            // 旧版 Live 流程没有设备码端点，也不该拿 16 位 hex 去打 v2.0
+            throw new AuthException("legacy_client_id",
+                    "这个客户端 ID 是 16 位十六进制的旧式 Live 形态，微软已停用对应流程。"
+                            + "请清空自定义客户端 ID（或环境变量 DENDRITE_MS_CLIENT_ID），"
+                            + "改用内置的官方 AppID。");
+        }
+        Map<String, String> form = deviceCodeForm(method);
         JsonObject json = postForm(MODERN_DEVICECODE_URL, form, "无法获取设备码，请稍后重试");
         String deviceCode = required(json, "device_code", "设备码");
         String userCode = required(json, "user_code", "用户码");
@@ -396,6 +471,18 @@ public final class MicrosoftAuthClient {
         return new DeviceCode(deviceCode, userCode, uri,
                 optional(json, "message") == null ? "" : optional(json, "message"),
                 expiresIn, Math.max(1, interval));
+    }
+
+    /**
+     * 设备码请求的 form 参数（独立出来是为了能离线断言"URL 与参数"而不必读 HTTP body）。
+     *
+     * <p>设备码端点只认 {@code client_id + scope}；不需要 redirect_uri / code_challenge。
+     */
+    static Map<String, String> deviceCodeForm(Method method) {
+        Map<String, String> form = new LinkedHashMap<>();
+        form.put("client_id", method.clientId());
+        form.put("scope", method.scope());
+        return form;
     }
 
     /** 设备码轮询的中间态（还没完成），不是错误。 */
@@ -414,6 +501,9 @@ public final class MicrosoftAuthClient {
      * @throws AuthException    用户拒绝、超时、或其它硬错误
      */
     public Result pollDeviceCodeOnce(Method method, String deviceCode) throws AuthException {
+        if (!method.modern()) {
+            throw new AuthException("legacy_client_id", "旧式客户端 ID 不支持设备码登录，请改用内置官方 AppID。");
+        }
         Map<String, String> form = new LinkedHashMap<>();
         form.put("client_id", method.clientId());
         form.put("grant_type", "urn:ietf:params:oauth:grant-type:device_code");
@@ -485,6 +575,7 @@ public final class MicrosoftAuthClient {
      *
      * <p>这一步是"能自助排障"的关键：{@code AADSTS700016} 这类码直接告诉用户
      * 「应用 ID 不对或没建在个人账号下」，比丢一个 HTTP 400 有用得多。
+     * 默认走内置已批准 AppID，正常情况下不会出现这些；出现时通常意味着用户填了自定义 ID。
      */
     private AuthException translateOauthError(JsonObject json, String fallback, int status) {
         String error = json == null ? null : optional(json, "error");
@@ -498,11 +589,16 @@ public final class MicrosoftAuthClient {
             }
         }
         String hint = switch (code) {
+            case "AADSTS70002" -> "微软拒绝了该应用的公共客户端 / 设备码流程（AADSTS70002）。"
+                    + "这是 Azure 应用注册侧的配置问题：到 portal.azure.com 打开该应用"
+                    + "「身份验证 → 高级设置」勾选「允许公共客户端流」，"
+                    + "或在应用清单里把 allowPublicClient / isFallbackPublicClient 设为 true。"
+                    + "这一步只能由应用所有者完成，不是网络或账号问题。";
             case "AADSTS700016" -> "该应用 ID 在「个人 Microsoft 账户」目录下不存在。"
-                    + "请确认 Azure 应用 ID 正确，且应用「支持的账户类型」选的是最后一个"
-                    + "（仅个人 Microsoft 账户）。";
-            case "AADSTS7000218" -> "该 Azure 应用没有启用公共客户端流。请在应用身份验证页"
-                    + "「高级设置 → 允许公共客户端流」打勾。";
+                    + "默认应在使用内置官方 AppID；如果你填了自定义客户端 ID，请检查它是否正确、"
+                    + "以及「支持的账户类型」是否选了「仅个人 Microsoft 账户」。";
+            case "AADSTS7000218" -> "这个应用没有启用公共客户端流。默认应在使用内置官方 AppID；"
+                    + "如果填了自定义客户端 ID，请在应用身份验证页勾选「允许公共客户端流」。";
             case "AADSTS65001" -> "用户尚未同意该应用需要的权限，请重新登录并在授权页点同意。";
             case "AADSTS900971" -> "微软要求再确认一次账号（no reply address 或需要重新登录）。";
             case "AADSTS50020" -> "这个账号不被该应用接受（应用类型配错了），"
@@ -516,12 +612,13 @@ public final class MicrosoftAuthClient {
         }
         if ("invalid_client".equalsIgnoreCase(error)) {
             return new AuthException("invalid_client",
-                    "client id 不被微软接受（invalid_client）。请检查设置里的 Azure 应用 ID，"
-                            + "并确认它是「公共客户端」而不是机密客户端。");
+                    "client id 不被微软接受（invalid_client）。默认应使用内置官方 AppID；"
+                            + "如果你填了自定义客户端 ID，请确认它是 Azure AD 的公共客户端 GUID。");
         }
         if ("unauthorized_client".equalsIgnoreCase(error)) {
             return new AuthException("unauthorized_client",
-                    "该 Azure 应用没有这个授权能力（unauthorized_client）。常见原因是应用没有允许公共客户端流，"
+                    "该客户端没有这个授权能力（unauthorized_client）。默认应使用内置官方 AppID；"
+                            + "如果填了自定义客户端 ID，常见原因是应用没允许公共客户端流，"
                             + "或 scope 没有包含 XboxLive.signin。");
         }
         if ("invalid_grant".equalsIgnoreCase(error) || "AADSTS70000".equals(code)) {
@@ -738,15 +835,16 @@ public final class MicrosoftAuthClient {
             }
             return json;
         }
-        // Minecraft 服务对「未被批准的 Azure 应用」直接回 403 + 一段纯文本，
-        // 既不是 JSON 也没有 OAuth error 字段。用户填的 client id 本身没错，
-        // 缺的是 Xbox 开发者计划对 `XboxLive.signin` 的授权，必须单独翻译。
+        // Minecraft 服务对「未被 allow list 批准的应用」直接回 403 + 一段纯文本，
+        // 既不是 JSON 也没有 OAuth error 字段。内置 AppID 已获批准，正常不会走到这里；
+        // 走到这里通常意味着用户填了自定义 Azure 应用——缺的是 Mojang 对
+        // `XboxLive.signin` 的 allow list 授权，必须单独翻译成可操作提示。
         if (looksLikeUnapprovedApp(response.statusCode(), response.body())) {
             throw new AuthException("app_registration_denied",
                     "微软拒绝了这个应用 ID：Minecraft 服务不承认它（403 Invalid app registration）。"
-                            + "这不是填错了 ID —— 自建 Azure 应用要访问 Minecraft 登录，"
-                            + "必须先加入 Xbox 开发者计划（ID@Xbox）并通过审核，"
-                            + "之后 XboxLive.signin 权限才会生效。详见 设置 → 账户 里的说明。");
+                            + "内置官方 AppID 已获 Mojang 批准；如果你填了自定义客户端 ID，"
+                            + "它还需要单独通过 Mojang 的 AppID allow list 审核（aka.ms/MCAppID），"
+                            + "审核通过后 XboxLive.signin 才会生效。清空自定义值即可回到内置 AppID。");
         }
         // OAuth 错误体：{"error":"invalid_grant","error_description":"..."}
         String oauthError = json == null ? null : optional(json, "error");
@@ -755,7 +853,7 @@ public final class MicrosoftAuthClient {
         }
         if (oauthError != null && "invalid_client".equalsIgnoreCase(oauthError)) {
             throw new AuthException("invalid_client",
-                    "该应用 ID 不被微软接受（invalid_client）。如果自定义过客户端 ID，请改回默认值。");
+                    "该应用 ID 不被微软接受（invalid_client）。清空自定义客户端 ID 即可回到内置官方 AppID。");
         }
         if (oauthError != null && "unauthorized_client".equalsIgnoreCase(oauthError)) {
             throw new AuthException("unauthorized_client",

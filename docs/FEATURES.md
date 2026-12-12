@@ -37,8 +37,8 @@
 - [4. 崩溃诊断](#4-崩溃诊断)
   - [4.1 崩溃诊断的可执行化（2026-11）](#41-崩溃诊断的可执行化2026-11)
 - [5. 账号](#5-账号)
-  - [5.0 微软正版登录 ✓（2026-11 重做：自建 Azure 应用 + 标准 OAuth 2.0）](#50-微软正版登录-2026-11-重做自建-azure-应用--标准-oauth-20)
-  - [5.0.1 准入现实：为什么"填个 client id"还不够](#501-准入现实为什么填个-client-id还不够)
+- [5.0 微软正版登录 ✓（2026-12 已获 Mojang AppID 批准：内置客户端，无需自建应用）](#50-微软正版登录-2026-12-已获-mojang-appid-批准内置客户端无需自建应用)
+  - [5.0.1 AppID 准入：自建应用为什么不够，我们如何获批](#501-appid-准入自建应用为什么不够我们如何获批)
   - [5.1 令牌加密落盘 ✓（`auth/TokenVault`）](#51-令牌加密落盘-authtokenvault)
 - [6. 实例管理](#6-实例管理)
   - [6.1 新实例默认值（全局预设的轻量版）✓](#61-新实例默认值全局预设的轻量版)
@@ -86,7 +86,7 @@ UI/UX 已按 HMCL 的信息架构重构（主页启动中心 / 实例管理 / �
 | 控制台重连 | ✓ `AttachConsole` | ✓ `attach_console` | ✓ 主页控制台（断线自动重连） |
 | 实例 CRUD | ✓ | ✓ 列表/创建/详情/更新/克隆/删除 | ✓ 实例管理页 + 详情抽屉（内存/窗口/隔离/Java/额外参数） |
 | 账号管理 | ✓ | ✓ 离线/外置 | ✓ 账户页（增删/切换/刷新令牌 + 认证服务器登记） |
-| 微软正版登录 | ✓ **自建 Azure 应用 + 标准 OAuth 2.0**（本机回调 + PKCE / 设备码；见 §5.0；旧的「第一方 client id + 粘贴回调」已废弃） | ✓ `start_microsoft_login` / `complete_microsoft_login` | ✓ 账户页「微软正版登录」向导（本机自动回调 / 设备码大字，未配 client id 时给注册指引） |
+| 微软正版登录 | ✓ **内置已获批 AppID + 标准 OAuth 2.0**（本机回调 + PKCE / 设备码；见 §5.0；用户无需自建 Azure 应用） | ✓ `start_microsoft_login` / `complete_microsoft_login` | ✓ 账户页「微软正版登录」向导（本机自动回调 / 设备码大字，开箱即用；自定义客户端 ID 收在折叠高级项） |
 | 模组搜索 | ✓ | ✓ `search_mods` | ✓ 资源下载 · 模组（双源 + 版本/加载器/分类筛选 + 左侧筛选栏 + 分页加载） |
 | 模组安装 | ✓（含依赖解析，双源） | ✓ `install_mod`（Channel） | ✓ 版本列表对话框内一键安装 |
 | 本地模组检查 | ✓ `ModScanner`：缺前置 / 同模组多份 / 跨加载器 / 坏包 | ✓ `scan_mods` | ✓ 实例卡片「检查模组」→ 报告（可复制为纯文本）；意外退出面板里也能就地跑 |
@@ -390,14 +390,18 @@ exit / 独立 crash_hint / EOF。主动 stop 后非零退出不应被当作早�
 
 ## 5. 账号
 
-### 5.0 微软正版登录 ✓（2026-11 重做：自建 Azure 应用 + 标准 OAuth 2.0）
+### 5.0 微软正版登录 ✓（2026-12 已获 Mojang AppID 批准：内置客户端，无需自建应用）
 
-**先说结论：旧的「借官方启动器 client id + 手动粘贴回调地址」方案已经不能用了。**
-它能拿到授权页（HTTP 200），但用户登录完浏览器会停在
-「你已进入一个通常不会显示的页面 / Microsoft 绝不会要求你复制或分享此 URL」的警告页，
-拿不到可用的 code。这是微软对"手动复制授权码"这类流程的主动拦截，不是本项目写错了。
+**先说结论：Dendrite 自己的 Azure AD 公共客户端已通过 Mojang 的 AppID allow list 审核
+（AppID：`a89cf484-f724-4770-ac6d-139105d22451`，一次通过）。**
+所以用户不再需要注册 Azure 应用、也不用手动粘贴任何东西——内置 AppID 直接走标准 OAuth 2.0，
+账户页打开就能点「开始登录」。
 
-所以现在只支持**自建 Azure 应用**的标准流程，用户全程不需要复制任何东西：
+历史背景（两道旧墙，现在都已拆掉）：旧方案「借官方启动器 client id + 手动粘贴回调地址」被微软拦停
+（授权后会停在「你已进入一个通常不会显示的页面 / Microsoft 绝不会要求你复制或分享此 URL」）；
+换成自建 Azure 应用后，又必须单独通过 Mojang 的 AppID 审核才能调用 Minecraft 服务（见 §5.0.1）。
+
+现在只走**内置已批准 AppID 的标准流程**，用户全程不需要复制任何东西：
 
 | 流程 | 说明 |
 | --- | --- |
@@ -407,30 +411,43 @@ exit / 独立 crash_hint / EOF。主动 stop 后非零退出不应被当作早�
 | 项 | 现状 |
 | --- | --- |
 | 端点 | v2.0：`/oauth2/v2.0/authorize` · `/token` · `/devicecode`；scope `XboxLive.signin offline_access` |
-| client id | **用户自建**（设置 → 账户 可填，或环境变量 `DENDRITE_MS_CLIENT_ID`），形态校验为 GUID；未配置时账户页给注册指引，而不是给一个点不动的按钮 |
+| client id | **内置**（即上面获批的 AppID，公共客户端 ID，不是机密；源码里异或存储，运行期可提取）。设置 → 账户 或环境变量 `DENDRITE_MS_CLIENT_ID` 可覆盖为自定义 Azure 应用（可选，仅进阶/调试；自定义应用需自行通过 AppID 审核） |
+| 形态判定 | GUID（Azure AD 应用）→ 现代 v2.0；16 位十六进制（旧 Live 客户端 ID 的覆盖值）只保留形态识别，Core 会明确提示"该流程已停用，清空覆盖值用内置 AppID" |
 | 令牌链 | MS access token → XBL（v2.0 令牌需要 `d=` 前缀）→ XSTS RETAIL → `login_with_xbox` → `profile`（名字 / UUID / 皮肤） |
 | 续期 | refresh token **绑定 client id**，所以账号里存了 `msClientId`，续期时用当初登录的那个 id；旧方案登录的老账号会明确提示"请重新登录" |
 | 错误可读 | AADSTS700016（应用不在个人账户目录）/ 7000218（没开公共客户端流）/ 65001（未同意）/ 50020（账号类型不符）等都有中文解释；XSTS 2148916233·6235·6238 照旧翻译 |
 | 安全边界 | 令牌只在 Core 内；回调只监听回环地址、校验 `state`、用完即关；`CompleteMicrosoftLogin` 保留但直接回"该流程已停用" |
 
-### 5.0.1 准入现实：为什么"填个 client id"还不够
+### 5.0.1 AppID 准入：自建应用为什么不够，我们如何获批
 
-这是本项目最容易被低估的一道墙，写清楚以免下次又白折腾：
+这是本项目最容易被低估的一道墙，写清楚以免下次又白折腾。好消息是**我们已经走完了**：
 
 | 事实 | 证据 |
 | --- | --- |
 | 自建 Azure 应用即使**配置全对**（公共客户端流 ✓ / 重定向 ✓ / 多租户+个人账户 ✓），调用 `login_with_xbox` 仍会被 Minecraft 服务拒成 `403 Invalid app registration` | Microsoft Q&A [5768276](https://learn.microsoft.com/en-us/answers/questions/5768276/how-to-get-xboxlive-signin-permission-for-azure-ap)（2026-02，提问者的配置清单与本项目完全一致） |
 | 官方回答：需要**注册 Xbox 开发者计划**（[developer.microsoft.com/games/publish](https://developer.microsoft.com/games/publish)），独立开发者通常走 **ID@Xbox**；加入后才能用 `XboxLive.signin` | 同上被采纳的回答 |
 | ID@Xbox 的支持邮箱明确表示**不管第三方启动器**这类请求，且申请要提交一个"可用于提交的游戏" | Microsoft Q&A [5971906](https://learn.microsoft.com/en-us/answers/questions/5971906/xboxlive-signin-minecraft-services-access-for-an-i)（2026-08） |
+| 正确的门是 **Mojang 的 AppID allow list 审核**（不是 ID@Xbox）：提交应用 ID + 用途说明，通过后该客户端即可调用 Minecraft Services 的登录/档案接口 | [aka.ms/mce-reviewappid](https://aka.ms/mce-reviewappid)（审核入口）；获批记录见下 |
 | 旧方案（借官方启动器 client id + 手动粘授权码）也会被拦：授权后停在「你已进入一个通常不会显示的页面 / 决不要分享此 URL」 | 本项目 2026-11 实测 |
-| 旧方案里"用官方 client id 打 Azure v2 设备码端点"返回 400（它不是 Azure AD 应用） | 本项目实测（`MicrosoftAuthClientTest.realDeviceCodeEndpointRejectsOfficialClientId`） |
+| 旧方案里"用官方 client id 打 Azure v2 设备码端点"返回 400（它不是 Azure AD 应用） | 本项目实测（旧 `MicrosoftAuthClientTest` 已随方案退役删除） |
 
-**因此本项目的定位**：微软登录的**代码路径完整可用**，但能否真的登进去取决于用户自己有没有获批的 Azure 应用。
-在获批之前，界面必须明确写"需要 Xbox 开发者计划"，并引导用户走离线账户 / 外置认证；
-登录撞墙时把 `403 Invalid app registration` 翻译成"你的应用还没被批准"，而不是抛一个 HTTP 码。
-**注册步骤（界面里有同一份）**：Azure 门户 → Microsoft Entra ID → 应用注册 → 新注册；
-账户类型选「仅个人 Microsoft 账户」；重定向 URI 平台选「移动和桌面应用程序」填 `http://localhost`；
-「身份验证」里勾上「允许公共客户端流」；把「应用程序(客户端) ID」填进 设置 → 账户。
+**获批记录**：2026-12 提交，Mojang Enforcement **一次通过**，批准 AppID
+`a89cf484-f724-4770-ac6d-139105d22451` 进入 Minecraft Services 的 AppID allow list。
+提交正文与字段填法存档在 [`docs/MCE-APPID-JUSTIFICATION.md`](MCE-APPID-JUSTIFICATION.md)。
+
+**获批后的落地检查（Azure 应用注册侧，只需做一次）**：Mojang 批准的是"这个 AppID 可以访问
+Minecraft 服务"，而 **OAuth 设备码 / 公共客户端能力是 Azure 应用自己的配置**，两者独立：
+
+1. portal.azure.com → 该应用 →「身份验证」→ 高级设置 → **允许公共客户端流 = 是**
+   （等价于清单里 `allowPublicClient: true` / `isFallbackPublicClient: true`）；
+2. 平台注册为「移动和桌面应用程序」，重定向 URI 含 `http://localhost`
+   （本机回环回调按运行时端口匹配，这是 Azure 对公共客户端的标准允许形式）；
+3. 支持的账户类型选「仅个人 Microsoft 账户」（否则工作/学校账号会走进另一个错误分支）；
+4. 2026-12-12 用内置 AppID 对 `/consumers/oauth2/v2.0/devicecode` 做真实 HTTP 冒烟时，
+   端点返回 **`401 invalid_client` / `AADSTS70002`（客户端未标记为 mobile/公共客户端）**——
+   说明第 1、2 步还没在门户里生效。这不是网络问题，也不是 AppID 未被批准；补齐配置后重跑
+   `DENDRITE_SMOKE=true` 的 `MicrosoftAuthClientTest.realDeviceCodeEndpointAcceptsBuiltInAppId` 即可验收。
+5. 换 AppID 时同步更新本文件、`ClientIdVault` 的掩码字节与 `MCE-APPID-JUSTIFICATION.md` 的获批记录。
 
 ### 5.1 令牌加密落盘 ✓（`auth/TokenVault`）
 
@@ -458,12 +475,12 @@ exit / 独立 crash_hint / EOF。主动 stop 后非零退出不应被当作早�
 | --- | --- | --- |
 | 离线账号 | ✓ | 用户名 + 稳定 UUID（离线 UUID 由用户名派生，保证同名同 UUID） |
 | 外置认证（authlib-injector） | ✓ | 可添加认证服务器、在该服务器下建账号；启动时注入 `-javaagent` 与 API 根地址 |
-| 微软账号 | ✓ | 自建 Azure 应用 + 标准 OAuth 2.0（本机回调 + PKCE / 设备码，见 §5.0）；`StartMicrosoftLogin` 发起授权、`CompleteMicrosoftLogin` 完成令牌链 |
+| 微软账号 | ✓ | 内置已获批 AppID + 标准 OAuth 2.0（本机回调 + PKCE / 设备码，见 §5.0）；`StartMicrosoftLogin` 发起授权、`CompleteMicrosoftLogin` 完成令牌链 |
 | 账号持久化 | ✓ | 存于配置目录，支持列表/设为主用/移除/刷新 |
 | 令牌安全 | ✓ | `accessToken` / `clientToken` / `refreshToken` 全部 AES-256-GCM 加密落盘（`vault.key` 本机密钥）；OS 凭据库（DPAPI 等）仍列 ROADMAP |
 
-**外置认证**这块是不少国内服的刚需，已可用；**微软登录已实现**（准入现实见 §5.0.1：
-Minecraft 服务只承认 Xbox 开发者计划获批的应用，需用户填自己的 Azure client id）。
+**外置认证**这块是不少国内服的刚需，已可用；**微软登录已实现并拿到 Mojang AppID allow list 批准**
+（内置 AppID，见 §5.0；准入经过与获批记录见 §5.0.1），用户不需要自建 Azure 应用。
 
 ---
 
@@ -735,7 +752,7 @@ Modrinth `.mrpack` 已支持本地与在线导入（见 §2.3），CurseForge zi
 | 资源下载（N3） | **第一层 4 页签：游戏 / 模组 / 整合包 / 材质包**（光影 / 世界后置）；游戏页签 = 左版本列表（版本号/类型/日期/已安装标记）+ 右**就地安装配置**（加载器 / 加载器版本 / 目标实例 / 开始安装；不跳页不弹窗）；已安装行给「启动」；考古视图保留（正式版 / 含快照 / 考古版本切换、分级徽标与 `[已失传]` 行）；保留缓存标识 / 分级加载 / 失败重试；模组·整合包·材质包页签 = 左筛选 + 卡片网格 + 详情 |
 | 安装游戏 | 独立页（`?page=install`）：左版本列表 + 右配置卡（加载器/加载器版本/目标/内存）+ 进度态（4px 条 + 等宽百分比 + 剩余时间 + 当前文件） |
 | 设置（N5 后） | 单页长滚动 + 左侧 6 锚点（外观 / 启动 / 下载与网络 / 账户 / Java / 关于）；旧 `?tab=` 深链映射到锚点；行式设置项（标签 12/500 + 控件 + 帮助 12/muted，行间 1px 分隔线）；**外观分区已去缩放轴**（信息密度/字号/圆角三档删除），新增主题包管理区 + 字体选择 |
-| 关于 / 服务条款 / 崩溃诊断 / 账户 | 子页面（深链可达、导航高亮归属父级）；账户页 = 2D 平面头像列表 + 微软登录向导（本机回调 + PKCE / 设备码）；关于页含品牌卡、版本与运行环境、数据边界、技术构成、AGPL 全文、HMCL 素材致谢、**品牌资产 ARR 声明 + BRAND.md 下载** |
+| 关于 / 服务条款 / 崩溃诊断 / 账户 | 子页面（深链可达、导航高亮归属父级）；账户页 = 2D 平面头像列表 + 微软登录向导（内置已获批 AppID；本机回调 + PKCE / 设备码；自定义 ID 收在折叠高级项）；关于页含品牌卡、版本与运行环境、数据边界、技术构成、AGPL 全文、HMCL 素材致谢、**品牌资产 ARR 声明 + BRAND.md 下载** |
 
 **点击深度**：`docs/design/IA-AUDIT.md` 审计 + `ui-check` 程序化抽查（侧栏账户卡进账户页 1 / 主页行内日志 1 /
 Java 下载 2 / 实例抽屉 2 / 版本安装 2 / 重新查看引导 2）；任何一级页面到可操作界面 ≤2 次点击（最后执行动作不计）。
@@ -773,7 +790,7 @@ Java 下载 2 / 实例抽屉 2 / 版本安装 2 / 重新查看引导 2）；任�
 
 ### 8.5 证据（N6 收口全量）
 
-- `ui-check` **203/203 PASS**（含 N1/N2N4/N5 新增断言与旧包退役轴兼容说明）；`impeccable detect` 源码 0 + 渲染状态 0；
+- `ui-check` **207/207 PASS**（在 N1/N2N4/N5 基础上新增 4 条微软登录前置断言：内置已批准 AppID 无自建步骤 / 自定义 ID 折叠高级项 / 无需配置即可开始 / 设备码流程保持可用）；`impeccable detect` 源码 0 + 渲染状态 0；
   critique 39/40、audit 20/20（P0/P1=0）。详见 [`design/REVIEW-N6.md`](design/REVIEW-N6.md)。
 - 主 chunk **492.02 kB**（gzip 166.20，仍在 500 kB 警告线内）：9 个页面 + 引导 `React.lazy`，浏览器预览垫片只在非 Tauri 环境动态 import。
 - 截图：`docs/design/after/final-n6/`（1080×700 深/浅 × 中/英 × 主页/实例页/下载页/设置外观/账户/引导 + 960×620 折叠态 + 关键交互态）；
@@ -785,7 +802,7 @@ Java 下载 2 / 实例抽屉 2 / 版本安装 2 / 重新查看引导 2）；任�
 
 | 项 | 原因 |
 | --- | --- |
-| 微软 OAuth 的真实账号 E2E | **已实现**（自建 Azure 应用 + 标准 OAuth 2.0，本机回调 + PKCE / 设备码，见 §5.0）；本项目没有测试账号，故未做真人登录验证 |
+| 微软 OAuth 的真实账号 E2E | **代码与内置 AppID 已就绪**（AppID 已获 Mojang allow list 批准，见 §5.0）；本项目没有测试账号，故未做真人登录验证。设备码端点冒烟目前卡在 Azure 应用注册侧的「允许公共客户端流」配置（AADSTS70002），补齐后重跑见 §5.0.1 的落地检查 |
 | NeoForge 安装/启动验收闭环（M1 剩余） | **已闭环**：installer SHA1 在配代理后可取（`25ce1d35d619ccfd3080076fa5758c18e11a9778`），安装 10112 帧 + 启动 IN_GAME |
 | ~~Forge / NeoForge `.mrpack` 自动补齐~~ | **已完成**：`ModpackIndex` 识别 forge/neoforge，`ModpackImporter` 调用 `ForgeInstaller` 跑官方 installer（见 §2.3） |
 | ~~CurseForge 整合包导入~~ | **本地 zip 已支持**：读 `manifest.json`，按 projectID+fileID 回查文件；在线浏览仍只接 Modrinth |
@@ -816,7 +833,7 @@ Java 下载 2 / 实例抽屉 2 / 版本安装 2 / 重新查看引导 2）；任�
 2. **前端打包体积**：~~主包 489 kB（preview.1）~~ → **M8 已完成代码分割**：主 chunk
    **492.02 kB**（gzip 166.20，N6 收口后；M8 时为 469.90），无 Vite `>500 kB` 警告；
    Settings/dev-browser/Instances 等按需 chunk 正常切出。
-   生产 UI 自检 **203/203 PASS**，`detect` 源码 0 + 渲染状态 0。
+   生产 UI 自检 **207/207 PASS**（含 4 条微软登录前置断言），`detect` 源码 0 + 渲染状态 0。
    当前版本 `1.0.0-preview.9`（四端一致）；出包由 root 执行 `scripts/build-release.ps1`。
 3. ~~**令牌以明文存储**在本地配置文件里（仅本机可读），未做加密。~~
    → **已加密**（AES-256-GCM + 本机 `vault.key`，见 §5.1）。边界照旧：不防同用户恶意程序，

@@ -43,8 +43,9 @@ import java.util.Optional;
  * <p>安全约定：**令牌永不出 Core**。对外只返回 {@code tokenValid} 与过期时间，
  * 真正的 accessToken 只在启动游戏时注入到命令行参数里。
  *
- * <p>微软登录走「官方第一方 client id + login.live.com 旧版授权端点」，
- * 不需要注册 Azure 应用、也不需要 ID@Xbox 白名单；代价是首登要把回调 URL 粘回来。
+ * <p>微软登录走「内置 AppID + 微软身份平台 v2.0 标准 OAuth」：AppID 是我们自己的
+ * 公共客户端，已通过 Mojang 的 AppID allow list 审核，所以用户不需要自建 Azure 应用、
+ * 也不需要粘贴任何东西；授权码 + PKCE（本机回环回调）或设备码二选一。
  * 令牌链与错误映射见 {@link MicrosoftAuthClient}。
  */
 public final class AuthServiceImpl extends AuthServiceGrpc.AuthServiceImplBase {
@@ -334,15 +335,17 @@ public final class AuthServiceImpl extends AuthServiceGrpc.AuthServiceImplBase {
     // ------------------------------------------------------------------
 
     // ------------------------------------------------------------------
-    //  微软正版登录（自建 Azure 应用 + 标准 OAuth 2.0）
+    //  微软正版登录（内置已批准 AppID + 标准 OAuth 2.0）
     //
     //  为什么不再用「官方启动器 client id + login.live.com + 手动粘 code」：
     //  那条路 2026 年被微软拦了——授权完成后浏览器会停在
     //  「你已进入一个通常不会显示的页面 / 绝不要分享此 URL」的警告页，
-    //  拿不到可用的 code。现在只用自建 Azure 公共客户端的标准流程：
+    //  拿不到可用的 code。现在用我们自己的、已通过 Mojang AppID allow list
+    //  审核的公共客户端走标准流程：
     //   · 授权码 + PKCE，本机 loopback 收回调（无需任何粘贴）；
     //   · 设备码，无浏览器环境兜底。
-    //  client id 必须由用户自己注册（设置页可填，或环境变量 DENDRITE_MS_CLIENT_ID）。
+    //  client id 默认用内置的已批准 AppID；设置页 / 环境变量 DENDRITE_MS_CLIENT_ID
+    //  可覆盖成自定义 Azure 应用（可选，仅进阶用户/调试用）。
     // ------------------------------------------------------------------
 
     /** 本机回调监听的地址：必须用 localhost 域，Azure 才认。 */
@@ -350,24 +353,35 @@ public final class AuthServiceImpl extends AuthServiceGrpc.AuthServiceImplBase {
 
     private volatile java.util.function.Supplier<String> microsoftClientIdSupplier = () -> "";
 
-    /** 由 CoreMain 注入：从配置/环境变量读取 Azure 应用 client id。 */
+    /** 由 CoreMain 注入：从配置/环境变量读取自定义 client id（空 = 用内置 AppID）。 */
     public void onMicrosoftClientId(java.util.function.Supplier<String> supplier) {
         if (supplier != null) {
             this.microsoftClientIdSupplier = supplier;
         }
     }
 
-    /** 本次登录实际要用的 client id：请求覆盖 > 配置/环境变量。 */
+    /**
+     * 本次登录实际要用的 client id：请求覆盖 > 配置/环境变量 > 内置已批准 AppID。
+     *
+     * <p>内置值永远存在，所以这里**不可能返回空串**——账户页因此不需要"先配置才能登录"
+     * 这道前置条件。
+     */
     private String resolveClientId(String override) {
         if (override != null && !override.isBlank()) {
             return override.trim();
         }
         String configured = microsoftClientIdSupplier.get();
-        return configured == null ? "" : configured.trim();
+        if (configured != null && !configured.isBlank()) {
+            return configured.trim();
+        }
+        return MicrosoftAuthClient.defaultClientId();
     }
 
     /**
      * 第一步：启动登录流。
+     *
+     * <p>默认直接用内置 AppID：用户点「开始登录」即可，不再需要先填 Azure 应用 ID。
+     * 自定义客户端 ID 只是可选覆盖；形态不对或还是旧式 16 位 hex 时在这里就说清楚。
      *
      * <p>流式语义：先给一帧「打开这个页面 / 去输这个码」，然后 Core 自己等回调或轮询，
      * 成功推 {@code account}，失败推 {@code error}。客户端取消流 = 用户放弃，Core 关监听。
@@ -377,11 +391,10 @@ public final class AuthServiceImpl extends AuthServiceGrpc.AuthServiceImplBase {
                                     StreamObserver<AuthEvent> observer) {
         String taskId = "msa-login-" + Long.toHexString(System.nanoTime());
         String clientId = resolveClientId(request.getClientId());
-        if (clientId.isBlank()) {
+        if (!MicrosoftAuthClient.looksLikeClientId(clientId)) {
             observer.onError(Status.FAILED_PRECONDITION
-                    .withDescription("还没有配置微软登录用的 Azure 应用 ID。"
-                            + "请到「设置 → 账户」填进去（或设环境变量 DENDRITE_MS_CLIENT_ID），"
-                            + "还没注册的话界面里有一步步的注册指引。")
+                    .withDescription("微软登录用的客户端 ID 形态不对：应是不带空格的 Azure AD 应用 GUID"
+                            + "（内置值已配置好）。如果填了自定义客户端 ID，请清空后重试。")
                     .asRuntimeException());
             return;
         }
@@ -451,6 +464,13 @@ public final class AuthServiceImpl extends AuthServiceGrpc.AuthServiceImplBase {
         int port = http.getAddress().getPort();
         String redirectUri = "http://localhost:" + port + CALLBACK_PATH;
 
+        MicrosoftAuthClient.Method method = MicrosoftAuthClient.methodFor(clientId, redirectUri);
+        if (!method.modern()) {
+            throw new MicrosoftAuthClient.AuthException("legacy_client_id",
+                    "自定义客户端 ID 是 16 位十六进制的旧式 Live 形态，微软已停用那条授权流程。"
+                            + "请清空 设置 → 账户 里的客户端 ID（或环境变量 DENDRITE_MS_CLIENT_ID），"
+                            + "改用内置的官方 AppID（已获 Mojang 批准，无需配置）。");
+        }
         String state = MicrosoftAuthClient.newCodeVerifier();
         String verifier = MicrosoftAuthClient.newCodeVerifier();
         String challenge = MicrosoftAuthClient.codeChallengeOf(verifier);
@@ -498,8 +518,7 @@ public final class AuthServiceImpl extends AuthServiceGrpc.AuthServiceImplBase {
         });
         http.start();
 
-        String approveUrl = microsoft.authorizeUrlModern(
-                MicrosoftAuthClient.Method.modern(clientId, redirectUri), redirectUri, state, challenge);
+        String approveUrl = microsoft.authorizeUrlModern(method, redirectUri, state, challenge);
         LOG.info("微软登录（loopback）：已起回调端口 {}，等待浏览器授权", port);
         emitAuthBrowser(observer, sequence, taskId, approveUrl, redirectUri, port, timeoutSeconds);
 
@@ -528,8 +547,8 @@ public final class AuthServiceImpl extends AuthServiceGrpc.AuthServiceImplBase {
         }
 
         emitAuthProgress(observer, sequence, taskId, "exchanging", "授权成功，正在换取令牌…");
-        MicrosoftAuthClient.Result result = microsoft.loginWithCodeModern(
-                MicrosoftAuthClient.Method.modern(clientId, redirectUri), redirectUri, code, verifier);
+        MicrosoftAuthClient.Result result =
+                microsoft.loginWithCodeModern(method, redirectUri, code, verifier);
         finishMicrosoftLogin(observer, sequence, taskId, result, clientId);
     }
 
@@ -540,7 +559,8 @@ public final class AuthServiceImpl extends AuthServiceGrpc.AuthServiceImplBase {
                                    StreamObserver<AuthEvent> observer)
             throws MicrosoftAuthClient.AuthException, InterruptedException {
 
-        MicrosoftAuthClient.Method method = MicrosoftAuthClient.Method.modern(clientId, "http://localhost");
+        MicrosoftAuthClient.Method method =
+                MicrosoftAuthClient.methodFor(clientId, MicrosoftAuthClient.DEFAULT_REDIRECT_URI);
         MicrosoftAuthClient.DeviceCode device = microsoft.requestDeviceCode(method);
         LOG.info("微软登录（设备码）：user_code={} uri={}", device.userCode(), device.verificationUri());
         observer.onNext(AuthEvent.newBuilder()
@@ -658,7 +678,7 @@ public final class AuthServiceImpl extends AuthServiceGrpc.AuthServiceImplBase {
         observer.onError(Status.UNIMPLEMENTED
                 .withDescription("「粘贴回调地址」的旧登录流程已被微软停用（授权后会停在警告页）。"
                         + "请在账户页用新的微软登录（本机自动回调或设备码）；"
-                        + "如果没有 Azure 应用 ID，页面里有注册指引。")
+                        + "默认使用内置的、已获 Mojang 批准的 AppID，不需要配置任何东西。")
                 .asRuntimeException());
     }
 
@@ -680,18 +700,20 @@ public final class AuthServiceImpl extends AuthServiceGrpc.AuthServiceImplBase {
         }
     }
 
-    /** 微软续期：refresh token 绑 client id，必须用当初登录时的那个。 */
+    /**
+     * 微软续期：refresh token 绑 client id，必须用当初登录时的那个。
+     *
+     * <p>老账号的 {@code msClientId} 可能是 16 位 hex（旧 Live 方案）或空（更早的版本）。
+     * 空值时回退到内置 AppID；形态再交给 {@link MicrosoftAuthClient#methodFor} 选端点，
+     * 这样旧账号至少能得到"需要重新登录"的可读提示，而不是直接崩。
+     */
     private Account refreshMicrosoftAccount(Account account) throws MicrosoftAuthClient.AuthException {
         String clientId = account.msClientId().isBlank()
                 ? resolveClientId("")
                 : account.msClientId();
-        if (clientId.isBlank()) {
-            throw new MicrosoftAuthClient.AuthException("legacy_account",
-                    "这个账号是用已停用的旧方案登录的，没有可用的应用 ID，"
-                            + "请重新用微软账号登录一次（会走标准 OAuth）。");
-        }
-        MicrosoftAuthClient.Result result = microsoft.refreshModern(
-                MicrosoftAuthClient.Method.modern(clientId, "http://localhost"), account.refreshToken());
+        MicrosoftAuthClient.Method method =
+                MicrosoftAuthClient.methodFor(clientId, MicrosoftAuthClient.DEFAULT_REDIRECT_URI);
+        MicrosoftAuthClient.Result result = microsoft.refresh(method, account.refreshToken());
         Account updated = account.withMicrosoftTokens(result.accessToken(),
                 result.refreshToken(), result.skinUrl(), result.skinModel(), result.expiresAtMs())
                 .withMicrosoftClientId(clientId);
