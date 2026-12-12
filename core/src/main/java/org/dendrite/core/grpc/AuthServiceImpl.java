@@ -454,8 +454,10 @@ public final class AuthServiceImpl extends AuthServiceGrpc.AuthServiceImplBase {
 
         com.sun.net.httpserver.HttpServer http;
         try {
+            // 显式绑 IPv4 回环：浏览器对 localhost 可能优先解析 ::1，而服务器只监听 127.0.0.1 时
+            // 会出现"拒绝连接"。Core 启动时已设 preferIPv4Stack，这里再把地址钉死。
             http = com.sun.net.httpserver.HttpServer.create(
-                    new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 0), 0);
+                    new java.net.InetSocketAddress(java.net.InetAddress.getByName("127.0.0.1"), 0), 0);
         } catch (java.io.IOException e) {
             throw new MicrosoftAuthClient.AuthException("loopback",
                     "无法在本机开启回调端口（可能被杀软拦截）：" + e.getMessage(), e);
@@ -539,7 +541,24 @@ public final class AuthServiceImpl extends AuthServiceGrpc.AuthServiceImplBase {
             Thread.currentThread().interrupt();
             throw new MicrosoftAuthClient.AuthException("interrupted", "登录被中断");
         } finally {
-            http.stop(0);
+            // 不能立即 stop(0)：浏览器跳转到回调地址后还要读完响应页面，
+            // 立刻关端口会让用户看到"localhost 拒绝连接"（授权码其实已经拿到了）。
+            // 延迟 6 秒足够浏览器渲染"登录完成"页；期间端口仍可响应。
+            final com.sun.net.httpserver.HttpServer toStop = http;
+            Thread stopper = new Thread(() -> {
+                try {
+                    Thread.sleep(6_000L);
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                }
+                try {
+                    toStop.stop(0);
+                } catch (RuntimeException ignored) {
+                    // 取消路径可能已经停过
+                }
+            }, "dendrite-loopback-stop");
+            stopper.setDaemon(true);
+            stopper.start();
             serverRef.set(null);
         }
         if (cancelled.get()) {
