@@ -1,5 +1,13 @@
 # Dendrite Launcher
 
+> [!CAUTION]
+> **⚠️ 当前版本存在致命 BUG，请不要使用任何已发布的发行版本。**
+>
+> 已知问题：**版本识别不正确（原版列表可能显示 0 个）**、**下载进度条不刷新**、
+> 微软登录在部分网络下回调体验异常。启动器目前正在抢救中，修复完成前仅供开发调试。
+>
+> 修复进度会同步在本仓库的 commit 与 `docs/OPTIMIZATION-GOALS.md`（抢救计划）。
+
 **非官方的 Minecraft Java 版启动器**：Rust + Tauri 2 外壳负责界面与进程托管，Java 21 无头 Core 通过 gRPC 负责下载、安装、启动与崩溃诊断。装游戏、开游戏、管实例、装模组、查崩溃，一个程序完成；数据全部留在本机，无遥测。
 
 [![版本](https://img.shields.io/badge/version-1.0.0--preview.9-479EF5)](https://github.com/eydhs2/Dendrite-Launcher/releases)

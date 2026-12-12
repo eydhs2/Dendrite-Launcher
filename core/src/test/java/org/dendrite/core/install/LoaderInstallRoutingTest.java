@@ -94,25 +94,27 @@ class LoaderInstallRoutingTest {
     @Test
     void githubReleaseListedLoadersAreOnlyForListing() {
         // GitHubReleaseCatalog 只负责"列出有哪些发行版"；能安装与否要看
-        // GitHubReleaseInstaller.Flavor。Morrow 恰好是"能列不能装"的那个例子。
+        // GitHubReleaseInstaller.Flavor。2026-12 起这两个加载器已从安装目录裁剪，
+        // 但「能列出发行版」与「进不进安装选择器」是两件事：列表能力保留（识别已装版本、
+        // 未来恢复时仍可用），安装入口不再暴露。
         assertTrue(GitHubReleaseCatalog.handles("morrow"));
         assertNull(GitHubReleaseInstaller.Flavor.of(LoaderKind.LOADER_KIND_MORROW));
-        assertFalse(LoaderCatalog.byId("morrow").implemented());
+        assertNull(LoaderCatalog.byId("morrow"), "Morrow 已从安装目录裁剪");
 
         assertTrue(GitHubReleaseCatalog.handles("forbric"));
         assertNotNull(GitHubReleaseInstaller.Flavor.of(LoaderKind.LOADER_KIND_FORBRIC));
-        assertTrue(LoaderCatalog.byId("forbric").implemented());
+        assertNull(LoaderCatalog.byId("forbric"), "Forbric 已从安装目录裁剪");
     }
 
     @Test
     void loaderIdsAreStableForRuleFilesAndFrontend() {
-        // 规则文件、模组来源识别都按 id 匹配，不能大小写漂移
-        assertEquals("legacyfabric", LoaderCatalog.byId("legacyfabric").id());
-        assertEquals("cleanroom", LoaderCatalog.byId("CLEANROOM").id());
+        // 规则文件、模组来源识别都按 id 匹配，不能大小写漂移（只检查目录内的加载器）
         for (LoaderCatalog.Descriptor descriptor : LoaderCatalog.all()) {
             assertEquals(descriptor.id(), descriptor.id().toLowerCase(Locale.ROOT));
             assertNotNull(LoaderCatalog.byId(descriptor.id().toUpperCase(Locale.ROOT)),
                     "按大写 id 也要查得到：" + descriptor.id());
         }
+        assertNull(LoaderCatalog.byId("LEGACYFABRIC"), "已裁剪项按 id 查不到");
+        assertNull(LoaderCatalog.byId("CLEANROOM"), "已裁剪项按 id 查不到");
     }
 }

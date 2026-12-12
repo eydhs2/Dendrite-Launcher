@@ -31,7 +31,11 @@ export function useInstallRunner() {
 
     const push = (event: InstallEvent) => {
       events.push(event);
-      listener?.(events);
+      // 必须传新引用：listener 是 React setState，传同一个数组引用会被 Object.is 判等而
+      // bail out，进度条就会永远停在第一帧（用户报告的"进度条根本不动"）。
+      // 只保留最近 400 条，避免长时间安装时数组无限增长。
+      if (events.length > 400) events.splice(0, events.length - 400);
+      listener?.([...events]);
       if (event.kind === "summary") {
         finished = true;
         if (event.summary?.success) options.onSuccess?.(event.summary);
@@ -130,7 +134,12 @@ function InstallProgressBody({
   const summary = [...events].reverse().find((event) => event.summary)?.summary ?? null;
   const error = [...events].reverse().find((event) => event.kind === "error") ?? null;
   const transfer = [...events].reverse().find((event) => event.transfer)?.transfer ?? null;
-  const progress = last ? Math.round(last.overallProgress * 100) : 0;
+  // 进度取"已见过的最大 overallProgress"：日志/心跳帧的 overallProgress 可能是 0，
+  // 取最后一条会把百分比打回 0（进度条回跳）。
+  const progress = Math.min(
+    100,
+    Math.round(events.reduce((max, event) => Math.max(max, event.overallProgress ?? 0), 0) * 100),
+  );
 
   return (
     <div className="install-progress">
