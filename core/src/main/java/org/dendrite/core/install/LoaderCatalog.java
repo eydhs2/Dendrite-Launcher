@@ -48,7 +48,7 @@ public final class LoaderCatalog {
     }
 
     private static final List<Descriptor> LOADERS = List.of(
-            new Descriptor(LoaderKind.LOADER_KIND_VANILLA, "vanilla", "原版",
+            new Descriptor(LoaderKind.LOADER_KIND_VANILLA, "vanilla", "Minecraft",
                     LoaderCategory.LOADER_CATEGORY_META_API, "https://www.minecraft.net",
                     "从 Mojang 官方 manifest 全自动安装 client + libraries + assets。",
                     true, List.of()),

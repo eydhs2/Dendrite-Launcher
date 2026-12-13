@@ -192,9 +192,13 @@ export function LoaderPicker({
                 <span className="loader-option-state">
                   {option.reason
                     ? option.reason
-                    : option.checked
-                      ? t("loader.versions", { length: option.versions.length })
-                      : t("loader.checking")}
+                    : option.descriptor.id === "vanilla"
+                      // 原版（Minecraft）没有"加载器版本"这个维度：游戏版本本身就在左边选，
+                      // 之前这里落到 versions.length 会显示成「0 个版本」，用户看到会以为坏了。
+                      ? t("loader.bundledWithGameVersion")
+                      : option.checked
+                        ? t("loader.versions", { length: option.versions.length })
+                        : t("loader.checking")}
                 </span>
                 {selected && <Icon name="check" size={14} />}
               </button>

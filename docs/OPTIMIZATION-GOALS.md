@@ -98,6 +98,12 @@ preview.7–preview.10 完成了 Fluent 化、IA 瘦身、i18n、实例扫描、
 6. **复制 UUID**：账户行「复制 UUID」按钮 + toast
 7. **账户列表视觉对标 HMCL**：左侧添加分类 + 右侧账户行（头像/名称/类型/行内操作），选中态、登录中状态、令牌过期状态
 8. 保留认证服务器（LittleSkin/Ely.by 类）添加/删除
+9. **加载器识别修正（对照 HMCL `GameComponentAnalyzer`）**：用户实测「模组加载器的识别还是有 BUG」。
+   HMCL 的做法是「先看版本 patch、再按 libraries 坐标匹配、并从库名提取加载器版本号」；
+   我们的 `InstanceLoaderDetector` 目前只有 inheritsFrom 链 + libraries + mainClass，识别不准。
+   本轮按 HMCL 的三层判定重写，并用真实目录（HMCL/官方/PCL 装的 Fabric/Forge/NeoForge/Quilt 版本）回归。
+10. **命名统一**：加载器目录里的原版名称从「原版」改为 **「Minecraft」**（用户要求）；
+    安装页对原版的「加载器版本」不再显示「0 个版本」，改为「随游戏版本一起安装」。
 
 ### 验收
 - 截图与 HMCL 对照（行为一致，视觉用我们的 Fluent 令牌）；
