@@ -1,5 +1,9 @@
 # Dendrite Launcher
 
+> [!IMPORTANT]
+> **本项目正在进行架构迁移：Tauri + React → JavaFX（纯 Java，与 HMCL 同技术栈）。**
+> 迁移完成后将迁至新仓库 **`Dendrite-Launcher-For-Java`**，当前仓库归档。
+> 迁移计划与进度见 [`docs/TECH-MIGRATION.md`](docs/TECH-MIGRATION.md)。
 > [!CAUTION]
 > **⚠️ 当前版本存在致命 BUG，请不要使用任何已发布的发行版本。**
 >

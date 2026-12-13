@@ -207,3 +207,34 @@ preview.7–preview.10 完成了 Fluent 化、IA 瘦身、i18n、实例扫描、
 
 ### 已顺手完成（用户点名）
 - 原版默认图标改用经典**草方块**（`InstanceMark`：`iconSource=version` 且 `loader=vanilla` 时显示 grass.png；其它加载器仍画版本色块，避免冒充）
+---
+
+## 最终决策（2026-12-13 用户拍板）——归档 + 新仓库 + 完整 2.0.0
+
+### 三个决策
+1. **Java 版本下限：Java 17**（31 处 API ≈3–4 人日；支持 32 位 Windows，与 HMCL 对齐）
+2. **执行方式：归档当前仓库 → 新建 Dendrite-Launcher-For-Java**
+   - 当前仓库（Dendrite-Launcher）先把最后的阻断 bug 修完、在 README 标注「项目已转移到 Dendrite-Launcher-For-Java」→ **GitHub 归档**
+   - 新仓库 Dendrite-Launcher-For-Java 在迁移**测试成功后**创建并上传（完整 2.0.0，不继承旧历史）
+3. **范围：完整迁移到 2.0.0**（P0–P9 全做，不先做 Alpha）；测试成功后建新仓库上传
+
+### 迁移在本地怎么进行
+- 在**当前仓库**新建 javafx/ 目录做 P0–P9（不破坏现有 Tauri+React 版，React 版继续只修阻断 bug）
+- 迁移完成、测试通过 → 把 javafx/ + 复用后的 core/ 作为**新仓库的初始提交**（干净历史）
+- 旧仓库归档前：README 顶部加「已迁移」说明 + 归档标记
+
+### 阶段（来自 docs/TECH-MIGRATION.md）
+| 阶段 | 内容 | 人日 | go/no-go |
+| --- | --- | --- | --- |
+| P0 | Gradle app 模块 + CoreRuntime 抽取 + LauncherBackend/流适配器 + Java 17 降级（554 测试门禁） | 6 | |
+| P1 | 令牌生成器 + JavaFX UI Kit（19 类）+ i18n 1457×2 + UiGallery | 10 | |
+| P2 | 无边框窗口/标题栏/侧栏/路由/深链/转场 | 8 | **门** |
+| P3 | 账户 + 微软设备码 + 2D 头像 + 侧栏切换 | 7 | |
+| P4 | 主页 + 实例（虚拟化 1000/扫描问题抽屉/抽屉编辑/启动） | 13 | |
+| P5 | 下载 4 页签 + 加载器卡片 + 就地安装 + 流式进度 | 13 | **门** |
+| P6 | 设置 6 锚点 + Java 管理 + 崩溃/退出/条款/关于/引导 | 12 | |
+| P7 | 主题包/字体/背景/动效/品牌 | 8 | |
+| P8 | 207 断言移植（≥200）+ 截图 golden + MockBackend + 收口 | 13 | |
+| P9 | jpackage + NSIS + Linux tar.gz/deb + 发布 + 文档 | 8 | |
+
+合计 ≈118 人日（含 20% 缓冲），3 人 9–12 周。
