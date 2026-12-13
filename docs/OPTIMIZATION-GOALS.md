@@ -123,7 +123,7 @@ preview.7–preview.10 完成了 Fluent 化、IA 瘦身、i18n、实例扫描、
 
 ## P3 · HMCL 实用功能补齐（待分析报告）
 
-`hmcl-analyst` 正在拆解 HMCL 源码，输出 `docs/design/HMCL-ANALYSIS.md`。
+`hmcl-analyst` 正在拆解 HMCL 源码，输出 `docs/research/HMCL-ANALYSIS.md`。
 等报告出来后，把「我们该抄的行为点」按优先级补进 M1–M3 阶段。
 
 ---
@@ -149,7 +149,7 @@ preview.7–preview.10 完成了 Fluent 化、IA 瘦身、i18n、实例扫描、
 
 **排序调整**：R7 > R0/R1（版本与下载可用性）> R8（UI/UX 大改，分析先行，落地排在可用性之后）> R3/R4（登录页与细节收敛）> R5。
 
-### R8 分析结论（已完成，见 `docs/design/HMCL-UI-UX-ANALYSIS.md` 518 行 + `HMCL-UI-TOKENS.md` 319 行）
+### R8 分析结论（已完成，见 `docs/research/HMCL-UI-UX-ANALYSIS.md` 518 行 + `HMCL-UI-TOKENS.md` 319 行）
 
 **一句话**：HMCL 的高级感不是「更好看的配色」，而是**「结构上少一层、字号上差一档、图标上大一号、颜色上多一相、主操作只有一个」**——这五件事我们每一件都反着做。
 
@@ -190,7 +190,7 @@ preview.7–preview.10 完成了 Fluent 化、IA 瘦身、i18n、实例扫描、
 
 ### M1 架构迁移研究（进行中）
 - **T1**（`tech-migration` / task-29）：`docs/TECH-MIGRATION.md`——现状盘点、方案 A/B/C 对比与推荐、迁移路径分阶段、风险难点（JavaFX UI 能力/旧设备 Java 版本/打包体积/React 资产处置）、成本估算、过渡策略、验证方式（Core 554 测试可全留）
-- **T3**（`hmcl-features` / task-30）：`docs/design/HMCL-FEATURES-GAP.md`——实例管理 8 个子页 + 设置全量 + 玩家/开发者小功能，输出差距与补齐路线图（解决"页面空荡荡"）
+- **T3**（`hmcl-features` / task-30）：`docs/research/HMCL-FEATURES-GAP.md`——实例管理 8 个子页 + 设置全量 + 玩家/开发者小功能，输出差距与补齐路线图（解决"页面空荡荡"）
 
 ### M2 UI 路线（依赖 M1 结论）
 - **T2**：UI 完全按 HMCL 的交互/前端呈现/导航排布/页面布局重做——**在 JavaFX 上实现**（不是改 React）
