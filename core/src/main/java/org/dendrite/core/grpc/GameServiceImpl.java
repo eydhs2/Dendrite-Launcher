@@ -16,6 +16,7 @@ import org.dendrite.core.java.JavaSuitability;
 import org.dendrite.core.launch.GameProcess;
 import org.dendrite.core.launch.LaunchCommandBuilder;
 import org.dendrite.core.launch.LaunchMark;
+import org.dendrite.core.launch.LaunchPreflight;
 import org.dendrite.proto.v1.AttachConsoleRequest;
 import org.dendrite.proto.v1.CrashHint;
 import org.dendrite.proto.v1.ErrorCode;
@@ -180,6 +181,25 @@ public final class GameServiceImpl extends GameServiceGrpc.GameServiceImplBase {
                 return; // 已发出错误
             }
 
+            // ---- 启动前自检：把"必然崩溃"的情况挡在拉起 JVM 之前 ----
+            // 用户报告"点启动直接崩、根本玩不成"的现场就是：安装器静默漏了资源对象，
+            // 游戏在资源重载阶段抛 NoSuchFileException。与其让玩家看到"退出码 1"，
+            // 不如在这里给出一句能照做的中文原因。
+            int effectiveMaxMemory = request.getMaxMemoryMb() > 0 ? request.getMaxMemoryMb()
+                    : instance != null ? instance.maxMemoryMb() : 2048;
+            LaunchPreflight.Report preflight =
+                    LaunchPreflight.check(game, versionId, built, effectiveMaxMemory);
+            for (String note : preflight.notes()) {
+                sink.log("[启动器] " + note);
+            }
+            if (!preflight.ok()) {
+                LOG.warn("启动前自检未通过：instance={} version={} {}",
+                        instanceId, versionId, preflight.logSummary());
+                sink.fail(preflightErrorCode(preflight),
+                        "启动前自检未通过：" + preflight.userMessage());
+                return;
+            }
+
             sink.state(LaunchPhase.LAUNCH_PHASE_PREPARING,
                     "正在启动 Minecraft（主类 " + built.mainClass() + "）", 0);
 
@@ -208,6 +228,19 @@ public final class GameServiceImpl extends GameServiceGrpc.GameServiceImplBase {
             sink.fail(ErrorCode.ERROR_CODE_GAME_LAUNCH_FAILED,
                     "启动异常：" + (e.getMessage() == null ? e.toString() : e.getMessage()));
         }
+    }
+
+    /** 自检问题代码 → proto 错误码：前端据此显示对应文案。 */
+    private static ErrorCode preflightErrorCode(LaunchPreflight.Report report) {
+        if (report.issues().isEmpty()) {
+            return ErrorCode.ERROR_CODE_GAME_LAUNCH_FAILED;
+        }
+        return switch (report.issues().get(0).code()) {
+            case LaunchPreflight.CODE_JAVA_NOT_FOUND -> ErrorCode.ERROR_CODE_JAVA_NOT_FOUND;
+            case LaunchPreflight.CODE_JAVA_UNSUPPORTED -> ErrorCode.ERROR_CODE_JAVA_UNSUPPORTED;
+            case LaunchPreflight.CODE_VERSION_NOT_FOUND -> ErrorCode.ERROR_CODE_VERSION_NOT_FOUND;
+            default -> ErrorCode.ERROR_CODE_GAME_LAUNCH_FAILED;
+        };
     }
 
     /** 构造启动命令；失败时已通过 sink 报错并返回 null。 */
@@ -867,6 +900,3 @@ public final class GameServiceImpl extends GameServiceGrpc.GameServiceImplBase {
     }
 
 }
-
-
-

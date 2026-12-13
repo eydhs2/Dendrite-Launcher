@@ -110,9 +110,14 @@
 }
 
 .ds-card-body {
-  margin-top: var(--ds-space-3);
   color: var(--ds-text-secondary);
   font-size: var(--ds-text-13);
+}
+
+/* 只有存在标题行时才需要「标题 → 正文」的 12px 间距；
+   无标题的卡片（如主页 hero）直接贴内距，不再凭空多出 12px。 */
+.ds-card-body.has-head {
+  margin-top: var(--ds-space-3);
 }
 
 .ds-card-actions {
@@ -164,7 +169,7 @@ button.ui-card:focus-visible {
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--ds-space-3);
-  margin-bottom: var(--ds-space-3);
+  margin-bottom: var(--ds-space-2);
 }
 
 .ds-section-header-main {
@@ -976,7 +981,9 @@ button.ui-card:focus-visible {
 }
 
 /* --------------------------------------------------------------------------
-   列表行：40 高、hover layer-hover、选中左侧 2px accent 条（不是整行变色）
+   列表行（R8 P0-3 统一升级）：48 高 / 前导图标 32 / 标题 15·500 / 副标题 12 /
+   动作图标 16–20 / padding 10 16；hover layer-hover、选中左侧 2px accent 条。
+   两行列表（实例/版本）用 --ds-row-height-tall: 52。
    -------------------------------------------------------------------------- */
 .list-row {
   position: relative;
@@ -984,10 +991,10 @@ button.ui-card:focus-visible {
   align-items: center;
   gap: var(--ds-space-3);
   min-height: var(--ds-row-height);
-  padding: var(--ds-space-2) var(--ds-space-3);
+  padding: 10px var(--ds-space-4);
   border-bottom: 1px solid var(--ds-border-soft);
   color: var(--ds-text);
-  font-size: var(--ds-text-13);
+  font-size: var(--ds-text-15);
 }
 
 .list-row:last-child {
@@ -1022,7 +1029,9 @@ button.ui-card:focus-visible {
 .list-row-icon {
   display: grid;
   place-items: center;
-  flex: 0 0 auto;
+  flex: 0 0 var(--ds-row-icon);
+  width: var(--ds-row-icon);
+  height: var(--ds-row-icon);
   color: var(--ds-text-secondary);
 }
 
@@ -1031,11 +1040,14 @@ button.ui-card:focus-visible {
   flex: 1;
   min-width: 0;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
 }
 
 .list-row-title {
   overflow: hidden;
+  font-size: var(--ds-text-15);
+  font-weight: var(--ds-weight-medium);
+  line-height: var(--ds-leading-title);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1783,4 +1795,194 @@ button.ui-card:focus-visible {
 :root[data-performance="true"] .progress.indeterminate .progress-fill,
 :root[data-performance="true"] .spinner {
   animation: none !important;
+}
+
+/* ==========================================================================
+   R8 P0-3 / P0-6 · 列表语义图标 + 卡片选项（OptionCard）
+   --------------------------------------------------------------------------
+   版本像素块（VersionMark）与加载器首字母章（LoaderMark）都是「分类编码」：
+   32×32、radius 4、8px 纹理网格；颜色只从 --ds-* 派生，不复制任何官方素材。
+   OptionCard 是加载器这类互斥选项的唯一形态：180×126 卡片（宽容器）或
+   容器内收窄的紧凑卡（下载页 320–380 右栏）。
+   ========================================================================== */
+
+/* ---- 版本像素块：四类分类编码（正式版 / 快照 / 旧版 / 已失传） ---- */
+.version-mark {
+  --vm-top: var(--ds-text-muted);
+  --vm-base: var(--ds-layer-3);
+  position: relative;
+  display: inline-block;
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  overflow: hidden;
+  border: 1px solid var(--ds-border-strong);
+  border-radius: var(--ds-radius-sm);
+  background-color: var(--vm-base);
+  background-image:
+    linear-gradient(180deg, var(--vm-top) 0 8px, transparent 8px),
+    repeating-conic-gradient(
+      from 0deg,
+      rgb(255 255 255 / 0.09) 0 25%,
+      rgb(0 0 0 / 0.11) 25% 50%
+    );
+  background-size: 100% 100%, 8px 8px;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.14);
+}
+
+.version-mark.tone-release {
+  --vm-top: var(--ds-brand-top);
+  --vm-base: var(--ds-brand);
+  border-color: color-mix(in srgb, var(--ds-brand) 55%, var(--ds-border-strong));
+}
+
+.version-mark.tone-snapshot {
+  --vm-top: color-mix(in srgb, var(--ds-warning) 78%, #ffffff);
+  --vm-base: color-mix(in srgb, var(--ds-warning) 42%, var(--ds-layer-2));
+  border-color: color-mix(in srgb, var(--ds-warning) 45%, var(--ds-border-strong));
+}
+
+.version-mark.tone-legacy {
+  --vm-top: color-mix(in srgb, var(--ds-text-muted) 70%, var(--ds-layer-2));
+  --vm-base: var(--ds-layer-hover);
+  border-color: var(--ds-border-strong);
+}
+
+.version-mark.tone-lost {
+  --vm-top: transparent;
+  --vm-base: var(--ds-layer-2);
+  border-style: dashed;
+  opacity: 0.85;
+}
+
+/* ---- 加载器首字母章 ---- */
+.loader-mark {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-sm);
+  background: var(--ds-layer-3);
+  color: var(--ds-text-secondary);
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-text-12);
+  font-weight: var(--ds-weight-semibold);
+  line-height: 1;
+  letter-spacing: 0;
+}
+
+.loader-mark.tone-grass {
+  border-color: color-mix(in srgb, var(--ds-success) 38%, var(--ds-border));
+  background: color-mix(in srgb, var(--ds-success) 12%, var(--ds-layer-2));
+  color: var(--ds-success);
+}
+
+.loader-mark.tone-fabric,
+.loader-mark.tone-quilt {
+  border-color: color-mix(in srgb, var(--ds-accent) 38%, var(--ds-border));
+  background: var(--ds-accent-soft);
+  color: var(--ds-accent-text);
+}
+
+.loader-mark.tone-forge,
+.loader-mark.tone-optifine {
+  border-color: color-mix(in srgb, var(--ds-warning) 38%, var(--ds-border));
+  background: color-mix(in srgb, var(--ds-warning) 12%, var(--ds-layer-2));
+  color: var(--ds-warning);
+}
+
+.loader-mark.tone-neoforge {
+  border-color: color-mix(in srgb, var(--ds-danger) 38%, var(--ds-border));
+  background: color-mix(in srgb, var(--ds-danger) 12%, var(--ds-layer-2));
+  color: var(--ds-danger);
+}
+
+.loader-mark.tone-legacy,
+.loader-mark.tone-chicken,
+.loader-mark.tone-other {
+  border-color: var(--ds-border-strong);
+  background: var(--ds-layer-3);
+  color: var(--ds-text-muted);
+}
+
+/* ---- OptionCard（互斥选项卡片） ---- */
+.option-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ds-space-2);
+  width: 100%;
+  min-height: 126px;
+  padding: var(--ds-space-3);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-card);
+  background: var(--ds-layer-2);
+  color: var(--ds-text);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  transition:
+    background var(--ds-dur-fast) var(--ds-ease),
+    border-color var(--ds-dur-fast) var(--ds-ease),
+    color var(--ds-dur-fast) var(--ds-ease);
+}
+
+.option-card:hover:not(:disabled) {
+  border-color: var(--ds-border-strong);
+  background: var(--ds-layer-hover);
+}
+
+.option-card.is-selected {
+  border-color: var(--ds-accent);
+  background: var(--ds-accent-soft);
+}
+
+.option-card:disabled,
+.option-card.is-disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.option-card-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+}
+
+.option-card-label {
+  overflow: hidden;
+  max-width: 100%;
+  font-size: var(--ds-text-14);
+  font-weight: var(--ds-weight-medium);
+  line-height: var(--ds-leading-title);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.option-card-state {
+  display: -webkit-box;
+  overflow: hidden;
+  max-width: 100%;
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-12);
+  line-height: var(--ds-leading-list);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.option-card.is-selected .option-card-state {
+  color: var(--ds-text-secondary);
+}
+
+.option-card-check {
+  position: absolute;
+  top: var(--ds-space-1);
+  right: var(--ds-space-1);
+  display: grid;
+  place-items: center;
+  color: var(--ds-accent-text);
 }

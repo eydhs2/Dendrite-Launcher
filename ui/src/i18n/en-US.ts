@@ -24,7 +24,7 @@ export const enUS: Localized<typeof zhCN> = {
     "punctPeriod": ".",
     "punctSemicolon": "; ",
     "retry": "Retry",
-    "vanillaGrassIcon": "Vanilla grass block icon",
+    "vanillaGrassIcon": "Vanilla grass block icon"
   },
   nav: {
     "pageAbout": "About",
@@ -35,7 +35,7 @@ export const enUS: Localized<typeof zhCN> = {
     "pageInstall": "Install game",
     "pageInstances": "Instances",
     "pageSettings": "Settings",
-    "pageTerms": "Terms of service",
+    "pageTerms": "Terms of service"
   },
   app: {
     "accountAriaLabel": "{username} · {type}",
@@ -64,7 +64,7 @@ export const enUS: Localized<typeof zhCN> = {
     "openedAccountManagement": "Opened account management",
     "primaryNavigation": "Primary navigation",
     "retriedCoreConnection": "Retried Core connection",
-    "switchAccount": "Switch account",
+    "switchAccount": "Switch account"
   },
   theme: {
     "bgAurora": "Aurora",
@@ -92,7 +92,7 @@ export const enUS: Localized<typeof zhCN> = {
     "bgGrid": "Grid",
     "bgNoise": "Noise",
     "bgPixels": "Pixel grid",
-    "bgRadial": "Radial glow",
+    "bgRadial": "Radial glow"
   },
   themes: {
     "title": "Appearance packs",
@@ -154,7 +154,7 @@ export const enUS: Localized<typeof zhCN> = {
     "errorDuplicateEntry": "Pack contains duplicate entries",
     "errorPathTraversal": "Pack contains a path traversal entry",
     "errorContrastTooLow": "Pack has insufficient contrast",
-    "errorUnreadable": "Could not read the appearance pack",
+    "errorUnreadable": "Could not read the appearance pack"
   },
   api: {
     "dAgo": "{value} d ago",
@@ -181,7 +181,7 @@ export const enUS: Localized<typeof zhCN> = {
     "sourceUnspecified": "Unknown source",
     "sourceUserSpecified": "User-specified",
     "sourceWindowsRegistry": "Windows registry",
-    "warning": "Warning",
+    "warning": "Warning"
   },
   loader: {
     "checkFailed": "Check failed: {error}",
@@ -196,7 +196,7 @@ export const enUS: Localized<typeof zhCN> = {
     "reCheckAvailableVersionsBypasses": "Re-check available versions (bypasses cache)",
     "recommended": " (recommended)",
     "version": "{displayName} version",
-    "versions": "{length} versions",
+    "versions": "{length} versions"
   },
   launch: {
     "launchFailed": "Launch failed",
@@ -208,7 +208,7 @@ export const enUS: Localized<typeof zhCN> = {
     "phasePreparing": "Preparing launch",
     "phaseUnknown": "…",
     "phaseWindow": "Game window opened",
-    "preparingLaunchEnvironment": "Preparing launch environment…",
+    "preparingLaunchEnvironment": "Preparing launch environment…"
   },
   crashActions: {
     "checkLog": "View full log",
@@ -228,7 +228,7 @@ export const enUS: Localized<typeof zhCN> = {
     "removeMod": "Remove conflicting mods",
     "removeModHint": "Check and remove mods in instance management",
     "updateLoader": "Update loader",
-    "updateLoaderHint": "Install a newer loader version from Downloads",
+    "updateLoaderHint": "Install a newer loader version from Downloads"
   },
   home: {
     "all": "All",
@@ -237,12 +237,10 @@ export const enUS: Localized<typeof zhCN> = {
     "autoSelected": "Auto-selected · {vendor} {versionString}\n{path}",
     "checkJava": "Check Java",
     "clearLog": "Clear log",
-    "clickARowToSwitch": "Click a row to switch the current instance; launch, view the log or edit settings inline.",
     "coreDisconnectedInstancesAndLaunch": "Core disconnected: instances and launch data are unavailable.",
     "crashDiagnosis": "Crash diagnosis",
     "crashedCode": "Crashed · code {exitCode}",
     "current": "Current",
-    "currentInstanceRecentActivityAnd": "Current instance, recent activity and the game log.",
     "debug": "Debug",
     "diagnoseCrash": "Diagnose crash",
     "download": "Download",
@@ -258,16 +256,13 @@ export const enUS: Localized<typeof zhCN> = {
     "instances": "Instances",
     "instanceSettingsFor": "Instance settings for \"{name}\"",
     "isolated": "Isolated",
-    "javaRuntime": "Java runtime",
     "javaRuntimeScanFailedRetry": "Java runtime scan failed; retry in Settings → Java",
-    "lastPlayed": "Last played",
     "launch": "Launch \"{name}\"",
     "launchFailedAtExitCode": "Launch failed at \"{phaseLabel}\", exit code ",
     "launchFailedCode": "Launch failed · code {exitCode}",
     "launchFailedSeeTheGame": "Launch failed — see the game log",
     "launchGame": "Launch game",
     "launchPhase": "launch phase",
-    "loader": "Loader",
     "loadingInstances": "Loading instances…",
     "logLevel": "Log level",
     "mbRam": "{maxMemoryMb} MB RAM",
@@ -280,7 +275,6 @@ export const enUS: Localized<typeof zhCN> = {
     "notFound": "Not found",
     "openGameLog": "Open game log",
     "openLogFor": "Open log for \"{name}\"",
-    "quickActions": "Quick actions",
     "recentInstances": "Recent instances",
     "reconnect": "Reconnect",
     "refreshInstanceList": "Refresh instance list",
@@ -293,10 +287,8 @@ export const enUS: Localized<typeof zhCN> = {
     "stopGame": "Stop game",
     "stopped": "Stopped",
     "thisPageRefreshesAutomaticallyWhen": "This page refreshes automatically when the connection returns.",
-    "totalPlaytime": "Total playtime",
     "unknown": "Unknown",
     "vanilla": "Vanilla",
-    "version": "Version",
     "versionMissing": "Version missing",
     "viewLog": "View log",
     "warningsErrors": "Warnings + errors",
@@ -310,16 +302,14 @@ export const enUS: Localized<typeof zhCN> = {
     "quickLaunchHint": "Start the game without opening the log panel",
     "launchBlockedMissing": "Version missing: remove the config and rescan first",
     "switchToInstance": "Switch to \"{name}\"",
-    "recentPlayHint": "Launch, open the log, or edit settings right in the row",
+    "recentPlayHint": "Launch, open the log, or edit settings right in the row"
   },
   instances: {
     "accountsAreGlobalSwitchIn": "{username} (accounts are global; switch in the title bar)",
-    "actions": "Actions",
     "advancedArguments": "Advanced arguments",
     "all": "All {length}",
     "allInstances": "All instances",
     "alsoDeleteTheVersionFolder": "Also delete the version folder (version JSON / mods / saves)",
-    "anInstanceVersionLoaderMods": "An instance = version + loader + mods folder; install a version first, or create one manually.",
     "autoSelectMatchTargetGame": "Auto-select (match target game version)",
     "bmclapiMirror": "BMCLAPI mirror",
     "cancel": "Cancel",
@@ -356,7 +346,6 @@ export const enUS: Localized<typeof zhCN> = {
     "downloadGameFiles": "Download game files · {gameVersion}",
     "downloadGameFiles2": "Download game files · {id}",
     "downloadGameFilesNow": "Download game files now",
-    "eachInstanceIsItsOwn": "Each instance is its own version + loader + mods combination.",
     "editInstance": "Edit instance",
     "exportAsModpack": "Export as modpack · {name}",
     "exportCompleteAFewThings": "Export complete — a few things to know",
@@ -414,7 +403,6 @@ export const enUS: Localized<typeof zhCN> = {
     "modrinthMrpackModsAndConfig": "Modrinth .mrpack: mods and config go to overrides/; download URLs are never fabricated",
     "mojangOfficial": "Mojang official",
     "moreActions": "More actions",
-    "name": "Name",
     "neverPlayed": "Never played",
     "newInstance": "New instance",
     "newInstanceName": "New instance name",
@@ -480,20 +468,17 @@ export const enUS: Localized<typeof zhCN> = {
     "gameDirectories": "Game directories",
     "directoryDefault": "Default location",
     "directoryVersionCount": "{count} versions",
-    "directorySwitchHint": "The instance list updates when you switch",
     "newOrImportDirectory": "New / import directory",
     "scanExisting": "Scan existing installs",
     "switchDirectoryFailed": "Couldn't switch the game directory: {value}",
     "switchedDirectory": "Switched to {path}",
     "addDirectoryFailed": "Couldn't add the directory: {value}",
     "addedDirectory": "Game directory added",
-    "doubleClickToLaunch": "Double-click to launch · right-click for more",
     "currentTag": "Current",
     "setAsCurrent": "Set as current instance",
     "alreadyCurrent": "Already the current instance",
     "missingTag": "Missing",
     "scanOnlyTag": "Scanned",
-    "scanOnlyHint": "Scanned entry: Core creates an overlay when you change any setting",
     "scanOnlyDrawerHint": "Pure scanned entry: the on-disk version is playable as-is; saving any setting creates an overlay config automatically.",
     "overlayDrawerHint": "User config (overlay): display name / icon / memory / Java override the on-disk version.",
     "removeConfig": "Remove config",
@@ -509,7 +494,6 @@ export const enUS: Localized<typeof zhCN> = {
     "launchBlocked": "Version missing, can't launch",
     "identifyIssues": "Scan issues",
     "identifyIssuesTitle": "Scan issues",
-    "identifyIssuesSubtitle": "Scanning is read-only: problem directories and reasons only, nothing is modified on disk.",
     "scanStats": "Scanned {scanned} directories · {elapsed} ms · {cache} cache hits",
     "scanNoIssues": "No scan issues",
     "scanNoIssuesHint": "Every version directory in the current game directory parses cleanly.",
@@ -538,7 +522,6 @@ export const enUS: Localized<typeof zhCN> = {
     "emptyScannedNone": "No version directories found",
     "totalInstances": "{count} instances",
     "filteredCount": "Showing {filtered} / {total}",
-    "virtualizedHint": "Virtualized list: only the visible window is rendered",
     "drawerScanSection": "Scan diagnostics",
     "drawerSourceDir": "Source directory",
     "drawerManifest": "Manifest path",
@@ -558,10 +541,9 @@ export const enUS: Localized<typeof zhCN> = {
     "drawerMainClass": "Main class (diagnostics)",
     "drawerOptifine": "Contains OptiFine component",
     "drawerClassic": "Classic legacy layout",
-    "drawerMissingWarn": "The version directory this entry referenced has been deleted. Remove the config, then rescan or reinstall.",
+    "drawerMissingWarn": "The version directory this entry referenced has been deleted. Remove the config, then rescan or reinstall."
   },
   download: {
-    "actions": "Actions",
     "all": "All",
     "allGameVersions": "all game versions",
     "archaeology": "Archaeology",
@@ -604,17 +586,14 @@ export const enUS: Localized<typeof zhCN> = {
     "followers2": "{value} followers",
     "gameVersion": "Game version",
     "gameVersionList": "Game version list",
-    "gameVersionsComeFromOfficial": "Game versions come from official mirrors; mods and modpacks from Modrinth / CurseForge.",
     "groupedByEraLostBuilds": "Grouped by era; lost builds keep only their description.",
     "hasDependencies": "Has dependencies",
     "importModpack": "Import modpack {title} · {versionNumber}",
-    "install": "Install",
     "install2": "Install {title} · {versionNumber}",
     "installInto": "Install into",
     "installSelectedVersion": "Install selected version",
     "instanceCreated": "Instance created",
     "listSource": "List source: {sourceLabel}",
-    "listSourceVersions": "List source: {sourceLabel} · {length} versions",
     "listUnavailable": "List unavailable",
     "loader": "Loader",
     "loadingList": "Loading list…",
@@ -662,7 +641,6 @@ export const enUS: Localized<typeof zhCN> = {
     "searchShaders": "Search shaders…",
     "searchVersions": "Search versions…",
     "selectAVersionFirst": "Select a version first",
-    "showingFirst160SearchTo": " · showing first 160; search to narrow down",
     "snapshot": "Snapshot",
     "sortBy": "Sort by",
     "sortedByReleaseDateClick": "Sorted by release date; click Install to configure it inline on the right.",
@@ -680,18 +658,13 @@ export const enUS: Localized<typeof zhCN> = {
     "tryAnotherKeywordOrLoosen": "Try another keyword, or loosen the game version / loader filters.",
     "unverified": "Unverified",
     "version": "Version",
-    "versionList": "Version list",
     "versionUnverified": "Version unverified",
     "withSnapshots": "With snapshots",
-    "gameTabHint": "Pick a version on the left, choose loader and target instance on the right — no page jump.",
-    "versionColumnHint": "Version / type / date / installed",
-    "installed": "Installed",
     "installedOn": "Has instance",
     "launch": "Launch",
     "launched": "Launched \"{name}\"",
     "launchFailed": "Launch failed: {value}",
     "installConfig": "Install settings",
-    "installConfigHint": "Same screen as the version list; pick and install",
     "targetInstance": "Target instance",
     "targetNew": "New instance",
     "targetExisting": "Existing instance",
@@ -708,10 +681,9 @@ export const enUS: Localized<typeof zhCN> = {
     "existingInstanceRequired": "Install an instance first, or switch to “New instance”.",
     "noMatchingInstance": "No matching installed instance",
     "installTargetOfVersion": "Install into",
-    "alreadyInstalledHint": "An instance for this version already exists; launch it directly.",
+    "alreadyInstalledHint": "An instance for this version already exists; launch it directly."
   },
   install: {
-    "allFilesComeFromOfficial": "All files come from official sources and mirrors, verified individually.",
     "archaeology": "Archaeology",
     "backToDownloads": "Back to downloads",
     "cancel": "Cancel",
@@ -748,7 +720,6 @@ export const enUS: Localized<typeof zhCN> = {
     "noVersionsContainTryAnother": "No versions contain \"{query}\"; try another keyword or switch views.",
     "noVersionsToShowIn": "No versions to show in this view.",
     "old": "Old",
-    "pickAVersionAndLoader": "Pick a version and loader, then start; vanilla is installed alongside the loader.",
     "preparing": "Preparing…",
     "preparing2": "Preparing…",
     "preparing3": "Preparing",
@@ -790,8 +761,7 @@ export const enUS: Localized<typeof zhCN> = {
     "warnings": " · {length} warnings",
     "willInstall": "Will install ",
     "withSnapshots": "With snapshots",
-    "youCanChangeThisLater": "You can change this later in instance settings",
-    "youCanSwitchPagesDuring": "You can switch pages during the install and come back to see progress.",
+    "youCanSwitchPagesDuring": "You can switch pages during the install and come back to see progress."
   },
   settings: {
     "accentColor": "Accent color",
@@ -1052,7 +1022,7 @@ export const enUS: Localized<typeof zhCN> = {
     "windowsOnlyOtherPlatformsFall": " (Windows only; other platforms fall back to the default)",
     "withLabels": "With labels",
     "xboxDeveloperProgram": "Xbox Developer Program",
-    "xboxDeveloperProgramIdXbox": "Xbox Developer Program (ID@Xbox)",
+    "xboxDeveloperProgramIdXbox": "Xbox Developer Program (ID@Xbox)"
   },
   settingsJava: {
     "32Bit": "32-bit",
@@ -1106,7 +1076,7 @@ export const enUS: Localized<typeof zhCN> = {
     "staleJavaNotInThe": "Stale Java (not in the installed list)",
     "theGameNeedsAJava": "The game needs a Java runtime before it can launch.",
     "theOfficialApiReturnedNo": "The official API returned no usable versions; check your network or the outbound proxy in Download & network, then retry.",
-    "thisJavaWasnTInstalled": "This Java wasn't installed by the launcher and can't be deleted",
+    "thisJavaWasnTInstalled": "This Java wasn't installed by the launcher and can't be deleted"
   },
   accounts: {
     "accountList": "Account list",
@@ -1199,7 +1169,7 @@ export const enUS: Localized<typeof zhCN> = {
     "usernameEmail": "Username / email",
     "waitingForBrowserAuthorizationUp": "Waiting for browser authorization… (up to 5 minutes)",
     "welcome": "Welcome, {username}",
-    "yggdrasilApiRootTheAuthlib": "Yggdrasil API Root (the authlib-injector endpoint).",
+    "yggdrasilApiRootTheAuthlib": "Yggdrasil API Root (the authlib-injector endpoint)."
   },
   crash: {
     "analysisFailed": "Analysis failed: {value}",
@@ -1231,7 +1201,7 @@ export const enUS: Localized<typeof zhCN> = {
     "sampleOom": "Out of memory",
     "stackKeywords": "Stack keywords",
     "text": "",
-    "theLogCouldnTBe": "The log couldn't be passed to the decision tree; make sure it isn't empty and retry.",
+    "theLogCouldnTBe": "The log couldn't be passed to the decision tree; make sure it isn't empty and retry."
   },
   exitReport: {
     "advice": "Advice: {advice}",
@@ -1285,7 +1255,7 @@ export const enUS: Localized<typeof zhCN> = {
     "troubleshootingSummaryCopiedPasteIt": "Troubleshooting summary copied — paste it where you ask for help",
     "useItWhenAskingFor": "Use it when asking for help",
     "version": "Version",
-    "viewGameLog": "View game log",
+    "viewGameLog": "View game log"
   },
   onboarding: {
     "agreeAndContinue": "Agree and continue",
@@ -1320,7 +1290,7 @@ export const enUS: Localized<typeof zhCN> = {
     "termsHintTop": "Scroll to the bottom to agree",
     "welcomeLead": "Take three minutes to accept the terms and check your runtime, then start.",
     "welcomeTagline": "Connect your Minecraft world",
-    "welcomeTitle": "Welcome to Dendrite Launcher",
+    "welcomeTitle": "Welcome to Dendrite Launcher"
   },
   terms: {
     "1WhatTheSoftwareIs": "§1 What the Software is",
@@ -1388,7 +1358,7 @@ export const enUS: Localized<typeof zhCN> = {
     "withoutAnyExpressOrImplied": ", without any express or implied warranty, including but not limited to merchantability, fitness for a particular purpose and non-infringement. We do not guarantee that the Software is error-free, uninterrupted, or compatible with any game version, loader and mod combination.",
     "youHaveObtainedAValid": "you have obtained a valid Minecraft license or any official approval.",
     "youMustOwnAValid": "You must own a valid Minecraft account yourself and ",
-    "yourConsentRecordIsStored": "Your consent record is stored only on this machine (localStorage) and is never uploaded.",
+    "yourConsentRecordIsStored": "Your consent record is stored only on this machine (localStorage) and is never uploaded."
   },
   about: {
     "about": "About",
@@ -1501,7 +1471,7 @@ export const enUS: Localized<typeof zhCN> = {
     "whenDistributingTheProgramOr": "When distributing the program or offering it as a network service, you must provide the complete corresponding source under the same license",
     "whenSomethingGoesWrong": "When something goes wrong",
     "whenTheGameExitsUnexpectedly": "When the game exits unexpectedly, the Home console keeps the full output and tags the crash rule that matched. Paste the log into \"Crash diagnosis\" to get findings with evidence lines; the raw output of install and launch failures is in the console too.",
-    "youMay": "You may",
+    "youMay": "You may"
   },
   easterEggs: {
     "buildCore": "Core",
@@ -1518,7 +1488,7 @@ export const enUS: Localized<typeof zhCN> = {
     "logoOrigin": "A dendrite is the branch of a neuron that receives signals: a cell body reaches out many branches and gathers signals from every direction into one place. The launcher is named after it — it connects versions, accounts, mods and friends into one world.",
     "logoSignature": "The signal travels along the branches · tap five, and the branches grow for two seconds",
     "logoSubtitle": "You only see this page after tapping the title-bar logo five times.",
-    "logoTitle": "Where the name comes from",
+    "logoTitle": "Where the name comes from"
   },
   errors: {
     "authCancelled": "Sign-in cancelled: you can start it again.",
@@ -1546,6 +1516,6 @@ export const enUS: Localized<typeof zhCN> = {
     "unauthenticated": "Connection check with Core failed: the launcher reconnects automatically; retry shortly.",
     "unimplemented": "This operation isn't supported yet: update the launcher or Core and try again.",
     "unknown": "Unrecognized error: copy the diagnostics and report it.",
-    "versionNotFound": "Game version not found: refresh the version list and reinstall.",
+    "versionNotFound": "Game version not found: refresh the version list and reinstall."
   },
 } as const;

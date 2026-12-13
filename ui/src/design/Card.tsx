@@ -64,7 +64,11 @@ export function Card({
           {actions !== undefined && <div className="ds-card-actions">{actions}</div>}
         </div>
       )}
-      {children !== undefined && <div className="ds-card-body">{children}</div>}
+      {children !== undefined && (
+        <div className={`ds-card-body${title !== undefined || actions !== undefined ? " has-head" : ""}`}>
+          {children}
+        </div>
+      )}
       {footer !== undefined && <div className="card-foot">{footer}</div>}
     </Component>
   );

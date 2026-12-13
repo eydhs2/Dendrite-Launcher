@@ -44,11 +44,14 @@
   /* Fluent 的等宽面：Cascadia Code（Windows Terminal 自带）优先 */
   --ds-font-mono: "Cascadia Code", "Cascadia Mono", "JetBrains Mono", Consolas, monospace;
 
-  /* 字号阶梯：只允许这 7 级（11/12/13/14/16/20/26） */
+  /* 字号阶梯：只允许这 8 级（11/12/13/14/15/16/20/26）
+     R8 P0-3：新增 15 档——列表行标题 15/500（HMCL 两行列表 15/12；我们原来是 13/12，
+     主次比只有 1.08）。15 只给「列表主标题 / 两行项标题」，不用于正文。 */
   --ds-text-11: calc(11px * var(--ds-font-scale));
   --ds-text-12: calc(12px * var(--ds-font-scale));
   --ds-text-13: calc(13px * var(--ds-font-scale));
   --ds-text-14: calc(14px * var(--ds-font-scale));
+  --ds-text-15: calc(15px * var(--ds-font-scale));
   --ds-text-16: calc(16px * var(--ds-font-scale));
   --ds-text-20: calc(20px * var(--ds-font-scale));
   --ds-text-26: calc(26px * var(--ds-font-scale));
@@ -160,7 +163,7 @@
 
   /* 页面骨架 */
   --ds-page-gutter: var(--ds-space-6); /* 24 */
-  --ds-page-head-gap: var(--ds-space-6); /* h1 → 内容 24 */
+  --ds-page-head-gap: var(--ds-space-3); /* 页头（标题栏页面名）→ 内容 12；R8 P0-1：24→12 */
   --ds-section-gap: var(--ds-space-6); /* 区块间 24（§4.6 由 32 收紧） */
   --ds-card-gap: var(--ds-space-4); /* 卡片间 16 */
   --ds-card-pad: var(--ds-space-4); /* 卡片内 16 */
@@ -169,11 +172,13 @@
   --ds-sidebar-width: 216px;
   --ds-sidebar-width-compact: 64px;
 
-  /* 控件尺寸（28/32/36 三档；列表行 40、设置行 40） */
+  /* 控件尺寸（28/32/36 三档；列表行 48、两行列表行 52、设置行 40） */
   --ds-control-sm: 28px;
   --ds-control-md: 32px;
   --ds-control-lg: 36px;
-  --ds-row-height: 40px;
+  --ds-row-height: 48px; /* R8 P0-3：列表行 40→48（HMCL 48–55） */
+  --ds-row-height-tall: 52px; /* 两行列表行（前导图标 32 + 标题 15 + 副题 12） */
+  --ds-row-icon: 32px; /* 列表行前导图标（HMCL LEFT_GRAPHIC_SIZE=32） */
   --ds-setting-row-height: 40px;
   --ds-nav-row-height: 36px;
 

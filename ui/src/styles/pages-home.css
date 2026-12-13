@@ -6,7 +6,7 @@
 
    世界规则（违反即打回）：
    · 颜色只用 --ds-*；间距只用 --ds-space-1..9 或 4 的倍数；
-   · 圆角只用 4/6/8/10；字号只用 11/12/13/14/16/20/26，字重只用 400/500/600；
+   · 圆角只用 4/6/8/10；字号只用 11/12/13/14/15/16/20/26，字重只用 400/500/600；
    · 卡片零阴影、1px 刻线；只有浮层（行操作菜单）允许一层 --ds-shadow-overlay；
    · 动效只用 --ds-dur-fast/base/slow，只动 background / border-color / color / opacity；
    · 强调色面积 ≤ 3%：页面唯一的填充主按钮是「启动游戏」/「新建实例」。
@@ -22,22 +22,34 @@
   gap: var(--ds-space-2);
 }
 
+/* R8 P0-4：hero 收成「一行读数 + 一个主操作」——64 图标、名称 16/600、
+   一行 meta（版本 · 加载器 · Java · 内存 · 上次游玩）、状态、启动按钮。
+   Card 内距 16 + 图标 64 = 96 高（原 164 + 5 列读数条）。 */
 .home-launch {
   display: flex;
   flex-direction: column;
-  gap: var(--ds-space-4);
+  gap: var(--ds-space-2);
 }
 
 .home-launch-head {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
+  gap: var(--ds-space-4);
+  min-width: 0;
+}
+
+.home-launch-title {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: baseline;
   gap: var(--ds-space-3);
+  min-width: 0;
 }
 
 .home-launch-id {
   display: flex;
-  flex: 1 1 260px;
+  flex: 1 1 auto;
   min-width: 0;
   flex-direction: column;
   gap: var(--ds-space-1);
@@ -56,15 +68,18 @@
 
 .home-instance-sub {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: var(--ds-space-2);
+  overflow: hidden;
   font-size: var(--ds-text-12);
   line-height: var(--ds-leading-list);
   color: var(--ds-text-muted);
+  white-space: nowrap;
 }
 
 .home-sub-sep {
+  flex: 0 0 auto;
   width: 1px;
   height: var(--ds-space-3);
   background: var(--ds-border-strong);
@@ -76,6 +91,7 @@
   flex: 0 0 auto;
   align-items: center;
   gap: var(--ds-space-1);
+  align-self: center;
   font-size: var(--ds-text-12);
   color: var(--ds-text-secondary);
   white-space: nowrap;
@@ -114,60 +130,8 @@
   min-width: 112px;
 }
 
-/* 仪器读数条：标签 + 等宽值 + 1px 竖刻线（Blender 属性面板的读法） */
-.home-specs {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 0;
-  margin: 0;
-  padding-top: var(--ds-space-4);
-  border-top: 1px solid var(--ds-border-soft);
-}
-
-.home-spec {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: var(--ds-space-1);
-  padding: 0 var(--ds-space-3);
-  border-left: 1px solid var(--ds-border-soft);
-}
-
-.home-spec:first-child {
-  padding-left: 0;
-  border-left: 0;
-}
-
-.home-spec:last-child {
-  padding-right: 0;
-}
-
-.home-spec dt {
-  font-size: var(--ds-text-11);
-  font-weight: var(--ds-weight-regular);
-  line-height: var(--ds-leading-list);
-  color: var(--ds-text-muted);
-}
-
-.home-spec dd {
-  min-width: 0;
-  margin: 0;
-  overflow: hidden;
-  font-size: var(--ds-text-13);
-  font-variant-numeric: tabular-nums;
-  line-height: var(--ds-leading-list);
-  color: var(--ds-text);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.home-spec dd.is-warning {
-  color: var(--ds-warning);
-}
-
-.home-spec dd.is-muted {
-  color: var(--ds-text-muted);
-}
+/* 「5 列读数条」已删除（R8 P0-4）：版本/加载器/Java/上次游玩在 hero 的一行 meta 里，
+   总时长移到实例抽屉。读数标签 11px 的小灰字是「文档感」的主要来源之一。 */
 
 /* 启动阶段：静态刻线，不做脉冲 / 循环 */
 .phase-stepper {
@@ -256,21 +220,27 @@
   color: var(--ds-text-muted);
 }
 
-/* 次级动作行：紧凑的一行文本按钮，不是 4 张等大快捷卡 */
-.home-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--ds-space-1);
-}
+/* 「次级动作行（快捷入口）」已删除（R8 P0-4）：主页/实例/下载/Java/崩溃诊断
+   在侧栏与设置里都有入口，重复的快捷行只会稀释唯一主操作。 */
 
 /* ==========================================================================
-   主页 · 最近实例（40 高列表行）
+   主页 · 最近实例（两行列表行 52 高：32 图标 + 标题 15/500 + 副题 12 + 动作 16）
    ========================================================================== */
 
 .home-recent {
   display: flex;
   flex-direction: column;
+}
+
+/* 主页首屏：hero（96）与「最近实例」之间只留 8（R8 P0-4）；
+   其余页面保持 .ds-page-body 的 16。 */
+.home-page .ds-page-body {
+  gap: var(--ds-space-2);
+}
+
+/* 区块标题行（16/600 + 计数 + 右动作）收紧：标题行与第一行的间距 8 → 4 */
+.home-page .ds-section-header {
+  margin-bottom: var(--ds-space-1);
 }
 
 .home-inst-list {
@@ -280,12 +250,13 @@
 
 .home-inst-row {
   position: relative;
-  display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) 140px 100px 40px auto;
-  gap: var(--ds-space-3);
+  display: flex;
   align-items: center;
+  gap: var(--ds-space-3);
+  /* 主页最近实例是一行读数（两行文字但只有 48 高）：列表行 48 档；
+     实例页/版本表的两行列表行是 52 档（有 32 前导图标 + 状态）。 */
   min-height: var(--ds-row-height);
-  padding: 0 var(--ds-space-3);
+  padding: var(--ds-space-1) var(--ds-space-4);
   border: 0;
   border-bottom: 1px solid var(--ds-border-soft);
   border-radius: 0;
@@ -315,39 +286,52 @@
   top: 50%;
   left: 0;
   width: 2px;
-  height: 20px;
+  height: 24px;
   border-radius: 0 2px 2px 0;
   background: var(--ds-accent);
   transform: translateY(-50%);
 }
 
+/* 前导图标 32（HMCL LEFT_GRAPHIC_SIZE）；图标自己有圆角，不额外包框 */
+.home-inst-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 var(--ds-row-icon);
+}
+
+.home-inst-main {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1px;
+}
+
 .home-inst-name {
   overflow: hidden;
-  font-size: var(--ds-text-13);
-  line-height: var(--ds-leading-list);
+  font-size: var(--ds-text-15);
+  font-weight: var(--ds-weight-medium);
+  line-height: 1.2;
   color: var(--ds-text);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.home-inst-meta,
-.home-inst-time {
+.home-inst-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2);
   overflow: hidden;
   font-size: var(--ds-text-12);
-  line-height: var(--ds-leading-list);
+  line-height: 16px;
   color: var(--ds-text-muted);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.home-inst-time {
-  text-align: right;
-}
-
 /* 选中行底色抬到 surface-2：muted 在其上只有 4.43:1（略低于 4.5），所以选中行里的附件信息
    改用次文字色（7.4:1），保证"当前实例"这一行可读。 */
-.home-inst-row.is-current .home-inst-meta,
-.home-inst-row.is-current .home-inst-time {
+.home-inst-row.is-current .home-inst-meta {
   color: var(--ds-text-secondary);
 }
 
@@ -481,12 +465,7 @@
   min-width: 200px;
 }
 
-.inst-toolbar-hint {
-  margin-left: auto;
-  font-size: var(--ds-text-12);
-  color: var(--ds-text-muted);
-  white-space: nowrap;
-}
+/* 「双击启动」这类操作提示已删除：两行列表行本身就能看懂，提示会挤占工具栏宽度。 */
 
 /* ==========================================================================
    实例管理 · 固定槽位实例表（行 40）
@@ -1138,12 +1117,10 @@
     max-height: 200px;
   }
 
-  .home-inst-meta {
+  /* 窄窗（<900）只收时间读数，不隐藏整行副标题（两行列表的识别度靠副题） */
+  .home-inst-meta .home-sub-sep:last-of-type,
+  .home-inst-meta > .tabular:last-child {
     display: none;
-  }
-
-  .home-inst-row {
-    grid-template-columns: 20px minmax(0, 1fr) 100px 32px auto;
   }
 }
 
@@ -1171,8 +1148,8 @@
 .inst-layout {
   display: grid;
   flex: 1 1 auto;
-  grid-template-columns: 216px minmax(0, 1fr);
-  gap: var(--ds-card-gap);
+  grid-template-columns: 208px minmax(0, 1fr);
+  gap: var(--ds-space-3);
   height: 100%;
   min-height: 0;
 }
@@ -1182,10 +1159,10 @@
 .inst-dirs {
   display: flex;
   flex-direction: column;
-  gap: var(--ds-space-3);
+  gap: var(--ds-space-2);
   min-width: 0;
   min-height: 0;
-  padding: var(--ds-space-3);
+  padding: var(--ds-space-2) var(--ds-space-2) var(--ds-space-3);
   border: 1px solid var(--ds-border);
   border-radius: var(--ds-radius-card);
   background: var(--ds-surface-1);
@@ -1197,13 +1174,15 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--ds-space-2);
+  min-height: var(--ds-control-md);
+  padding: 0 var(--ds-space-1);
 }
 
 .inst-dirs-title {
-  font-size: var(--ds-text-12);
+  font-size: var(--ds-text-13);
   font-weight: var(--ds-weight-semibold);
-  line-height: var(--ds-leading-list);
-  color: var(--ds-text-secondary);
+  line-height: var(--ds-leading-title);
+  color: var(--ds-text);
 }
 
 .inst-dirs-count {
@@ -1324,20 +1303,14 @@
   border-top: 1px solid var(--ds-border-soft);
 }
 
-.inst-dir-hint {
-  margin: 0;
-  padding: 0 var(--ds-space-1);
-  font-size: var(--ds-text-11);
-  line-height: var(--ds-leading-list);
-  color: var(--ds-text-muted);
-}
+/* 「切换后右侧实例列表随之更新」这句实现说明已删除（R8 P0-2）：用户不需要被解释。 */
 
 /* ---- 右：实例列表 ---- */
 
 .inst-main {
   display: flex;
   flex-direction: column;
-  gap: var(--ds-space-3);
+  gap: var(--ds-space-2);
   min-width: 0;
   min-height: 0;
 }
@@ -1365,21 +1338,8 @@
   line-height: 1;
 }
 
-.inst-list-head {
-  display: flex;
-  align-items: center;
-  min-height: 24px;
-  padding: 0 var(--ds-space-3) 0 88px;
-  color: var(--ds-text-muted);
-  font-size: var(--ds-text-11);
-  font-weight: var(--ds-weight-medium);
-}
-
-.inst-list-head-actions {
-  flex: 0 0 118px;
-  margin-left: auto;
-  text-align: right;
-}
+/* 列头「名称 / 操作」已删除（R8 P0-3）：两行列表行的结构一眼就懂，列头是多余的
+   一条 11px 灰字带；HMCL 的列表没有列头。 */
 
 .inst-list {
   position: relative;
@@ -1387,7 +1347,6 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  border-top: 1px solid var(--ds-border);
   scrollbar-width: thin;
 }
 
@@ -1404,13 +1363,13 @@
   will-change: transform;
 }
 
-/* 行：单选按钮 + 图标 + 名称/副标题 + 行内动作（56 高 = 虚拟化步长） */
+/* 行：单选按钮 + 32 图标 + 标题 15/500 + 副题 12 + 行内动作 16（52 高 = 虚拟化步长） */
 .instance-card {
   display: flex;
   align-items: center;
   gap: var(--ds-space-2);
-  height: 56px;
-  padding: 0 var(--ds-space-3);
+  height: var(--ds-row-height-tall);
+  padding: 0 var(--ds-space-4);
   border-bottom: 1px solid var(--ds-border-soft);
   transition: background var(--ds-dur-fast) var(--ds-ease);
 }
@@ -1495,7 +1454,7 @@
   grid-template-columns: 32px minmax(0, 1fr);
   align-items: center;
   align-self: stretch;
-  gap: var(--ds-space-3);
+  gap: var(--ds-space-2);
   min-width: 0;
   cursor: pointer;
 }
@@ -1558,9 +1517,9 @@
 
 .inst-name {
   overflow: hidden;
-  font-size: var(--ds-text-13);
+  font-size: var(--ds-text-15);
   font-weight: var(--ds-weight-medium);
-  line-height: var(--ds-leading-list);
+  line-height: var(--ds-leading-title);
   color: var(--ds-text);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1569,10 +1528,10 @@
 .inst-sub {
   display: flex;
   align-items: center;
-  gap: var(--ds-space-1);
+  gap: var(--ds-space-2);
   min-width: 0;
   overflow: hidden;
-  font-size: var(--ds-text-11);
+  font-size: var(--ds-text-12);
   line-height: var(--ds-leading-list);
   color: var(--ds-text-muted);
   white-space: nowrap;
@@ -1626,11 +1585,7 @@
   color: var(--ds-text-muted);
 }
 
-.inst-foot-hint {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+/* 「列表虚拟化：1000 条也只渲染可视区域」这句实现说明已删除（R8 P0-2）。 */
 
 /* ---- 右键 / 更多菜单（浮层） ---- */
 
@@ -2032,16 +1987,7 @@
 /* 响应式：窄窗口下目录列收紧，再窄就把目录列表放上面 */
 @media (max-width: 1180px) {
   .inst-layout {
-    grid-template-columns: 200px minmax(0, 1fr);
-  }
-
-  .inst-list-head {
-    padding-left: 84px;
-  }
-
-  /* 窄窗下优先保住搜索 + 筛选 + 识别问题徽标；操作提示让位 */
-  .inst-toolbar-hint {
-    display: none;
+    grid-template-columns: 196px minmax(0, 1fr);
   }
 }
 

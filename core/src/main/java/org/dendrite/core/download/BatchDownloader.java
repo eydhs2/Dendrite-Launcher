@@ -114,45 +114,62 @@ public final class BatchDownloader {
         AtomicLong bytesDone = new AtomicLong();
         ConcurrentLinkedQueue<String> failures = new ConcurrentLinkedQueue<>();
 
+        // 关键：**真正限制同时进行的文件数**。
+        // 历史实现把所有任务一次性 submit 到 thread-per-task 执行器，虽然日志写着
+        // "并发 6"，实际是几十个文件同时 probe——实测会把镜像/CDN 打到连接超时，
+        // 进而让某些库文件"所有候选源都失败"、整次安装失败。
         int threads = Math.min(fileConcurrency, total);
         LOG.info("批量下载：{} 个文件，并发 {}（单文件内部仍分块 + 续传）", total, threads);
 
-        ExecutorService pool = Executors.newThreadPerTaskExecutor(
-                Thread.ofVirtual().name("dendrite-batch-dl-", 0).factory());
+        ExecutorService pool = Executors.newFixedThreadPool(threads, runnable -> {
+            Thread thread = new Thread(runnable, "dendrite-batch-dl");
+            thread.setDaemon(true);
+            return thread;
+        });
+        java.util.concurrent.atomic.AtomicReference<RuntimeException> failure =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicInteger nextIndex = new java.util.concurrent.atomic.AtomicInteger();
         try {
-            List<Future<?>> futures = new ArrayList<>(total);
-            for (Item item : ordered) {
+            List<Future<?>> futures = new ArrayList<>(threads);
+            for (int worker = 0; worker < threads; worker++) {
                 futures.add(pool.submit(() -> {
-                    if (cancelled != null && cancelled.getAsBoolean()) {
-                        throw new CancellationException("批量下载已取消");
-                    }
-                    try {
-                        long bytes = downloader.download(
-                                        new DownloadSpec(item.id(), item.urls(), item.destination(),
-                                                item.sha1(), item.sizeBytes()),
-                                        progress -> sink.onProgress(item.id(), progress,
-                                                done.get(), total, bytesDone.get()))
-                                .bytes();
-                        bytesDone.addAndGet(bytes);
-                        done.incrementAndGet();
-                    } catch (RuntimeException e) {
+                    while (true) {
                         if (cancelled != null && cancelled.getAsBoolean()) {
                             throw new CancellationException("批量下载已取消");
                         }
-                        if (item.optional()) {
-                            skipped.incrementAndGet();
-                            done.incrementAndGet();
-                            failures.add(item.id() + "：" + shortReason(e));
-                            sink.onSkipped(item.id(), shortReason(e));
-                            LOG.warn("可选文件下载失败（已跳过）：{} — {}", item.id(), e.toString());
+                        int index = nextIndex.getAndIncrement();
+                        if (index >= total) {
                             return;
                         }
-                        throw e;
+                        Item item = ordered.get(index);
+                        try {
+                            long bytes = downloader.download(
+                                            new DownloadSpec(item.id(), item.urls(), item.destination(),
+                                                    item.sha1(), item.sizeBytes()),
+                                            progress -> sink.onProgress(item.id(), progress,
+                                                    done.get(), total, bytesDone.get()))
+                                    .bytes();
+                            bytesDone.addAndGet(bytes);
+                            done.incrementAndGet();
+                        } catch (RuntimeException e) {
+                            if (cancelled != null && cancelled.getAsBoolean()) {
+                                throw new CancellationException("批量下载已取消");
+                            }
+                            if (item.optional()) {
+                                skipped.incrementAndGet();
+                                done.incrementAndGet();
+                                failures.add(item.id() + "：" + shortReason(e));
+                                sink.onSkipped(item.id(), shortReason(e));
+                                LOG.warn("可选文件下载失败（已跳过）：{} — {}", item.id(), e.toString());
+                                continue;
+                            }
+                            // 不立刻中断其它文件：让已下完的字节落盘，下次安装能续传
+                            failure.compareAndSet(null, e);
+                        }
                     }
                 }));
             }
 
-            RuntimeException failure = null;
             for (Future<?> future : futures) {
                 try {
                     future.get();
@@ -165,15 +182,14 @@ public final class BatchDownloader {
                     if (cause instanceof CancellationException cancelledEx) {
                         throw cancelledEx;
                     }
-                    if (failure == null) {
-                        failure = cause instanceof RuntimeException runtime
-                                ? runtime : new RuntimeException(cause == null ? "下载失败" : cause.toString());
+                    if (failure.get() == null) {
+                        failure.set(cause instanceof RuntimeException runtime
+                                ? runtime : new RuntimeException(cause == null ? "下载失败" : cause.toString()));
                     }
-                    // 不立刻中断其它文件：让已下完的字节落盘，下次安装能续传
                 }
             }
-            if (failure != null) {
-                throw failure;
+            if (failure.get() != null) {
+                throw failure.get();
             }
             if (!failures.isEmpty()) {
                 LOG.info("批量下载完成：{} 个文件成功，{} 个可选文件跳过", done.get() - skipped.get(), skipped.get());

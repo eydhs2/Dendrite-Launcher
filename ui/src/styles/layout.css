@@ -5,7 +5,8 @@
    侧栏从上到下：账户分类（标题 + 账户卡）+ 一级导航 4 项；窄窗口折叠成 64。
    窗口底 = Mica 材质：壁纸层（--ds-bg-image）模糊 + 遮暗 + 浅色白蒙版，
    面板（标题栏/侧栏）保持实心 layer-1，壁纸只在内容区空隙与首层半透明卡片下透出。
-   页面骨架：PageShell（h1 24/600 + 副标题 12/muted + 右侧操作区 + 内容 1120）。
+   页面骨架：PageShell（R8 P0-1 起标题/动作 portal 进标题栏；内容区只有工具栏 + body，
+   无页级 h1/副标题/动作行；内容最大宽 1120）。
    滚动只发生在内容区与 .page 内，外壳固定。
    ========================================================================== */
 
@@ -120,6 +121,58 @@
 .title-bar-drag {
   flex: 1;
   height: 100%;
+}
+
+/* --------------------------------------------------------------------------
+   标题栏页面名 + 页面动作（R8 P0-1）
+   PageShell 把「当前页标题」与「页面级动作」portal 到这两个槽位：
+   内容区不再有 24px 页面大标题与页面副标题（HMCL 的标题只在 40px 标题栏里，
+   14/600）。页面副标题降级为页面名的 tooltip——信息还在，但不占纵向空间。
+   -------------------------------------------------------------------------- */
+.title-bar-slot {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  min-width: 0;
+  -webkit-app-region: no-drag;
+}
+
+.title-bar-slot:empty {
+  display: none;
+}
+
+.title-bar-page {
+  overflow: hidden;
+  max-width: 220px;
+  color: var(--ds-text);
+  font-size: var(--ds-text-14);
+  font-weight: var(--ds-weight-semibold);
+  line-height: var(--ds-leading-title);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* 页面名前的 1px 刻线：品牌名与「当前页」是两类信息，靠刻线分开，不靠空白 */
+.title-bar-page::before {
+  content: "";
+  display: inline-block;
+  width: 1px;
+  height: 16px;
+  margin-right: var(--ds-space-3);
+  vertical-align: -3px;
+  background: var(--ds-border);
+}
+
+.title-bar-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--ds-space-1);
+  min-width: 0;
+}
+
+.title-bar-actions .btn {
+  flex: 0 0 auto;
 }
 
 /* Core 状态胶囊：12/500 + 6px 状态点；不是按钮主色，悬停才提亮边界 */
@@ -609,55 +662,20 @@
   width: 100%;
   max-width: var(--ds-content-max);
   margin: 0 auto;
-  padding: var(--ds-page-gutter);
+  /* R8 P0-1：标题进标题栏后，页面上边距 24 → 16（首屏数据行整体上移）。
+     左右/下仍是 --ds-page-gutter（24）；对称收紧留给 P1-3 统一处理。 */
+  padding: var(--ds-space-4) var(--ds-page-gutter) var(--ds-page-gutter);
 }
 
 .ds-page-inner.is-wide {
   max-width: none;
 }
 
-.ds-page-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--ds-space-4);
-}
-
-.ds-page-heading {
-  min-width: 0;
-}
-
-.ds-page-title {
-  /* REFINED-MATRIX §4.4：页面标题 26 → 24（Fluent 的 Title 20 / Display 28 之间，
-     桌面工具更稳）。tokens.css 由 M1 定稿不再新增字号档，这里在布局层用字号缩放
-     变量算 24，保证「130% 字号」这类个性化仍然生效。 */
-  font-size: calc(24px * var(--ds-font-scale));
-  font-weight: var(--ds-weight-semibold);
-  letter-spacing: var(--ds-tracking-title);
-  line-height: var(--ds-leading-title);
-  color: var(--ds-text);
-}
-
-.ds-page-subtitle {
-  margin-top: var(--ds-space-1);
-  max-width: 72ch;
-  color: var(--ds-text-muted);
-  /* 副标题走 12 级（辅助说明的尺寸档）；muted 已抬色到 ≥4.5:1（canvas 4.98）。 */
-  font-size: var(--ds-text-12);
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 1;
-}
-
-.ds-page-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--ds-space-2);
-  flex: 0 0 auto;
-}
+/* R8 P0-1：页面级 h1/副标题/动作行全部退役。
+   标题与页面动作 portal 到 40px 标题栏（.title-bar-page / .title-bar-actions），
+   内容区从「第一条数据」开始。旧的 .ds-page-head / .ds-page-title /
+   .ds-page-subtitle / .ds-page-actions 规则一并删除（页面不再渲染这些节点）。
+   内容区里仍然允许区块标题 SectionHeader（16/600），它是一个真实分区，不是页级 chrome。 */
 
 /* 工具栏：标题与内容之间的一条控件带（搜索/筛选/视图切换） */
 .ds-page-toolbar {
@@ -665,14 +683,15 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--ds-space-2);
-  padding-bottom: var(--ds-space-4);
+  padding-bottom: var(--ds-space-3);
   border-bottom: 1px solid var(--ds-border);
 }
 
 .ds-page-body {
   display: flex;
   flex-direction: column;
-  gap: var(--ds-space-6);
+  /* R8 P0-1/P0-7：区块间距 24 → 16（HQ 是 10–16；首屏数据行上移） */
+  gap: var(--ds-space-4);
   min-height: 0;
 }
 

@@ -35,7 +35,6 @@ import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.zip.ZipEntry;
@@ -371,7 +370,13 @@ public final class VanillaInstaller {
             extractNatives(natives, versionDir.resolve(versionId + "-natives"), warnings);
         }
 
-        // ---- 6. 落盘版本配置 ----
+        // ---- 6. 落盘自检：文件没齐就不许把版本写成"装好了" ----
+        // 实测事故：资源对象大面积失败时安装仍返回成功，用户点启动立刻崩溃
+        // （NoSuchFileException: assets/objects/…）。这里按磁盘实际状态核对一遍。
+        emit.accept(stage(InstallStage.INSTALL_STAGE_VERIFYING, 0.96, "正在校验安装完整性…"));
+        verifyDownloadedFiles(versionDir, versionId, versionJson, params);
+
+        // ---- 7. 落盘版本配置 ----
         emit.accept(stage(InstallStage.INSTALL_STAGE_PATCHING, 0.97,
                 "正在写入版本配置…"));
         Files.writeString(versionDir.resolve(versionId + ".json"),
@@ -403,6 +408,51 @@ public final class VanillaInstaller {
 
         return new Outcome(versionId, items.size() - 1, assetCount, downloadedBytes,
                 elapsedMs, warnings);
+    }
+
+    /**
+     * 安装收尾的完整性自检。
+     *
+     * <p>为什么必须做：下载器的每个对象都有"失败"路径，只要失败被吞掉，
+     * "安装成功"就会撒谎。核对项与启动/运行实际用到的文件一致：
+     * <ul>
+     *   <li>版本本体 jar（启动类路径第一项）；</li>
+     *   <li>当前平台启用的全部库（按 {@code rules} + 架构过滤）；</li>
+     *   <li>安装资源时：资源索引与全部资源对象存在且大小正确。</li>
+     * </ul>
+     *
+     * <p>缺文件时抛 {@link IOException}，让安装明确失败并给出中文原因；
+     * 已下载的文件保留，下次重试会跳过（不会重复下载几百 MB）。
+     */
+    private void verifyDownloadedFiles(Path versionDir, String versionId,
+                                       JsonObject versionJson, InstallParams params)
+            throws IOException {
+        Path clientJar = versionDir.resolve(versionId + ".jar");
+        GameFilesVerifier.Report report =
+                GameFilesVerifier.verify(game, clientJar, versionJson);
+        List<String> problems = new ArrayList<>();
+        if (!report.clientJarPresent()) {
+            problems.add("版本本体 .jar 缺失：" + clientJar);
+        }
+        if (report.librariesMissing() > 0) {
+            problems.add("缺少 " + report.librariesMissing() + " 个库文件（例如 "
+                    + String.join("、", report.missingLibraries()) + "）");
+        }
+        if (params.installAssets()) {
+            if (report.assetsIndexMissing()) {
+                problems.add("资源索引缺失：assets/indexes/" + report.assetsIndexId() + ".json");
+            } else if (report.assetsMissing() > 0) {
+                problems.add("缺少 " + report.assetsMissing() + "/" + report.assetsTotal()
+                        + " 个游戏资源文件（例如 "
+                        + String.join("、", report.missingAssetSamples()) + "）");
+            }
+        }
+        if (!problems.isEmpty()) {
+            throw new IOException("安装完整性校验未通过：" + String.join("；", problems)
+                    + "。缺资源会让游戏一启动就崩溃，因此本次安装没有标记为成功；"
+                    + "已下载的文件会保留，请检查网络后重试（可在设置里切换下载源）");
+        }
+        LOG.info("安装完整性校验通过：{}", GameFilesVerifier.describe(report));
     }
 
     // ------------------------------------------------------------------
@@ -609,7 +659,17 @@ public final class VanillaInstaller {
         LOG.info("natives 解压完成：{} 个文件 → {}", extracted, target);
     }
 
-    /** 资源对象下载：数量通常上千，用有限并发。 */
+    /**
+     * 资源对象下载。
+     *
+     * <p>为什么不用 {@link DownloadItem}/{@code BatchDownloader}：资源对象是「几千个
+     * 几十 KB 的小文件」，用"每个文件一个任务、内部再分块探活"的模型会瞬间打出几千条
+     * 并发连接（实测镜像/CDN 直接连接超时），并且失败会被静默吞掉。
+     * 这里改用 {@link AssetDownloader}：有界并发、单请求、镜像熔断、失败如实上报。
+     *
+     * <p>失败策略与历史版本相反：**只要还有对象没下下来就让安装失败**。
+     * "游戏通常仍可启动"是错的——现代版本缺任何资源对象都会在加载资源时崩溃。
+     */
     private int downloadAssetObjects(JsonObject assetIndexJson, Path objectsDir,
                                      InstallParams params, Consumer<InstallProgress> emit,
                                      BooleanSupplier cancelled) throws IOException {
@@ -617,65 +677,46 @@ public final class VanillaInstaller {
         if (!assetIndexJson.has("objects")) {
             return 0;
         }
-        JsonObject objects = assetIndexJson.getAsJsonObject("objects");
-        List<DownloadItem> todo = new ArrayList<>(objects.size());
-        for (Map.Entry<String, JsonElement> entry : objects.entrySet()) {
-            JsonObject object = entry.getValue().getAsJsonObject();
-            String hash = str(object, "hash");
-            if (hash == null || hash.length() < 2) {
-                continue;
-            }
-            String prefix = hash.substring(0, 2);
-            todo.add(new DownloadItem(hash,
-                    MirrorRules.assetObjectUrls(MirrorRules.BMCLAPI_ROOT, hash),
-                    objectsDir.resolve(prefix).resolve(hash),
-                    hash, num(object, "size", -1)));
-        }
+        // 资源对象是几十 KB 的小文件：并发数取「下载并发设置 × 2」，上限 32。
+        // 实测 8 个 HTTP/1.1 连接才勉强用满家用带宽，16 条才接近上限。
+        int assetWorkers = Math.clamp(params.maxConcurrency() * 2, 8, 32);
+        AssetDownloader assetDownloader = new AssetDownloader(assetWorkers, params.mirrorMode());
+        AssetDownloader.Result result = assetDownloader.download(assetIndexJson, objectsDir,
+                (done, total, message) -> emit.accept(assetProgress(0.90 + 0.05 * ((double) done
+                        / Math.max(1, total)), message, done, total)), cancelled);
 
-        AtomicInteger done = new AtomicInteger();
-        int total = todo.size();
-        int concurrency = Math.clamp(params.maxConcurrency(), 1, 16);
-        List<String> ignored = new ArrayList<>();
-
-        try (ExecutorService pool = Executors.newThreadPerTaskExecutor(
-                Thread.ofVirtual().name("dendrite-asset-", 0).factory())) {
-            List<Future<?>> futures = new ArrayList<>(total);
-            for (DownloadItem item : todo) {
-                futures.add(pool.submit(() -> {
-                    if (cancelled != null && cancelled.getAsBoolean()) {
-                        return null;
-                    }
-                    try {
-                        downloader.download(new DownloadSpec(item.id(), item.urls(),
-                                item.destination(), item.sha1(), item.size()), p -> { });
-                    } catch (RuntimeException e) {
-                        synchronized (ignored) {
-                            ignored.add(item.id());
-                        }
-                    }
-                    int current = done.incrementAndGet();
-                    if (current % 200 == 0 || current == total) {
-                        emit.accept(stage(InstallStage.INSTALL_STAGE_DOWNLOADING,
-                                0.90 + 0.05 * ((double) current / Math.max(1, total)),
-                                "正在下载游戏资源 " + current + "/" + total));
-                    }
-                    return null;
-                }));
-            }
-            for (Future<?> future : futures) {
-                try {
-                    future.get();
-                } catch (Exception e) {
-                    // 单个资源失败不影响整体，已计入 ignored
-                }
-            }
+        if (result.missing() > 0) {
+            throw new IOException("游戏资源下载失败：" + result.missing() + "/" + result.total()
+                    + " 个对象没有下载成功（例如 " + String.join("、", result.missingSamples()) + "）。"
+                    + "缺少资源会让游戏一启动就崩溃，因此本次安装已中止；"
+                    + "已下载的文件会保留，请检查网络后重试（可在设置里切换下载源）");
         }
+        LOG.info("资源对象就绪：{} 个（新下载 {}，本地已有 {}，并发 {}）",
+                result.total(), result.downloaded(), result.reused(), assetWorkers);
+        return result.available();
+    }
 
-        if (!ignored.isEmpty()) {
-            LOG.warn("有 {} 个资源对象下载失败（游戏通常仍可启动）", ignored.size());
-        }
-        LOG.info("资源对象就绪：{} 个（并发 {}）", total, concurrency);
-        return total;
+    /** 资源阶段的进度帧：带"文件数/总文件数"和百分比，前端进度条不会长时间不动。 */
+    private static InstallProgress assetProgress(double overall, String message,
+                                                 int done, int total) {
+        return InstallProgress.newBuilder()
+                .setStage(InstallStage.INSTALL_STAGE_DOWNLOADING)
+                .setStageProgress(total > 0 ? (double) done / total : 0)
+                .setOverallProgress(Math.min(0.95, overall))
+                .setMessage(message)
+                .setTransfer(FileTransferProgress.newBuilder()
+                        .setCurrentFile("assets")
+                        .setFilesCompleted(done)
+                        .setFilesTotal(total)
+                        .setBytesTotal(-1)
+                        .setBytesReceived(-1)
+                        .setBytesPerSecond(-1)
+                        .setEtaSeconds(-1)
+                        .setSource(DownloadSource.DOWNLOAD_SOURCE_MOJANG)
+                        .setActiveConnections(0)
+                        .setCurrentFileUrl("")
+                        .build())
+                .build();
     }
 
     // ------------------------------------------------------------------

@@ -68,6 +68,53 @@ class LaunchCommandBuilderTest {
             }
             """;
 
+    /**
+     * 26.x（Mojang 2026 新格式）版本 JSON：实测自 26.4。与 1.20.1 的差异都在这里体现：
+     * {@code javaVersion.majorVersion=25}、新增 {@code arguments.default-user-jvm}、
+     * {@code ${natives_directory}} 后面带子目录（游戏自行解压 lwjgl/jna/netty 原生库）、
+     * {@code --clientId/--xuid} 参数。
+     */
+    private static final String VERSION_26X = """
+            {
+              "id": "26.4",
+              "type": "release",
+              "mainClass": "net.minecraft.client.main.Main",
+              "javaVersion": { "component": "java-runtime-epsilon", "majorVersion": 25 },
+              "assetIndex": { "id": "36", "sha1": "d6b9", "size": 626816 },
+              "assets": "36",
+              "libraries": [
+                { "downloads": { "artifact": { "path": "org/lwjgl/lwjgl/3.4.3/lwjgl-3.4.3.jar" } } }
+              ],
+              "arguments": {
+                "default-user-jvm": [
+                  { "value": [ "-XX:ErgoHeapSizeLimit=4G", "-XX:MaxRAMPercentage=25" ] }
+                ],
+                "jvm": [
+                  "-XX:StackShadowPages=32",
+                  "--enable-native-access=ALL-UNNAMED",
+                  "-Djava.library.path=${natives_directory}/java",
+                  "-Djna.tmpdir=${natives_directory}/jna",
+                  "-Dorg.lwjgl.system.SharedLibraryExtractPath=${natives_directory}/lwjgl",
+                  "-Dio.netty.native.workdir=${natives_directory}/netty",
+                  "-Dminecraft.launcher.brand=${launcher_name}",
+                  "-cp", "${classpath}"
+                ],
+                "game": [
+                  "--username", "${auth_player_name}",
+                  "--version", "${version_name}",
+                  "--gameDir", "${game_directory}",
+                  "--assetsDir", "${assets_root}",
+                  "--assetIndex", "${assets_index_name}",
+                  "--uuid", "${auth_uuid}",
+                  "--accessToken", "${auth_access_token}",
+                  "--clientId", "${clientid}",
+                  "--xuid", "${auth_xuid}",
+                  "--versionType", "${version_type}"
+                ]
+              }
+            }
+            """;
+
     /** 准备一个最小可用的数据目录：版本 JSON + 空库文件 + natives 目录。 */
     private static void prepare(Path dataRoot, String versionId, String json) throws Exception {
         Path dir = dataRoot.resolve("versions").resolve(versionId);
@@ -330,6 +377,52 @@ class LaunchCommandBuilderTest {
     }
 
     @Test
+    void builds26xCommandWithNativeSubdirectoriesAndNewArguments(@TempDir Path dataRoot) throws Exception {
+        prepare(dataRoot, "26.4", VERSION_26X);
+        touchVersionJar(dataRoot, "26.4");
+        touchLibrary(dataRoot, "org/lwjgl/lwjgl/3.4.3/lwjgl-3.4.3.jar");
+
+        LaunchCommandBuilder.Built built =
+                LaunchCommandBuilder.build(GameDirectory.of(dataRoot), spec("26.4"));
+        List<String> command = built.command();
+
+        // 26.x 的 javaVersion 必须被识别（Java 21 不够，要 25）
+        assertEquals(25, LaunchCommandBuilder.requiredJavaMajor(
+                dataRoot.resolve("versions"), "26.4"));
+        // 资源索引要传给游戏，否则资源加载失败
+        assertEquals("36", built.assetsIndexName());
+        int indexAt = command.indexOf("--assetIndex");
+        assertTrue(indexAt > 0, "26.x 需要 --assetIndex：" + command);
+        assertEquals("36", command.get(indexAt + 1));
+        // 26.x 新增参数不能丢
+        assertTrue(command.contains("--clientId"), "26.x 需要 --clientId：" + command);
+        assertTrue(command.contains("--xuid"), "26.x 需要 --xuid：" + command);
+        // natives 子目录必须被替换成真实路径（游戏据此解压 lwjgl/jna/netty 原生库）
+        assertTrue(command.stream().anyMatch(a -> a.replace('\\', '/')
+                        .startsWith("-Dorg.lwjgl.system.SharedLibraryExtractPath=")
+                        && a.replace('\\', '/').endsWith("/lwjgl")),
+                "26.x 的 lwjgl 解压目录必须替换：" + command);
+        assertTrue(command.stream().anyMatch(a -> a.replace('\\', '/')
+                        .startsWith("-Djna.tmpdir=")
+                        && a.replace('\\', '/').endsWith("/jna")),
+                "26.x 的 jna 临时目录必须替换：" + command);
+        assertTrue(command.stream().anyMatch(a -> a.replace('\\', '/')
+                        .startsWith("-Djava.library.path=")
+                        && a.replace('\\', '/').endsWith("/java")),
+                "26.x 的 java.library.path 必须指向 natives 子目录：" + command);
+        // default-user-jvm 是官方启动器专用的"用户 JVM 默认值"，不能混进我们的命令行
+        assertFalse(command.stream().anyMatch(a -> a.contains("ErgoHeapSizeLimit")),
+                "default-user-jvm 不应进入命令行：" + command);
+        // 任何自造占位符都不能残留
+        assertFalse(command.stream().anyMatch(a -> a.contains("${")),
+                "不得残留未替换的占位符：" + command);
+        // 品牌署名仍在主类之前
+        assertTrue(command.indexOf("-Dminecraft.launcher.brand=Dendrite Launcher")
+                        < command.indexOf("net.minecraft.client.main.Main"),
+                "署名必须在 mainClass 之前");
+    }
+
+    @Test
     void osRulesHonourAllowAndDisallow() {
         JsonObject allowWindows = JsonParser.parseString(
                 "{\"rules\":[{\"action\":\"allow\",\"os\":{\"name\":\"windows\"}}]}").getAsJsonObject();
@@ -345,5 +438,3 @@ class LaunchCommandBuilderTest {
                 "disallow 必须能覆盖前面的 allow");
     }
 }
-
-

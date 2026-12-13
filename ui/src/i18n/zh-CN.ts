@@ -21,7 +21,7 @@ export const zhCN = {
     "punctPeriod": "。",
     "punctSemicolon": "；",
     "retry": "重试",
-    "vanillaGrassIcon": "原版草方块 实例图标",
+    "vanillaGrassIcon": "原版草方块 实例图标"
   },
   nav: {
     "pageAbout": "关于",
@@ -32,7 +32,7 @@ export const zhCN = {
     "pageInstall": "安装游戏",
     "pageInstances": "实例",
     "pageSettings": "设置",
-    "pageTerms": "服务条款",
+    "pageTerms": "服务条款"
   },
   app: {
     "accountAriaLabel": "{username} · {type}",
@@ -61,7 +61,7 @@ export const zhCN = {
     "openedAccountManagement": "已打开账户管理",
     "primaryNavigation": "一级导航",
     "retriedCoreConnection": "已尝试重新连接 Core",
-    "switchAccount": "切换账户",
+    "switchAccount": "切换账户"
   },
   theme: {
     "bgAurora": "极光",
@@ -89,7 +89,7 @@ export const zhCN = {
     "bgGrid": "网格",
     "bgNoise": "噪点",
     "bgPixels": "像素点阵",
-    "bgRadial": "径向渐变",
+    "bgRadial": "径向渐变"
   },
   themes: {
     "title": "外观资源包",
@@ -151,7 +151,7 @@ export const zhCN = {
     "errorDuplicateEntry": "外观包含重复条目",
     "errorPathTraversal": "外观包含路径穿越条目",
     "errorContrastTooLow": "外观包对比度不足",
-    "errorUnreadable": "读取外观包失败",
+    "errorUnreadable": "读取外观包失败"
   },
   api: {
     "dAgo": "{value} 天前",
@@ -178,7 +178,7 @@ export const zhCN = {
     "sourceUnspecified": "未知来源",
     "sourceUserSpecified": "用户指定",
     "sourceWindowsRegistry": "Windows 注册表",
-    "warning": "警告",
+    "warning": "警告"
   },
   loader: {
     "checkFailed": "探测失败：{error}",
@@ -193,7 +193,7 @@ export const zhCN = {
     "reCheckAvailableVersionsBypasses": "重新探测可用版本（绕过缓存）",
     "recommended": "（推荐）",
     "version": "{displayName} 版本",
-    "versions": "{length} 个版本",
+    "versions": "{length} 个版本"
   },
   launch: {
     "launchFailed": "启动失败",
@@ -205,7 +205,7 @@ export const zhCN = {
     "phasePreparing": "准备启动",
     "phaseUnknown": "…",
     "phaseWindow": "游戏窗口已打开",
-    "preparingLaunchEnvironment": "正在准备启动环境…",
+    "preparingLaunchEnvironment": "正在准备启动环境…"
   },
   crashActions: {
     "checkLog": "查看完整日志",
@@ -225,7 +225,7 @@ export const zhCN = {
     "removeMod": "移除冲突模组",
     "removeModHint": "到实例管理检查模组并移除",
     "updateLoader": "更新加载器",
-    "updateLoaderHint": "到资源下载安装更新的加载器版本",
+    "updateLoaderHint": "到资源下载安装更新的加载器版本"
   },
   home: {
     "all": "全部",
@@ -234,12 +234,10 @@ export const zhCN = {
     "autoSelected": "自动选择 · {vendor} {versionString}\n{path}",
     "checkJava": "检查 Java",
     "clearLog": "清空日志",
-    "clickARowToSwitch": "点击行切换当前实例；行内直接启动、看日志或改设置。",
     "coreDisconnectedInstancesAndLaunch": "Core 未连接：实例与启动数据暂不可用。",
     "crashDiagnosis": "崩溃诊断",
     "crashedCode": "崩溃退出 · code {exitCode}",
     "current": "当前",
-    "currentInstanceRecentActivityAnd": "当前实例、最近游玩与游戏日志。",
     "debug": "调试",
     "diagnoseCrash": "去崩溃诊断",
     "download": "下载",
@@ -255,16 +253,13 @@ export const zhCN = {
     "instances": "实例",
     "instanceSettingsFor": "实例设置「{name}」",
     "isolated": "版本隔离",
-    "javaRuntime": "Java 运行时",
     "javaRuntimeScanFailedRetry": "Java 运行时扫描失败；可在「设置 → Java」重试",
-    "lastPlayed": "上次游玩",
     "launch": "启动「{name}」",
     "launchFailedAtExitCode": "启动失败：卡在「{phaseLabel}」，退出码",
     "launchFailedCode": "启动失败 · code {exitCode}",
     "launchFailedSeeTheGame": "启动失败，详情见游戏日志",
     "launchGame": "启动游戏",
     "launchPhase": "启动阶段",
-    "loader": "加载器",
     "loadingInstances": "正在读取实例…",
     "logLevel": "日志级别",
     "mbRam": "{maxMemoryMb} MB 内存",
@@ -277,7 +272,6 @@ export const zhCN = {
     "notFound": "未找到",
     "openGameLog": "打开游戏日志",
     "openLogFor": "打开「{name}」的日志",
-    "quickActions": "快捷入口",
     "recentInstances": "最近实例",
     "reconnect": "重新连接",
     "refreshInstanceList": "刷新实例列表",
@@ -290,10 +284,8 @@ export const zhCN = {
     "stopGame": "停止游戏",
     "stopped": "已停止",
     "thisPageRefreshesAutomaticallyWhen": "连接恢复后本页会自动刷新。",
-    "totalPlaytime": "总时长",
     "unknown": "未知",
     "vanilla": "原版",
-    "version": "版本",
     "versionMissing": "版本缺失",
     "viewLog": "看日志",
     "warningsErrors": "警告+错误",
@@ -307,16 +299,14 @@ export const zhCN = {
     "quickLaunchHint": "不展开日志面板，直接拉起游戏",
     "launchBlockedMissing": "版本缺失：先移除配置并重新扫描",
     "switchToInstance": "切换到「{name}」",
-    "recentPlayHint": "行内可直接启动、看日志或改设置",
+    "recentPlayHint": "行内可直接启动、看日志或改设置"
   },
   instances: {
     "accountsAreGlobalSwitchIn": "{username}（账户全站唯一，在标题栏胶囊切换）",
-    "actions": "操作",
     "advancedArguments": "高级参数",
     "all": "全部 {length}",
     "allInstances": "全部实例",
     "alsoDeleteTheVersionFolder": "同时删除版本目录（版本 JSON / 模组 / 存档）",
-    "anInstanceVersionLoaderMods": "实例 = 版本 + 加载器 + 模组目录；先安装一个版本，或手动新建。",
     "autoSelectMatchTargetGame": "自动选择（按目标游戏版本匹配）",
     "bmclapiMirror": "BMCLAPI 镜像",
     "cancel": "取消",
@@ -353,7 +343,6 @@ export const zhCN = {
     "downloadGameFiles": "下载游戏文件 · {gameVersion}",
     "downloadGameFiles2": "下载游戏文件 · {id}",
     "downloadGameFilesNow": "立即下载游戏文件",
-    "eachInstanceIsItsOwn": "每个实例是一份独立的版本 + 加载器 + 模组组合。",
     "editInstance": "编辑实例",
     "exportAsModpack": "导出为整合包 · {name}",
     "exportCompleteAFewThings": "导出完成，但有几点需要知道",
@@ -411,7 +400,6 @@ export const zhCN = {
     "modrinthMrpackModsAndConfig": "Modrinth .mrpack：模组与配置进 overrides/，不伪造下载地址",
     "mojangOfficial": "Mojang 官方",
     "moreActions": "更多操作",
-    "name": "名称",
     "neverPlayed": "从未游玩",
     "newInstance": "新建实例",
     "newInstanceName": "新实例名称",
@@ -477,20 +465,17 @@ export const zhCN = {
     "gameDirectories": "游戏目录",
     "directoryDefault": "默认位置",
     "directoryVersionCount": "{count} 个版本",
-    "directorySwitchHint": "切换后右侧实例列表随之更新",
     "newOrImportDirectory": "新建 / 导入目录",
     "scanExisting": "扫描已有实例",
     "switchDirectoryFailed": "切换游戏目录失败：{value}",
     "switchedDirectory": "已切换到 {path}",
     "addDirectoryFailed": "添加目录失败：{value}",
     "addedDirectory": "已添加游戏目录",
-    "doubleClickToLaunch": "双击启动 · 右键更多",
     "currentTag": "当前",
     "setAsCurrent": "设为当前实例",
     "alreadyCurrent": "已是当前实例",
     "missingTag": "缺失",
     "scanOnlyTag": "扫描",
-    "scanOnlyHint": "扫描条目：改任一设置时 Core 会自动创建叠加层",
     "scanOnlyDrawerHint": "纯扫描条目：磁盘上的版本直接可玩；保存任一设置后自动生成叠加层配置。",
     "overlayDrawerHint": "已有用户配置（叠加层）：显示名 / 图标 / 内存 / Java 等覆盖在磁盘版本之上。",
     "removeConfig": "移除配置",
@@ -506,7 +491,6 @@ export const zhCN = {
     "launchBlocked": "版本缺失，无法启动",
     "identifyIssues": "识别问题",
     "identifyIssuesTitle": "识别问题",
-    "identifyIssuesSubtitle": "扫描只读：这里只列出问题目录与原因，不会自动修改磁盘。",
     "scanStats": "已扫描 {scanned} 个目录 · 耗时 {elapsed} ms · 缓存命中 {cache}",
     "scanNoIssues": "没有识别问题",
     "scanNoIssuesHint": "当前游戏目录里的版本目录都能被正常解析。",
@@ -535,7 +519,6 @@ export const zhCN = {
     "emptyScannedNone": "没有扫到任何版本目录",
     "totalInstances": "共 {count} 个实例",
     "filteredCount": "筛选 {filtered} / {total}",
-    "virtualizedHint": "列表虚拟化：1000 条也只渲染可视区域",
     "drawerScanSection": "识别诊断",
     "drawerSourceDir": "来源目录",
     "drawerManifest": "清单路径",
@@ -555,10 +538,9 @@ export const zhCN = {
     "drawerMainClass": "主类（诊断）",
     "drawerOptifine": "含 OptiFine 组件",
     "drawerClassic": "Classic 老布局",
-    "drawerMissingWarn": "该条目引用的版本目录已被删除。移除配置后，可重新扫描或重新安装。",
+    "drawerMissingWarn": "该条目引用的版本目录已被删除。移除配置后，可重新扫描或重新安装。"
   },
   download: {
-    "actions": "操作",
     "all": "全部",
     "allGameVersions": "全部游戏版本",
     "archaeology": "考古版本",
@@ -601,17 +583,14 @@ export const zhCN = {
     "followers2": "{value} 关注",
     "gameVersion": "游戏版本",
     "gameVersionList": "游戏版本清单",
-    "gameVersionsComeFromOfficial": "游戏版本走官方镜像；模组与整合包来自 Modrinth / CurseForge。",
     "groupedByEraLostBuilds": "按年代展示；已失传条目只保留介绍。",
     "hasDependencies": "有前置",
     "importModpack": "导入整合包 {title} · {versionNumber}",
-    "install": "安装",
     "install2": "安装 {title} · {versionNumber}",
     "installInto": "安装到",
     "installSelectedVersion": "安装所选版本",
     "instanceCreated": "已有实例",
     "listSource": "清单来源：{sourceLabel}",
-    "listSourceVersions": "清单来源：{sourceLabel} · 共 {length} 个版本",
     "listUnavailable": "清单不可用",
     "loader": "加载器",
     "loadingList": "正在读取清单…",
@@ -659,7 +638,6 @@ export const zhCN = {
     "searchShaders": "搜索光影…",
     "searchVersions": "搜索版本号…",
     "selectAVersionFirst": "先选择一个版本",
-    "showingFirst160SearchTo": " · 只显示前 160 条，用搜索缩小范围",
     "snapshot": "快照",
     "sortBy": "排序",
     "sortedByReleaseDateClick": "按发布日期排列；点「安装」在右侧就地配置。",
@@ -677,18 +655,13 @@ export const zhCN = {
     "tryAnotherKeywordOrLoosen": "换个关键词，或放宽游戏版本 / 加载器筛选。",
     "unverified": "未验证",
     "version": "版本",
-    "versionList": "版本清单",
     "versionUnverified": "版本未验证",
     "withSnapshots": "含快照",
-    "gameTabHint": "左侧选版本，右侧就地选加载器与目标实例，不再跳页。",
-    "versionColumnHint": "版本 / 类型 / 日期 / 已安装",
-    "installed": "已安装",
     "installedOn": "已有实例",
     "launch": "启动",
     "launched": "已启动「{name}」",
     "launchFailed": "启动失败：{value}",
     "installConfig": "安装配置",
-    "installConfigHint": "与版本列表同屏，选完直接装",
     "targetInstance": "目标实例",
     "targetNew": "新建实例",
     "targetExisting": "现有实例",
@@ -705,10 +678,9 @@ export const zhCN = {
     "existingInstanceRequired": "先安装一个实例，或切换到「新建实例」。",
     "noMatchingInstance": "没有匹配的已安装实例",
     "installTargetOfVersion": "安装到",
-    "alreadyInstalledHint": "此版本已有实例，可直接启动。",
+    "alreadyInstalledHint": "此版本已有实例，可直接启动。"
   },
   install: {
-    "allFilesComeFromOfficial": "文件全部来自官方源与镜像，逐个校验。",
     "archaeology": "考古版本",
     "backToDownloads": "返回资源下载",
     "cancel": "取消",
@@ -745,7 +717,6 @@ export const zhCN = {
     "noVersionsContainTryAnother": "没有版本号包含「{query}」的条目；换个关键词，或放宽到其它视图。",
     "noVersionsToShowIn": "当前视图下没有可展示的版本。",
     "old": "旧版",
-    "pickAVersionAndLoader": "选版本与加载器，然后开始；原版会随加载器一起装好。",
     "preparing": "准备中…",
     "preparing2": "正在准备…",
     "preparing3": "准备中",
@@ -787,8 +758,7 @@ export const zhCN = {
     "warnings": " · {length} 条警告",
     "willInstall": "将安装 ",
     "withSnapshots": "含快照",
-    "youCanChangeThisLater": "装完可以在实例设置里再改",
-    "youCanSwitchPagesDuring": "安装过程中可以切到别的页面，回来还能看到进度。",
+    "youCanSwitchPagesDuring": "安装过程中可以切到别的页面，回来还能看到进度。"
   },
   settings: {
     "accentColor": "主题色",
@@ -1049,7 +1019,7 @@ export const zhCN = {
     "windowsOnlyOtherPlatformsFall": "（仅 Windows；其它平台回退默认色）",
     "withLabels": "带文字",
     "xboxDeveloperProgram": "Xbox 开发者计划",
-    "xboxDeveloperProgramIdXbox": "Xbox 开发者计划（ID@Xbox）",
+    "xboxDeveloperProgramIdXbox": "Xbox 开发者计划（ID@Xbox）"
   },
   settingsJava: {
     "32Bit": "32 位",
@@ -1103,7 +1073,7 @@ export const zhCN = {
     "staleJavaNotInThe": "已失效的 Java（不在已安装列表）",
     "theGameNeedsAJava": "游戏启动前需要一个 Java 运行时。",
     "theOfficialApiReturnedNo": "官方接口没有返回可用版本；检查网络或「下载与网络」里的出站代理后重试。",
-    "thisJavaWasnTInstalled": "这个 Java 不是启动器安装的，不能删除",
+    "thisJavaWasnTInstalled": "这个 Java 不是启动器安装的，不能删除"
   },
   accounts: {
     "accountList": "账户列表",
@@ -1196,7 +1166,7 @@ export const zhCN = {
     "usernameEmail": "用户名 / 邮箱",
     "waitingForBrowserAuthorizationUp": "等待浏览器完成授权…（最多等 5 分钟）",
     "welcome": "欢迎，{username}",
-    "yggdrasilApiRootTheAuthlib": "Yggdrasil API Root（authlib-injector 接口地址）。",
+    "yggdrasilApiRootTheAuthlib": "Yggdrasil API Root（authlib-injector 接口地址）。"
   },
   crash: {
     "analysisFailed": "分析失败：{value}",
@@ -1228,7 +1198,7 @@ export const zhCN = {
     "sampleOom": "内存不足",
     "stackKeywords": "堆栈关键词",
     "text": "行",
-    "theLogCouldnTBe": "日志没能交给决策树；确认日志不为空后重试。",
+    "theLogCouldnTBe": "日志没能交给决策树；确认日志不为空后重试。"
   },
   exitReport: {
     "advice": "建议：{advice}",
@@ -1282,7 +1252,7 @@ export const zhCN = {
     "troubleshootingSummaryCopiedPasteIt": "排查摘要已复制，可直接贴到社区求助",
     "useItWhenAskingFor": "贴到社区求助时用",
     "version": "版本",
-    "viewGameLog": "看游戏日志",
+    "viewGameLog": "看游戏日志"
   },
   onboarding: {
     "agreeAndContinue": "同意并继续",
@@ -1317,7 +1287,7 @@ export const zhCN = {
     "termsHintTop": "滑到底部才能同意",
     "welcomeLead": "先用三分钟确认条款、检查运行环境，然后开始。",
     "welcomeTagline": "连接你的 Minecraft 世界",
-    "welcomeTitle": "欢迎使用 Dendrite Launcher",
+    "welcomeTitle": "欢迎使用 Dendrite Launcher"
   },
   terms: {
     "1WhatTheSoftwareIs": "§1 本软件是什么",
@@ -1385,7 +1355,7 @@ export const zhCN = {
     "withoutAnyExpressOrImplied": "提供，不附带任何明示或默示的担保，包括但不限于对适销性、 特定用途适用性与不侵权的担保。我们不保证本软件无错误、不中断，或兼容任意游戏版本、 加载器与模组组合。",
     "youHaveObtainedAValid": "你已取得 Minecraft 的合法使用权或任何官方认可。",
     "youMustOwnAValid": "你需要自行拥有合法的 Minecraft 账号，并",
-    "yourConsentRecordIsStored": "你的同意记录只保存在本机（localStorage），不会上传。",
+    "yourConsentRecordIsStored": "你的同意记录只保存在本机（localStorage），不会上传。"
   },
   about: {
     "about": "关于",
@@ -1498,7 +1468,7 @@ export const zhCN = {
     "whenDistributingTheProgramOr": "分发本程序、或以网络服务形式提供时，须提供完整的对应源码，并保持同一许可",
     "whenSomethingGoesWrong": "遇到问题时",
     "whenTheGameExitsUnexpectedly": "游戏异常退出时，主页控制台保留了完整输出，并会标注命中的崩溃规则编号。 把日志粘到「崩溃诊断」即可得到结论与原文证据行；安装与启动失败的原始输出同样在控制台里。",
-    "youMay": "你可以",
+    "youMay": "你可以"
   },
   easterEggs: {
     "buildCore": "核心",
@@ -1515,7 +1485,7 @@ export const zhCN = {
     "logoOrigin": "Dendrite（树突）是神经元接收信号的分支：胞体伸出许多枝杈，把来自四面八方的信号汇入同一处。启动器取名于此——它把版本、账号、模组和朋友连接进同一个世界。",
     "logoSignature": "信号沿分支传递 · 第 5 次点击，枝杈生长 2 秒",
     "logoSubtitle": "连点标题栏 Logo 5 次的人，才会看到这一页。",
-    "logoTitle": "Dendrite 这个名字",
+    "logoTitle": "Dendrite 这个名字"
   },
   errors: {
     "authCancelled": "登录已取消：可以重新发起登录。",
@@ -1543,6 +1513,6 @@ export const zhCN = {
     "unauthenticated": "与 Core 的连接校验失败：启动器会自动重连，稍后重试。",
     "unimplemented": "当前版本不支持这个操作：升级启动器或 Core 后再试。",
     "unknown": "未识别的错误：复制诊断信息反馈。",
-    "versionNotFound": "没有找到游戏版本：刷新版本清单后重新安装。",
+    "versionNotFound": "没有找到游戏版本：刷新版本清单后重新安装。"
   },
 } as const;

@@ -444,10 +444,18 @@ public final class ResumableDownloader implements AutoCloseable {
                 .GET()
                 .build();
         try {
-            HttpResponse<InputStream> response =
-                    http.send(request, HttpResponse.BodyHandlers.ofInputStream());
-            try (InputStream in = response.body()) {
-                in.transferTo(OutputStream.nullOutputStream());
+            // 预检同样要占连接许可：否则「批量下载 N 个文件」时会瞬间发出 N 个预检请求，
+            // 把镜像/CDN 打到连接超时（实测 60+ 并发预检即出现 msal4j 等库"所有候选源都失败"）。
+            // 真正下载分块时还会再取一次许可，两次之间会释放，不会自锁。
+            HttpResponse<InputStream> response;
+            acquireConnectionPermit();
+            try {
+                response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
+                try (InputStream in = response.body()) {
+                    in.transferTo(OutputStream.nullOutputStream());
+                }
+            } finally {
+                connectionPermits.release();
             }
             int code = response.statusCode();
             if (code == 206) {

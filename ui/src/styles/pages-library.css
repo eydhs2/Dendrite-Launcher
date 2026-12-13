@@ -37,14 +37,8 @@
   max-width: 360px;
 }
 
-/* 工具栏右侧的读数：清单来源 / 条数（等宽，不抢视觉） */
-.library-meta {
-  margin-left: auto;
-  color: var(--ds-text-muted);
-  font-size: var(--ds-text-12);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
+/* 「清单来源」读数已按 R8 P0-2 收进刷新按钮 tooltip（.download-list-meta 内），
+   不再单独占一行 11px 灰字；这里不再有 .library-meta。 */
 
 /* 版本清单标题旁：缓存标记 + 刷新按钮（清单来源可见、可强制刷新） */
 .download-list-meta {
@@ -128,9 +122,9 @@
 }
 
 /* --------------------------------------------------------------------------
-   2. 版本表（游戏视图 / 考古视图）
-   仪器读数：等宽版本号、40 行、1px 刻线、hover surface-2；表格自己滚。
-   height 用视口推算并封顶，保证「版本列表滚动」在任何窗口高度都成立。
+   2. 版本表（游戏视图 / 考古视图）· R8 P0-3 升级
+   仪器读数：32 版本像素块 + 等宽版本号 15/500 + 副题 12、52 行、1px 刻线、
+   hover layer-hover；表格自己滚。height 用视口推算并封顶。
    -------------------------------------------------------------------------- */
 .version-table {
   height: clamp(280px, calc(100vh - 380px), 520px);
@@ -144,16 +138,19 @@
 .version-table-head,
 .version-table-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 132px 88px 104px 140px;
+  grid-template-columns: var(--ds-row-icon) minmax(0, 1fr) 84px 76px auto;
   align-items: center;
-  gap: var(--ds-space-3);
-  padding: var(--ds-space-2) var(--ds-space-3);
+  gap: var(--ds-space-2);
+  padding: 10px var(--ds-space-4);
 }
 
 .version-table-head {
   position: sticky;
   top: 0;
   z-index: 1;
+  min-height: 28px;
+  padding-top: 0;
+  padding-bottom: 0;
   border-bottom: 1px solid var(--ds-border);
   background: var(--ds-canvas);
   color: var(--ds-text-muted);
@@ -166,11 +163,23 @@
 }
 
 .version-table-row {
-  min-height: var(--ds-row-height);
+  /* R8 P0-3：版本行 52（两行：版本 15 + 副读 12）——固定高保证「行高 52」可量化 */
+  height: var(--ds-row-height-tall);
+  min-height: var(--ds-row-height-tall);
+  padding-top: 0;
+  padding-bottom: 0;
   border-bottom: 1px solid var(--ds-border-soft);
   color: var(--ds-text);
-  font-size: var(--ds-text-13);
+  font-size: var(--ds-text-15);
   transition: background var(--ds-dur-fast) var(--ds-ease);
+}
+
+/* 失传行要放两行介绍：允许长高（仍然是列表行，不是网页段落） */
+.version-table-row.version-lost {
+  height: auto;
+  min-height: var(--ds-row-height-tall);
+  padding-top: 6px;
+  padding-bottom: 6px;
 }
 
 .version-table-row:hover {
@@ -184,7 +193,7 @@
 .version-table-id {
   display: flex;
   flex-direction: column;
-  gap: var(--ds-space-1);
+  gap: 2px;
   min-width: 0;
 }
 
@@ -192,10 +201,10 @@
   overflow: hidden;
   color: var(--ds-text);
   font-family: var(--ds-font-mono);
-  font-size: var(--ds-text-13);
+  font-size: var(--ds-text-15);
   font-weight: var(--ds-weight-medium);
   font-variant-numeric: tabular-nums;
-  line-height: var(--ds-leading-list);
+  line-height: var(--ds-leading-title);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -833,8 +842,10 @@
 }
 
 /* --------------------------------------------------------------------------
-   5. 加载器选择（安装页右栏 + 未来实例抽屉共用）
-   选项是 40 高行式列表，不是「卡片套卡片」。
+   5. 加载器选择（R8 P0-6：卡片网格，不再是 40px 纵列）
+   180×126 卡（32 首字母章 + 名称 14 + 状态 12）替代 40px 行式列表；
+   互斥选中 = accent 边框 + soft 底 + 右上勾，不可用 = opacity .6 + 原因句。
+   宽容器（安装页右栏）用固定 180 列；下载页 320–380 右栏在下方收成 3×2 紧凑卡。
    -------------------------------------------------------------------------- */
 .loader-picker {
   display: flex;
@@ -851,79 +862,23 @@
   gap: var(--ds-space-2);
 }
 
-.loader-grid {
-  display: flex;
-  flex-direction: column;
-  border-top: 1px solid var(--ds-border-soft);
-}
-
-.loader-option {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: var(--ds-space-2);
-  min-height: var(--ds-row-height);
-  padding: var(--ds-space-2) var(--ds-space-3);
-  border: 0;
-  border-bottom: 1px solid var(--ds-border-soft);
-  background: transparent;
-  color: var(--ds-text);
-  text-align: left;
-  cursor: pointer;
-  transition: background var(--ds-dur-fast) var(--ds-ease);
-}
-
-.loader-option:hover:not(.disabled) {
-  background: var(--ds-layer-hover);
-}
-
-.loader-option.selected {
-  background: var(--ds-layer-3);
-}
-
-.loader-option.selected::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 50%;
-  width: 2px;
-  height: 20px;
-  border-radius: 0 2px 2px 0;
-  background: var(--ds-accent);
-  transform: translateY(-50%);
-}
-
-.loader-option.disabled {
-  color: var(--ds-text-muted);
-  cursor: not-allowed;
-}
-
-.loader-option-name {
-  flex: 0 0 auto;
-  color: inherit;
+.loader-picker-title {
+  color: var(--ds-text-secondary);
   font-size: var(--ds-text-13);
   font-weight: var(--ds-weight-medium);
-  white-space: nowrap;
 }
 
-.loader-option.disabled .loader-option-name {
-  color: var(--ds-text-muted);
+.loader-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 180px);
+  gap: var(--ds-space-4);
+  justify-content: start;
 }
 
-.loader-option-state {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--ds-text-muted);
-  font-size: var(--ds-text-12);
-  text-align: right;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.loader-option svg {
-  flex: 0 0 auto;
-  color: var(--ds-accent-text);
+/* 180×126 固定高（宽 180 由网格列决定）：名称与状态两行都放得下 */
+.loader-grid > .option-card {
+  min-height: 126px;
+  height: 126px;
 }
 
 .loader-caveats {
@@ -956,8 +911,10 @@
 .install-layout {
   display: grid;
   flex: 1 1 auto;
-  grid-template-columns: minmax(0, 1fr) 380px;
-  gap: var(--ds-card-gap);
+  /* R8 P0-6/P0-7：左版本列表固定 320（够放版本号/类型/日期），右配置弹性，
+     这样加载器 180×126 卡片网格能排两列；右栏在 960 下也不裁切。 */
+  grid-template-columns: 320px minmax(0, 1fr);
+  gap: var(--ds-space-3);
   height: 100%;
   min-height: 0;
 }
@@ -1002,23 +959,31 @@
   scrollbar-width: thin;
 }
 
-/* 版本行：40 高、等宽版本号、选中 surface-2 + 左侧 2px accent 条 */
+/* 版本行：52 高、24 版本像素块 + 等宽版本号 15 + 选中 layer-3 + 左侧 2px accent 条 */
 .install-version-row {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  grid-template-columns: 24px minmax(0, 1fr) auto auto auto;
   align-items: center;
   gap: var(--ds-space-2);
-  min-height: var(--ds-row-height);
-  padding: var(--ds-space-2) var(--ds-space-3);
+  min-height: var(--ds-row-height-tall);
+  padding: 10px var(--ds-space-3);
   border: 0;
   border-bottom: 1px solid var(--ds-border-soft);
   background: transparent;
   color: var(--ds-text);
-  font-size: var(--ds-text-13);
+  font-size: var(--ds-text-15);
   text-align: left;
   cursor: pointer;
   transition: background var(--ds-dur-fast) var(--ds-ease);
+}
+
+/* 行内版本像素块：24（安装页左栏只有 320 宽，用 24 而非 32） */
+.install-version-row > .version-mark {
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  background-size: 100% 100%, 6px 6px;
 }
 
 .install-version-row:hover:not(:disabled) {
@@ -1054,9 +1019,10 @@
 .install-version-id {
   overflow: hidden;
   font-family: var(--ds-font-mono);
-  font-size: var(--ds-text-13);
+  font-size: var(--ds-text-15);
   font-weight: var(--ds-weight-medium);
   font-variant-numeric: tabular-nums;
+  line-height: var(--ds-leading-title);
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
@@ -1103,15 +1069,25 @@
   scrollbar-width: thin;
 }
 
+/* 卡片保持自然高度（不 shrink），内容超出时由滚动容器滚动而不是把卡压扁 */
+.install-config-scroll > .ds-card {
+  flex: 0 0 auto;
+}
+
 .install-config-scroll > .ds-card + .ds-card {
   margin-top: var(--ds-card-gap);
 }
 
 .install-fields {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--ds-space-3);
   min-width: 0;
+}
+
+/* 目标是「新建 / 现有」的互斥选择，占满两列；名称与内存并排（R8 P0-6 紧凑两行） */
+.install-fields > .segmented {
+  grid-column: 1 / -1;
 }
 
 .install-hint {
@@ -1148,6 +1124,11 @@
   justify-content: space-between;
   gap: var(--ds-space-3);
   min-width: 0;
+}
+
+/* 行里只剩一个按钮时靠右（与「安装目标」的读数左对齐） */
+.install-dock-row > .btn {
+  margin-left: auto;
 }
 
 .install-dock-info {
@@ -1267,15 +1248,30 @@
    -------------------------------------------------------------------------- */
 @media (max-width: 1120px) {
   .install-layout {
-    grid-template-columns: minmax(0, 1fr) 340px;
+    /* 左版本列表收敛到 200：右配置拿到 604，正好放 3 张 180×126 加载器卡
+       （3×180 + 2×16 = 572 = 604 - 卡片内距 32），默认 1080 窗口也是 180 整除。 */
+    grid-template-columns: 200px minmax(0, 1fr);
+  }
+
+  /* 窄窗：版本行只留「像素块 + 版本号 + 分级」三列（日期/Java 让位给宽度） */
+  .install-config .loader-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--ds-space-4);
   }
 
   .install-version-date {
     display: none;
   }
 
+  /* 窄窗版本表：分级已由上方 segmented 表达（正式版/含快照/考古），行内不再重复
+     「正式版」tag；版本号拿满整行，5–7 字符版本号不截断（R8 P0-2/P2-4）。 */
+  .install-version-java,
+  .install-version-kind {
+    display: none;
+  }
+
   .install-version-row {
-    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-columns: 24px minmax(0, 1fr);
   }
 }
 
@@ -1309,8 +1305,9 @@
 .download-game-layout {
   display: grid;
   flex: 1 1 auto;
-  grid-template-columns: minmax(0, 1fr) 336px;
-  gap: var(--ds-card-gap);
+  /* R8 P0-7：右栏 minmax(320px, 380px)，960 下不裁切（原固定 336 + 窄窗 300） */
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 380px);
+  gap: var(--ds-space-3);
   height: 100%;
   min-height: 0;
 }
@@ -1358,9 +1355,9 @@
 
 .download-game-versions .version-table-head,
 .download-game-versions .version-table-row {
-  grid-template-columns: minmax(0, 1fr) 96px 84px 100px;
+  grid-template-columns: var(--ds-row-icon) minmax(0, 1fr) 76px 72px auto;
   gap: var(--ds-space-2);
-  padding: var(--ds-space-2) var(--ds-space-2);
+  padding: 10px var(--ds-space-2);
 }
 
 .download-game-versions .version-table-head {
@@ -1445,25 +1442,8 @@
   min-width: 0;
 }
 
-.download-install-version {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--ds-space-2);
-  min-height: var(--ds-control-md);
-  padding: 0 var(--ds-space-2);
-  border: 1px solid var(--ds-border);
-  border-radius: var(--ds-radius-control);
-  background: var(--ds-layer-2);
-}
-
-.download-install-version-id {
-  font-family: var(--ds-font-mono);
-  font-size: var(--ds-text-14);
-  font-weight: var(--ds-weight-semibold);
-  font-variant-numeric: tabular-nums;
-  color: var(--ds-text);
-}
+/* 配置卡里的「版本 + 分级 + 已安装」行已删除（R8 P0-5：与左表选中行、
+   dock summary 重复），版本号只在 dock 的 summary 里出现一次。 */
 
 .download-install-empty {
   display: flex;
@@ -1497,13 +1477,36 @@
   border-top: 1px solid var(--ds-border-soft);
 }
 
-/* 窄栏里的加载器选择：单列排布，不横向溢出 */
+/* 窄栏里的加载器选择：3×2 紧凑卡（6 个选项同屏可见）。
+   卡片选项语言与安装页 180×126 一致，只是容器只有 320–380 宽，按比例收小：
+   24 首字母章 + 名称 12 + 单行状态 11。 */
 .download-install .loader-grid {
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--ds-space-2);
 }
 
-.download-install .loader-option {
-  min-width: 0;
+.download-install .loader-grid > .option-card {
+  min-height: 76px;
+  height: 76px;
+  gap: var(--ds-space-1);
+  padding: var(--ds-space-2) var(--ds-space-1);
+}
+
+.download-install .option-card-label {
+  font-size: var(--ds-text-12);
+}
+
+.download-install .option-card-state {
+  font-size: var(--ds-text-11);
+  line-height: 1.2;
+  -webkit-line-clamp: 1;
+}
+
+.download-install .loader-mark {
+  flex-basis: 24px;
+  width: 24px;
+  height: 24px;
+  font-size: var(--ds-text-11);
 }
 
 .download-install .loader-picker-head {
@@ -1568,12 +1571,12 @@
 
 @media (max-width: 1180px) {
   .download-game-layout {
-    grid-template-columns: minmax(0, 1fr) 300px;
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 340px);
   }
 
   .download-game-versions .version-table-head,
   .download-game-versions .version-table-row {
-    grid-template-columns: minmax(0, 1fr) 88px 76px 92px;
+    grid-template-columns: var(--ds-row-icon) minmax(0, 1fr) 68px 64px auto;
   }
 }
 
@@ -1585,6 +1588,6 @@
 
   .download-game-versions .version-table-head,
   .download-game-versions .version-table-row {
-    grid-template-columns: minmax(0, 1fr) 84px 76px 92px;
+    grid-template-columns: var(--ds-row-icon) minmax(0, 1fr) 76px 72px auto;
   }
 }

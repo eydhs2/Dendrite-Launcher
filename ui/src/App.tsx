@@ -19,7 +19,12 @@ import { StoreProvider } from "./state/store";
 import { ThemeProvider } from "./theme";
 import { I18nProvider, t, useI18n, type MessageKey } from "./i18n";
 import { setActiveAccount, type Account } from "./api";
-import { AccountMenu, SidebarAccountCard } from "./design";
+import {
+  AccountMenu,
+  SidebarAccountCard,
+  TITLEBAR_ACTIONS_SLOT_ID,
+  TITLEBAR_TITLE_SLOT_ID,
+} from "./design";
 import {
   installConsoleSignature,
   LogoEasterEggContent,
@@ -322,7 +327,13 @@ function TitleBar() {
         <span className="brand-name">Dendrite Launcher</span>
       </div>
 
+      {/* R8 P0-1：当前页名（14/600）与页面级动作由 PageShell portal 到这里。
+          内容区不再有页面大标题/副标题，标题栏是唯一的「你在哪」指示（HMCL 口径）。 */}
+      <div className="title-bar-slot title-bar-title-slot" id={TITLEBAR_TITLE_SLOT_ID} />
+
       <div className="title-bar-drag" data-tauri-drag-region />
+
+      <div className="title-bar-slot title-bar-action-slot" id={TITLEBAR_ACTIONS_SLOT_ID} />
 
       <button
         type="button"

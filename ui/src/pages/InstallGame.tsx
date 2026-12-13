@@ -22,11 +22,12 @@ import {
   Card,
   EmptyState,
   ErrorState,
+  LoaderCards,
   LoadingState,
   PageShell,
-  SectionHeader,
+  VersionMark,
+  versionToneOf,
 } from "../design";
-import { LoaderPicker } from "../LoaderPicker";
 import { formatDate, t, type MessageKey } from "../i18n";
 import { CopyDiagnosticsButton, describeCoreError } from "../i18n/errors";
 
@@ -223,7 +224,6 @@ export default function InstallGame() {
     <PageShell
       className="install-page"
       title={t("install.installGame")}
-      subtitle={t("install.pickAVersionAndLoader")}
       actions={
         <Button variant="text" icon="chevronLeft" onClick={() => navigate("download")}>
           {t("install.backToDownloads")}
@@ -233,16 +233,6 @@ export default function InstallGame() {
       <div className="install-layout">
         {/* 左：版本列表 */}
         <section className="install-versions" aria-label={t("install.gameVersion")}>
-          <SectionHeader
-            title={t("install.gameVersion")}
-            count={versions === null ? "…" : filtered.length}
-            actions={
-              selected !== "" ? (
-                <span className="chip chip-primary mono">{selected}</span>
-              ) : undefined
-            }
-          />
-
           <div className="install-versions-head">
             <Segmented<Scope>
               value={scope}
@@ -262,6 +252,7 @@ export default function InstallGame() {
                 aria-label={t("install.searchGameVersions")}
               />
             </label>
+            {selected !== "" && <span className="chip chip-primary mono">{selected}</span>}
           </div>
 
           <div className="install-version-list">
@@ -309,6 +300,7 @@ export default function InstallGame() {
                   }}
                   disabled={version.lost}
                 >
+                  <VersionMark tone={versionToneOf(version)} title={versionKindLabel(version)} />
                   <span className="install-version-id">{version.id}</span>
                   <span className="install-version-kind">
                     <span className={versionKindClass(version)}>{versionKindLabel(version)}</span>
@@ -317,7 +309,7 @@ export default function InstallGame() {
                     {version.javaMajor > 0 ? (
                       <span className="version-java">Java {version.javaMajor}</span>
                     ) : (
-                      <span className="version-java-empty">—</span>
+                      <span className="version-java-empty" aria-hidden="true" />
                     )}
                   </span>
                   <span className="install-version-date">
@@ -366,7 +358,6 @@ export default function InstallGame() {
                       onChange={(event) =>
                         setMemory(Number(event.target.value.replace(/\D/g, "")) || 2048)
                       }
-                      hint={t("install.youCanChangeThisLater")}
                     />
                   </>
                 ) : (
@@ -390,11 +381,12 @@ export default function InstallGame() {
             </Card>
 
             <Card title={t("install.loaderVersion")}>
-              {selected !== "" ? (
-                <LoaderPicker
+            {selected !== "" ? (
+                <LoaderCards
                   minecraftVersion={selected}
                   value={loader}
                   version={loaderVersion}
+                  header
                   onChange={(loaderId, version) => {
                     setLoader(loaderId);
                     setLoaderVersion(version);
@@ -491,11 +483,9 @@ export default function InstallGame() {
             )}
 
             <div className="install-dock-row">
-              <span className="install-dock-sub">
-                {running
-                  ? t("install.youCanSwitchPagesDuring")
-                  : t("install.allFilesComeFromOfficial")}
-              </span>
+              {running && (
+                <span className="install-dock-sub">{t("install.youCanSwitchPagesDuring")}</span>
+              )}
               {running ? (
                 <Button variant="filled" icon="download" loading disabled>
                   {t("install.installing")}

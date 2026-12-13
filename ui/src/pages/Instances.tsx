@@ -120,7 +120,8 @@ function lastPlayedTextOf(instance: Instance): string {
 type StatusFilter = "all" | "running" | "missing";
 
 /** 实例行固定高度（虚拟化步长）；与 CSS 的 .inst-list-slot 高度保持一致。 */
-const INSTANCE_ROW_HEIGHT = 56;
+/** 两行列表行 52（R8 P0-3：32 图标 + 标题 15 + 副题 12 + padding 10 16）。 */
+const INSTANCE_ROW_HEIGHT = 52;
 /** 视口外多渲染几行，滚动时不出现白缝。 */
 const OVERSCAN = 6;
 
@@ -504,7 +505,6 @@ export default function Instances({
     <PageShell
       className="inst-page"
       title={t("instances.instanceManagement")}
-      subtitle={t("instances.eachInstanceIsItsOwn")}
       actions={
         <>
           <Button
@@ -533,6 +533,11 @@ export default function Instances({
           onSwitch={(path) => void switchDirectory(path)}
           onAdd={() => void addDirectory()}
           onScan={() => void rescan()}
+          issueCount={issueCount}
+          onOpenIssues={() => {
+            setScanOpen(true);
+            void loadIssues();
+          }}
         />
 
         <section className="inst-main" aria-label={t("instances.allInstances")}>
@@ -567,21 +572,6 @@ export default function Instances({
                   { value: "missing", label: t("instances.missing", { missingCount }) },
                 ]}
               />
-              <button
-                type="button"
-                className={`btn btn-text inst-scan-button${issueCount > 0 ? " has-issues" : ""}`}
-                data-scan-issues-button="true"
-                onClick={() => {
-                  setScanOpen(true);
-                  void loadIssues();
-                }}
-                title={t("instances.identifyIssuesSubtitle")}
-              >
-                <Icon name="warning" size={16} />
-                {t("instances.identifyIssues")}
-                {issueCount > 0 && <span className="inst-issue-count tabular">{issueCount}</span>}
-              </button>
-              <span className="inst-toolbar-hint">{t("instances.doubleClickToLaunch")}</span>
             </div>
           )}
 
@@ -615,11 +605,6 @@ export default function Instances({
             </div>
           ) : (
             <>
-              <div className="inst-list-head" aria-hidden="true">
-                <span className="inst-list-head-radio" />
-                <span>{t("instances.name")}</span>
-                <span className="inst-list-head-actions">{t("instances.actions")}</span>
-              </div>
               <VirtualInstanceList
                 key={`${activePath}:${query}:${filter}`}
                 instances={filtered}
@@ -646,7 +631,6 @@ export default function Instances({
                       })
                     : t("instances.totalInstances", { count: instances.length })}
                 </span>
-                <span className="inst-foot-hint">{t("instances.virtualizedHint")}</span>
               </div>
             </>
           )}
@@ -713,6 +697,8 @@ function GameDirectories({
   onSwitch,
   onAdd,
   onScan,
+  issueCount,
+  onOpenIssues,
 }: {
   directories: GameDirectoryList | null;
   loading: boolean;
@@ -720,6 +706,8 @@ function GameDirectories({
   onSwitch: (path: string) => void;
   onAdd: () => void;
   onScan: () => void;
+  issueCount: number;
+  onOpenIssues: () => void;
 }) {
   const items = directories?.directories ?? [];
   return (
@@ -770,13 +758,24 @@ function GameDirectories({
       )}
 
       <div className="inst-dir-actions">
+        {/* 识别问题属于「扫描游戏目录」这件事：放在目录列的底部动作区，而不是
+            右侧列表工具栏（工具栏留给搜索与筛选，版本行才能尽早出现）。 */}
+        <button
+          type="button"
+          className={`btn btn-text inst-scan-button${issueCount > 0 ? " has-issues" : ""}`}
+          data-scan-issues-button="true"
+          onClick={onOpenIssues}
+        >
+          <Icon name="warning" size={16} />
+          {t("instances.identifyIssues")}
+          {issueCount > 0 && <span className="inst-issue-count tabular">{issueCount}</span>}
+        </button>
         <Button variant="outlined" icon="plus" onClick={onAdd}>
           {t("instances.newOrImportDirectory")}
         </Button>
         <Button variant="text" icon="search" onClick={onScan}>
           {t("instances.scanExisting")}
         </Button>
-        <p className="inst-dir-hint">{t("instances.directorySwitchHint")}</p>
       </div>
     </aside>
   );
@@ -960,9 +959,7 @@ function InstanceRow({
             <span className="tabular">{lastPlayedTextOf(instance)}</span>
             {missing && <span className="chip chip-error inst-tag">{t("instances.missingTag")}</span>}
             {scanOnly && !missing && (
-              <span className="chip inst-tag" title={t("instances.scanOnlyHint")}>
-                {t("instances.scanOnlyTag")}
-              </span>
+              <span className="chip inst-tag">{t("instances.scanOnlyTag")}</span>
             )}
             {current && <span className="inst-current-tag">{t("instances.currentTag")}</span>}
           </span>
@@ -1203,7 +1200,6 @@ function ScanIssuesDrawer({
               })}
             </p>
           )}
-          <p className="muted inst-scan-note">{t("instances.identifyIssuesSubtitle")}</p>
 
           {loading && problems.length === 0 ? (
             <LoadingState label={t("instances.loadingInstances")} rows={4} withTrailing={false} />

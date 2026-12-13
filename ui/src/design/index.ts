@@ -13,12 +13,21 @@
  *   AccountAvatar 2D 平面头像容器（圆角 8 + 轻微阴影 + 状态环/离线点）
  *   SidebarAccountCard / AccountMenu  侧栏账户卡与右键快速切换
  */
-export { PageShell, type PageShellProps } from "./PageShell";
+export {
+  PageShell,
+  TITLEBAR_ACTIONS_SLOT_ID,
+  TITLEBAR_TITLE_SLOT_ID,
+  type PageShellProps,
+} from "./PageShell";
 export { SectionHeader, type SectionHeaderProps } from "./SectionHeader";
 export { Card, type CardProps } from "./Card";
 export { EmptyState, type EmptyStateProps } from "./EmptyState";
 export { LoadingState, type LoadingStateProps } from "./LoadingState";
 export { ErrorState, type ErrorStateProps } from "./ErrorState";
+export { OptionCard, type OptionCardProps } from "./OptionCard";
+export { LoaderCards } from "./LoaderCards";
+export { VersionMark, versionToneOf, type VersionTone } from "./VersionMark";
+export { LoaderMark, loaderMonogram, loaderTone, LOADER_TONES } from "./LoaderMark";
 export {
   InstanceMark,
   instanceIconInitial,

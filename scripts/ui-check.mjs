@@ -1012,7 +1012,7 @@ const CLICK_DEPTH_CHECK = `
   else {
     accountCard.click();
     await sleep(1100);
-    const title = document.querySelector(".ds-page-title");
+    const title = document.querySelector(".title-bar-page");
     measure("账户管理（侧栏账户卡）", 1, Boolean(title) && norm(title.textContent) === "账户",
       "侧栏账户卡没有 1 次点击到账户页");
   }
@@ -1068,18 +1068,19 @@ const CLICK_DEPTH_CHECK = `
     }
   }
 
-  // E. 安装版本：下载（1）+ 行内「安装」（2）→ 右侧就地安装配置（N3 起不再跳安装页）
+  // E. 安装版本：下载（1）+ 点版本行（2）→ 右侧就地安装配置（R8 P0-5：行内不再有
+  //    「安装」按钮，点整行 = 选中；主操作永远是右栏 dock 的唯一按钮）
   if (await navTo("下载")) {
-    const install = await waitFor(".version-table-actions button");
-    if (!install) problems.push("下载页版本表缺少安装按钮");
+    const row = await waitFor(".version-table-row");
+    if (!row) problems.push("下载页版本表没有版本行");
     else {
-      install.click();
+      row.click();
       await sleep(1000);
-      const inlineSelected = document.querySelector(".download-install-version-id");
+      const inlineSelected = document.querySelector(".download-install-summary-title");
       const jumped = Boolean(document.querySelector(".install-page"));
-      measure("安装游戏版本（下载→行内安装→就地配置）", 2,
+      measure("安装游戏版本（下载→点版本行→就地配置）", 2,
         Boolean(inlineSelected) && !jumped,
-        jumped ? "行内安装跳到了独立安装页（应就地配置）" : "版本行安装按钮没有在右侧就地显示版本");
+        jumped ? "点版本行跳到了独立安装页（应就地配置）" : "点版本行没有在右侧 dock 显示所选版本");
     }
   }
 
@@ -1301,8 +1302,12 @@ const TOKEN_CHECK = `
 `;
 
 /**
- * 页面骨架：标题栏 40 / 侧栏 216 / 一级导航 4 项 / PageShell 唯一 h1（24/600）/
+ * 页面骨架：标题栏 40 / 侧栏 216 / 一级导航 4 项 / 标题栏里的页面名 h1（14/600）/
  * 内容区；同屏填充主按钮 ≤ 1。所有一级页面共用一条断言。
+ *
+ * R8 P0-1 同步：页面标题从内容区（24/600 PageShell h1 + 副标题）移进 40px 标题栏
+ * （14/600，HMCL 口径）。旧断言要求「h1 在 .ds-page 内、24/600」——那层页面 chrome
+ * 已删除，改为断言：全页唯一 h1 在标题栏、字号 14/600、内容区不再有页面 h1。
  */
 const SHELL_CHECK = `
   ${DS_HELPERS}
@@ -1327,12 +1332,17 @@ const SHELL_CHECK = `
   if (h1s.length !== 1) problems.push('页面 h1 应恰好 1 个，实际 ' + h1s.length);
   else {
     const h1 = h1s[0];
-    if (!h1.closest('.ds-page')) problems.push('h1 不在 PageShell 内');
+    if (!h1.closest('.title-bar')) problems.push('页面 h1 不在标题栏内（R8 P0-1：标题应进标题栏）');
+    if (h1.closest('.ds-page')) problems.push('内容区仍有页面 h1（应进标题栏）');
+    if (!h1.classList.contains('title-bar-page')) problems.push('标题栏 h1 缺少 .title-bar-page');
     const style = getComputedStyle(h1);
-    if (Math.round(px(style.fontSize)) !== 24 || style.fontWeight !== '600') {
-      problems.push('页面标题不是 24/600：' + style.fontSize + '/' + style.fontWeight);
+    if (Math.round(px(style.fontSize)) !== 14 || style.fontWeight !== '600') {
+      problems.push('标题栏页面名不是 14/600：' + style.fontSize + '/' + style.fontWeight);
     }
     if (!(h1.textContent || '').trim()) problems.push('页面标题为空');
+  }
+  if (document.querySelector('.ds-page-subtitle, .ds-page-head')) {
+    problems.push('内容区仍有页面级副标题/页头（R8 P0-1 已删除）');
   }
   if (!document.querySelector('.ds-page .ds-page-body')) problems.push('PageShell 缺少内容区 .ds-page-body');
   const inner = document.querySelector('.ds-page-inner');
@@ -1347,7 +1357,7 @@ const SHELL_CHECK = `
   return {
     ok: problems.length === 0,
     detail: problems.join('；') ||
-      ('骨架统一：标题栏 40 + 侧栏 216 + 一级导航 4 项 + PageShell 唯一 h1（24/600）+ 内容区；填充主按钮 ' + filled.length + ' 个'),
+      ('骨架统一：标题栏 40（页面名 h1 14/600）+ 侧栏 216 + 一级导航 4 项 + 内容区无页级 chrome；填充主按钮 ' + filled.length + ' 个'),
   };
 `;
 
@@ -1513,7 +1523,8 @@ const SPACING_CHECK = `
     for (const prop of ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'gap']) {
       checkMultipleOf4('.ds-page-inner ' + prop, inner[prop]);
     }
-    if (px(inner.paddingTop) !== 24) problems.push('页面外边距不是 24：' + inner.paddingTop);
+    // R8 P0-1：标题进标题栏后页面上边距 24 → 16（左右/下仍是 24）
+    if (px(inner.paddingTop) !== 16) problems.push('页面上边距不是 16：' + inner.paddingTop);
   }
   const body = read('.ds-page-body', ['gap']);
   if (body) checkMultipleOf4('.ds-page-body gap', body.gap);
@@ -1541,7 +1552,9 @@ const SPACING_CHECK = `
   const fixedHeights = [
     ['.title-bar', 40, '标题栏'],
     ['.nav-item', 36, '导航行'],
-    ['.home-inst-row', 40, '列表行'],
+    // R8 P0-3：列表行 40→48（实例/版本两行列表行 52：32 图标 + 标题 15 + 副题 12）
+    ['.home-inst-row', 48, '列表行'],
+    ['.instance-card', 52, '实例列表行'],
     // 大号场景（DESIGN.md：控件 32 / 36）：「启动游戏」是 36 的大号主按钮
     ['.ds-page .btn-filled:not(.is-large)', 32, '主按钮'],
     ['.ds-page .btn-filled.is-large', 36, '大号主按钮'],
@@ -1556,7 +1569,7 @@ const SPACING_CHECK = `
   return {
     ok: problems.length === 0,
     detail: problems.join('；') ||
-      '间距全部落在 4 的倍数：页面外边距 24 / 卡片内距 16；标题栏 40 / 导航行 36 / 列表行 40 / 主按钮 32 / 文本按钮 32（28 档退役）',
+      '间距全部落在 4 的倍数：页面上边距 16 / 卡片内距 16；标题栏 40 / 导航行 36 / 列表行 48 / 实例行 52 / 主按钮 32 / 文本按钮 32（28 档退役）',
   };
 `;
 
@@ -1565,7 +1578,8 @@ const FONT_STEPS_CHECK = `
   ${DS_HELPERS}
   const problems = [];
   // REFINED-MATRIX §4.4：页面标题 24 加入阶梯；26 仍保留给设备码等大号读数
-  const allowedSizes = [11, 12, 13, 14, 16, 20, 24, 26];
+  // R8 P0-3：新增 15 档（列表行标题 15/500，HMCL 两行列表 15/12）
+  const allowedSizes = [11, 12, 13, 14, 15, 16, 20, 24, 26];
   const allowedWeights = ['400', '500', '600'];
   const roots = ['.ds-page', '.title-bar', '.nav-rail']
     .map((selector) => document.querySelector(selector))
@@ -1589,7 +1603,7 @@ const FONT_STEPS_CHECK = `
   }
   return {
     ok: problems.length === 0,
-    detail: problems.join('；') || '字号只出现 11/12/13/14/16/20/24/26，字重只出现 400/500/600',
+    detail: problems.join('；') || '字号只出现 11/12/13/14/15/16/20/24/26，字重只出现 400/500/600',
   };
 `;
 
@@ -2120,7 +2134,7 @@ const SIDEBAR_ACCOUNT_CLICK_CHECK = `
   if (!card) return { ok: false, detail: '侧栏缺少账户卡' };
   card.click();
   await sleep(1100);
-  const title = document.querySelector('.ds-page-title');
+  const title = document.querySelector('.title-bar-page');
   if (!title || (title.textContent || '').trim() !== '账户') {
     problems.push('点击账户卡没有进入账户页（标题=' + (title?.textContent || '') + '）');
   }
@@ -2723,6 +2737,14 @@ const LAUNCH_FAILED_CHECK = `
 const VERSION_SCROLL_CHECK = `  const problems = [];
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   await sleep(600);
+  // 本用例排在「考古视图」之后：考古视图只有 7 行（一屏放得下，本来就不该滚）。
+  // 先切回正式版（22 行）再验证滚动。
+  const releases = [...document.querySelectorAll('.download-toolbar .segment')]
+    .find((button) => (button.textContent ?? '').trim() === '正式版');
+  if (releases) {
+    releases.click();
+    await sleep(900);
+  }
   const table = document.querySelector('.version-table');
   if (!table) return { ok: false, detail: '找不到 .version-table' };
   const style = getComputedStyle(table);
@@ -3314,8 +3336,13 @@ const ONBOARDING_REPLAY_CHECK = `
 const ONBOARDING_EN_CHECK = `
   const problems = [];
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  const gate = document.querySelector(".onboarding-gate");
-  if (!gate) return { ok: false, detail: "EN 模式强制打开引导失败（?onboarding=1）" };
+  // 引导层是 lazy chunk + portal：导航后可能晚于固定 sleep 就绪，这里主动等最多 4s
+  let gate = document.querySelector(".onboarding-gate");
+  for (let i = 0; i < 20 && !gate; i += 1) {
+    await sleep(200);
+    gate = document.querySelector(".onboarding-gate");
+  }
+  if (!gate) return { ok: false, detail: "EN 模式强制打开引导失败（?onboarding=1：" + location.href + "）" };
   const text = gate.innerText || gate.textContent || "";
   const cjk = text.match(/[\\u3400-\\u9fff]/g);
   if (cjk) problems.push("EN 引导仍残留中文 " + cjk.length + " 处");
@@ -4181,19 +4208,26 @@ const DOWNLOAD_CACHE_MARKER_CHECK = `
     .find((button) => (button.textContent ?? '').includes('刷新清单'));
   if (!refresh) problems.push('缓存标记旁没有刷新按钮');
   else if (!refresh.disabled) {
+    const beforeTitle = refresh.getAttribute('title') ?? '';
+    if (!beforeTitle.includes('清单来源')) {
+      problems.push('刷新按钮 tooltip 没有「清单来源」读数（R8 P0-2：来源收进 tooltip）');
+    }
     refresh.click();
     await sleep(1200);
     if (document.querySelector('.download-cache-badge')) {
       problems.push('点刷新后仍显示缓存标记：force 没有穿透 Core 缓存');
     }
-    const sourceText = document.querySelector('.library-meta')?.textContent ?? '';
+    // 刷新后 React 会重建按钮：重新取 tooltip（清单来源从标题旁移到了刷新的 tooltip）
+    const after = [...document.querySelectorAll('.download-list-meta button')]
+      .find((button) => (button.textContent ?? '').includes('刷新清单'));
+    const sourceText = after?.getAttribute('title') ?? '';
     if (!sourceText.includes('清单来源')) problems.push('刷新后清单来源读数缺失');
     if (sourceText.includes('缓存')) problems.push('刷新后来源仍是缓存：force 没有生效');
   }
   return {
     ok: problems.length === 0,
     detail: problems.join('；') ||
-      '缓存命中：标题旁「缓存 · N 分钟前」+ 刷新按钮；点刷新（force）后来源回到镜像/官方，缓存标记撤掉',
+      '缓存命中：工具栏「缓存 · N 分钟前」+ 刷新按钮（tooltip 里是清单来源）；点刷新（force）后来源回到镜像/官方，缓存标记撤掉',
   };
 `;
 
@@ -4376,7 +4410,7 @@ const INSTANCE_EMPTY_CHECK = `
   }
   empty.click();
   await sleep(1000);
-  const title = (document.querySelector('.ds-page-title')?.textContent ?? '').trim();
+  const title = (document.querySelector('.title-bar-page')?.textContent ?? '').trim();
   if (title !== '资源下载') problems.push('点空态整块没有跳到下载页（当前标题：' + title + '）');
   return {
     ok: problems.length === 0,
@@ -4645,22 +4679,21 @@ const DOWNLOAD_INLINE_INSTALL_CHECK = `
   if (tracks.length !== 2) problems.push('游戏页应为「版本列表 + 安装配置」两栏，实际 ' + tracks.length + ' 列');
   const rows = [...document.querySelectorAll('.version-table-row')];
   if (rows.length < 5) problems.push('版本行过少：' + rows.length);
-  const candidate = rows
-    .map((row) => ({
-      row,
-      id: (row.querySelector('.version-table-name')?.textContent ?? '').trim(),
-      button: [...row.querySelectorAll('.version-table-actions button')]
-        .find((button) => (button.textContent ?? '').trim() === '安装'),
-    }))
-    .find((item) => item.button);
-  if (!candidate) {
-    problems.push('版本行没有就地「安装」按钮');
-  } else {
-    candidate.button.click();
+  // R8 P0-5：行内「安装」按钮全部删除——点整行 = 选中（左侧 2px accent），
+  // 右栏 dock 是唯一主操作；行内只保留「已安装 → 启动」图标。
+  const candidate = rows.find((row) => !row.classList.contains('version-lost'));
+  if (!candidate) problems.push('没有可选的版本行');
+  else {
+    const id = (candidate.querySelector('.version-table-name')?.textContent ?? '').trim();
+    candidate.click();
     await sleep(500);
-    const selected = (document.querySelector('.download-install-version-id')?.textContent ?? '').trim();
-    if (selected !== candidate.id) {
-      problems.push('点「安装」后右侧没有显示所选版本：' + (selected || '空') + ' ≠ ' + candidate.id);
+    if (!candidate.classList.contains('is-selected')) problems.push('点版本行后没有选中态');
+    const selected = (document.querySelector('.download-install-summary-title')?.textContent ?? '').trim();
+    if (selected !== id) {
+      problems.push('点版本行后右侧没有显示所选版本：' + (selected || '空') + ' ≠ ' + id);
+    }
+    if ([...candidate.querySelectorAll('.version-table-actions .btn-text')].length > 0) {
+      problems.push('版本行仍有内联文字按钮（行内只允许图标动作）');
     }
   }
   if (!document.querySelector('.download-install .loader-picker')) {
@@ -4675,7 +4708,7 @@ const DOWNLOAD_INLINE_INSTALL_CHECK = `
   return {
     ok: problems.length === 0,
     detail: problems.join('；') ||
-      ('就地安装：两栏（版本 ' + rows.length + ' 行 + 安装配置），点「安装」右侧显示版本、加载器与开始安装，不跳页'),
+      ('就地安装：两栏（版本 ' + rows.length + ' 行 + 安装配置），点整行选中并在右侧显示版本、加载器与唯一「开始安装」，行内无安装按钮，不跳页'),
   };
 `;
 
@@ -4685,12 +4718,14 @@ const DOWNLOAD_INSTALLED_LAUNCH_CHECK = `
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   await sleep(800);
   const rows = [...document.querySelectorAll('.version-table-row')];
+  // R8 P0-5：已安装行只留一个「启动」图标按钮（aria-label 启动），不再有 chip 双标
+  // 与文字按钮。这里按 aria-label 找启动入口，点它应直接发起启动并给成功提示。
   const installedRow = rows.find((row) =>
-    row.querySelector('.chip-success') &&
-    [...row.querySelectorAll('button')].some((button) => (button.textContent ?? '').includes('启动')));
-  if (!installedRow) return { ok: false, detail: '没有「已安装 + 启动」的版本行' };
-  const launch = [...installedRow.querySelectorAll('button')]
-    .find((button) => (button.textContent ?? '').includes('启动'));
+    [...row.querySelectorAll('.version-table-actions .icon-btn')]
+      .some((button) => (button.getAttribute('aria-label') ?? '').includes('启动')));
+  if (!installedRow) return { ok: false, detail: '没有「已安装 + 启动图标」的版本行' };
+  const launch = [...installedRow.querySelectorAll('.version-table-actions .icon-btn')]
+    .find((button) => (button.getAttribute('aria-label') ?? '').includes('启动'));
   launch.click();
   let started = false;
   for (let i = 0; i < 25; i += 1) {
@@ -4702,7 +4737,7 @@ const DOWNLOAD_INSTALLED_LAUNCH_CHECK = `
   if (!started) problems.push('点已安装行的「启动」后没有启动成功提示');
   return {
     ok: problems.length === 0,
-    detail: problems.join('；') || '已安装版本行给「启动」：点击后直接发起启动并提示已启动',
+    detail: problems.join('；') || '已安装版本行只留「启动」图标：点击后直接发起启动并提示已启动',
   };
 `;
 
@@ -4720,16 +4755,29 @@ const HOME_CURRENT_CARD_CHECK = `
   }
   const name = (document.querySelector('.home-instance-name')?.textContent ?? '').trim();
   if (name === '') problems.push('当前实例名为空');
-  const specs = [...document.querySelectorAll('.home-spec dt')]
-    .map((el) => (el.textContent ?? '').trim());
-  for (const key of ['版本', '加载器', 'Java 运行时', '上次游玩']) {
-    if (!specs.includes(key)) problems.push('读数条缺少：' + key);
+  // R8 P0-4：5 列读数条已删除，读数收进 hero 的一行 meta（版本 · 加载器 · Java ·
+  // 内存 · 上次游玩）。这里断言那行 meta 还在、而且真的包含这些读数。
+  const meta = document.querySelector('[data-home-meta]');
+  if (!meta) {
+    problems.push('当前实例卡缺少一行 meta（[data-home-meta]）');
+  } else {
+    const text = (meta.textContent ?? '').replace(/\\s+/g, ' ').trim();
+    const mark = card.querySelector('.instance-icon, .instance-icon-version');
+    const gameVersion = (card.querySelector('[data-home-meta] .tabular')?.textContent ?? '').trim();
+    if (gameVersion === '') problems.push('meta 行没有版本读数');
+    for (const key of ['Java', 'MB']) {
+      if (!text.includes(key)) problems.push('meta 行缺少读数：' + key);
+    }
+    const size = Math.round(parseFloat(getComputedStyle(meta).fontSize));
+    if (size !== 12) problems.push('meta 行字号不是 12：' + size);
+    if (!mark) problems.push('当前实例卡没有图标');
   }
+  if (document.querySelector('.home-specs')) problems.push('5 列读数条应已删除（R8 P0-4）');
   if (!document.querySelector('.home-switch-trigger')) problems.push('缺少实例切换入口');
   return {
     ok: problems.length === 0,
     detail: problems.join('；') ||
-      ('当前实例卡：64px 图标 + 「' + name + '」+ 版本/加载器/Java/最近游玩读数 + 切换入口'),
+      ('当前实例卡：64px 图标 + 「' + name + '」+ 一行 meta（版本/加载器/Java/内存/上次游玩）+ 切换入口'),
   };
 `;
 

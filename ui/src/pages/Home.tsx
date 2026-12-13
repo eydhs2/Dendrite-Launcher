@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  formatPlayTime,
   formatRelativeTime,
   getJavaEnv,
   loaderLabel,
@@ -27,7 +26,7 @@ import {
   SectionHeader,
   instanceIsMissing,
 } from "../design";
-import { formatDateTime, t } from "../i18n";
+import { t } from "../i18n";
 
 /**
  * 主页（Operate 语法：仪器读数 + 唯一主操作，不是内容平台的 hero）。
@@ -116,27 +115,7 @@ export default function Home({
   const noInstances = !instancesLoading && instances.length === 0;
 
   return (
-    <PageShell
-      title={t("home.home")}
-      subtitle={t("home.currentInstanceRecentActivityAnd")}
-      actions={
-        <>
-          <Button
-            variant="text"
-            icon="terminal"
-            disabled={!selectedInstance}
-            onClick={() => setConsoleOpen((open) => !open)}
-          >
-            {consoleOpen ? t("home.hideLog") : t("home.gameLog")}
-          </Button>
-          <IconButton
-            icon="refresh"
-            label={t("home.refreshInstanceList")}
-            onClick={() => void reloadInstances()}
-          />
-        </>
-      }
-    >
+    <PageShell className="home-page" title={t("home.home")}>
       {coreError && (
         <div className="banner banner-error home-core-banner" role="alert">
           <Icon name="warning" size={16} />
@@ -171,29 +150,23 @@ export default function Home({
         <LoadingState label={t("home.selectingInstance")} rows={2} />
       ) : (
         <>
-          <div className="home-launch-block">
-            <LaunchZone
-              instance={selectedInstance}
-              instances={instances}
-              session={session}
-              consoleOpen={consoleOpen}
-              onOpenConsole={() => setConsoleOpen(true)}
-              onSwitch={(instanceId) => selectInstance(instanceId)}
-            />
-            <LaunchBanners session={session} onOpenConsole={() => setConsoleOpen(true)} />
-            <QuickActions />
-          </div>
+          <LaunchZone
+            instance={selectedInstance}
+            instances={instances}
+            session={session}
+            consoleOpen={consoleOpen}
+            onOpenConsole={() => setConsoleOpen(true)}
+            onSwitch={(instanceId) => selectInstance(instanceId)}
+          />
+          <LaunchBanners session={session} onOpenConsole={() => setConsoleOpen(true)} />
 
-          {consoleOpen && (
-            <GameConsole
-              instanceId={selectedInstance.instanceId}
-              onClose={() => setConsoleOpen(false)}
-            />
-          )}
-
+          {/* R8 P0-4：「最近实例」紧跟启动区（之前先被 164px hero + 读数条 + 快捷动作
+              推到 y≈420）。这里不再有次级动作行与 5 列读数条——快捷入口与读数条分别
+              与侧栏、hero 的一行 meta 重复。 */}
           <RecentInstances
             instances={recent}
             selectedId={selectedInstance.instanceId}
+            onRefresh={() => void reloadInstances()}
             onSelect={selectInstance}
             onLaunch={(instance) => {
               selectInstance(instance.instanceId);
@@ -215,6 +188,13 @@ export default function Home({
               })
             }
           />
+
+          {consoleOpen && (
+            <GameConsole
+              instanceId={selectedInstance.instanceId}
+              onClose={() => setConsoleOpen(false)}
+            />
+          )}
         </>
       )}
     </PageShell>
@@ -316,59 +296,79 @@ function LaunchZone({
         <InstanceMark instance={instance} size={64} />
 
         <div className="home-launch-id">
-          <div className="home-switch" ref={switchRef}>
-            <button
-              type="button"
-              className="home-inst-pick home-switch-trigger"
-              aria-haspopup="menu"
-              aria-expanded={switchOpen}
-              title={t("home.switchInstanceHint")}
-              onClick={() => setSwitchOpen((open) => !open)}
-            >
-              <span className="home-instance-name" title={instance.name}>
-                {instance.name}
-              </span>
-              <Icon name="chevronDown" size={16} />
-            </button>
+          {/* 单行 hero（R8 P0-4）：名称 16 + 状态；下面只有一行 meta（版本 · 加载器 ·
+              Java · 内存 · 上次游玩）。原来的 5 列读数条与名称/副标题重复，已删除。 */}
+          <div className="home-launch-title">
+            <div className="home-switch" ref={switchRef}>
+              <button
+                type="button"
+                className="home-inst-pick home-switch-trigger"
+                aria-haspopup="menu"
+                aria-expanded={switchOpen}
+                title={t("home.switchInstanceHint")}
+                onClick={() => setSwitchOpen((open) => !open)}
+              >
+                <span className="home-instance-name" title={instance.name}>
+                  {instance.name}
+                </span>
+                <Icon name="chevronDown" size={16} />
+              </button>
 
-            {switchOpen && (
-              <div className="home-switch-menu" role="menu" aria-label={t("home.switchInstance")}>
-                {instances.length <= 1 ? (
-                  <div className="home-switch-empty">{t("home.noOtherInstances")}</div>
-                ) : (
-                  instances.map((item) => {
-                    const current = item.instanceId === instance.instanceId;
-                    return (
-                      <button
-                        key={item.instanceId}
-                        type="button"
-                        role="menuitem"
-                        className={`home-switch-item${current ? " is-current" : ""}`}
-                        aria-label={t("home.switchToInstance", { name: item.name })}
-                        onClick={() => {
-                          setSwitchOpen(false);
-                          if (!current) onSwitch(item.instanceId);
-                        }}
-                      >
-                        <InstanceMark instance={item} size={20} />
-                        <span className="home-switch-name">{item.name}</span>
-                        <span className="home-switch-meta tabular">
-                          {item.gameVersion}
-                          {item.loader !== "vanilla" ? ` · ${loaderLabel(item.loader)}` : ""}
-                        </span>
-                        {current && <Icon name="check" size={14} />}
-                      </button>
-                    );
-                  })
-                )}
-              </div>
-            )}
+              {switchOpen && (
+                <div className="home-switch-menu" role="menu" aria-label={t("home.switchInstance")}>
+                  {instances.length <= 1 ? (
+                    <div className="home-switch-empty">{t("home.noOtherInstances")}</div>
+                  ) : (
+                    instances.map((item) => {
+                      const current = item.instanceId === instance.instanceId;
+                      return (
+                        <button
+                          key={item.instanceId}
+                          type="button"
+                          role="menuitem"
+                          className={`home-switch-item${current ? " is-current" : ""}`}
+                          aria-label={t("home.switchToInstance", { name: item.name })}
+                          onClick={() => {
+                            setSwitchOpen(false);
+                            if (!current) onSwitch(item.instanceId);
+                          }}
+                        >
+                          <InstanceMark instance={item} size={20} />
+                          <span className="home-switch-name">{item.name}</span>
+                          <span className="home-switch-meta tabular">
+                            {item.gameVersion}
+                            {item.loader !== "vanilla" ? ` · ${loaderLabel(item.loader)}` : ""}
+                          </span>
+                          {current && <Icon name="check" size={14} />}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              )}
+            </div>
+
+            <span className={`home-status home-status-${status}`}>
+              <span className="home-status-dot" aria-hidden="true" />
+              {status === "running"
+                ? t("home.running")
+                : status === "missing"
+                  ? t("home.versionMissing")
+                  : t("home.stopped")}
+            </span>
           </div>
 
-          <div className="home-instance-sub">
+          <div className="home-instance-sub" data-home-meta="">
             <span className="tabular">{instance.gameVersion}</span>
             <span className="home-sub-sep" aria-hidden="true" />
             <span>{loaderText}</span>
+            <span className="home-sub-sep" aria-hidden="true" />
+            <span
+              className={`tabular${javaReadout.tone ? ` is-${javaReadout.tone}` : ""}`}
+              title={javaReadout.title}
+            >
+              {javaReadout.value}
+            </span>
             <span className="home-sub-sep" aria-hidden="true" />
             <span className="tabular">{t("home.mbRam", { maxMemoryMb: instance.maxMemoryMb })}</span>
             {instance.modCount > 0 && (
@@ -378,8 +378,6 @@ function LaunchZone({
               </>
             )}
             <span className="home-sub-sep" aria-hidden="true" />
-            <span>{instance.isolated ? t("home.isolated") : t("home.sharedDir")}</span>
-            <span className="home-sub-sep" aria-hidden="true" />
             <span className="tabular">
               {instance.lastPlayedAtMs > 0
                 ? formatRelativeTime(instance.lastPlayedAtMs)
@@ -387,15 +385,6 @@ function LaunchZone({
             </span>
           </div>
         </div>
-
-        <span className={`home-status home-status-${status}`}>
-          <span className="home-status-dot" aria-hidden="true" />
-          {status === "running"
-            ? t("home.running")
-            : status === "missing"
-              ? t("home.versionMissing")
-              : t("home.stopped")}
-        </span>
 
         <div className="home-launch-actions">
           {running ? (
@@ -450,47 +439,6 @@ function LaunchZone({
           />
         </div>
       </div>
-
-      <dl className="home-specs">
-        <div className="home-spec">
-          <dt>{t("home.version")}</dt>
-          <dd className="tabular" title={instance.gameVersion}>
-            {instance.gameVersion}
-          </dd>
-        </div>
-        <div className="home-spec">
-          <dt>{t("home.loader")}</dt>
-          <dd title={loaderText}>{loaderText}</dd>
-        </div>
-        <div className="home-spec">
-          <dt>{t("home.javaRuntime")}</dt>
-          <dd
-            className={`tabular${javaReadout.tone ? ` is-${javaReadout.tone}` : ""}`}
-            title={javaReadout.title}
-          >
-            {javaReadout.value}
-          </dd>
-        </div>
-        <div className="home-spec">
-          <dt>{t("home.lastPlayed")}</dt>
-          <dd
-            className={`tabular${instance.lastPlayedAtMs <= 0 ? " is-muted" : ""}`}
-            title={
-              instance.lastPlayedAtMs > 0
-                ? formatDateTime(instance.lastPlayedAtMs)
-                : t("home.neverPlayed")
-            }
-          >
-            {formatRelativeTime(instance.lastPlayedAtMs)}
-          </dd>
-        </div>
-        <div className="home-spec">
-          <dt>{t("home.totalPlaytime")}</dt>
-          <dd className={`tabular${instance.totalPlayTimeMs <= 0 ? " is-muted" : ""}`}>
-            {formatPlayTime(instance.totalPlayTimeMs)}
-          </dd>
-        </div>
-      </dl>
 
       {session?.running && <PhaseStepper session={session} />}
     </Card>
@@ -635,33 +583,6 @@ function LaunchBanners({
 }
 
 // ---------------------------------------------------------------------------
-//  次级动作行（紧凑一行文本按钮，不做等大快捷卡）
-// ---------------------------------------------------------------------------
-
-function QuickActions() {
-  const actions = [
-    { icon: "grid" as const, label: t("home.instances"), run: () => navigate("instances") },
-    { icon: "store" as const, label: t("home.download"), run: () => navigate("download") },
-    {
-      icon: "coffee" as const,
-      label: t("home.javaRuntime"),
-      run: () => navigate({ page: "settings", tab: "java" }),
-    },
-    { icon: "bug" as const, label: t("home.crashDiagnosis"), run: () => navigate("crash") },
-  ];
-
-  return (
-    <nav className="home-actions" aria-label={t("home.quickActions")}>
-      {actions.map((action) => (
-        <Button key={action.label} variant="text" icon={action.icon} onClick={action.run}>
-          {action.label}
-        </Button>
-      ))}
-    </nav>
-  );
-}
-
-// ---------------------------------------------------------------------------
 //  阶段步进（仪器刻线：静态圆点，不做入场与循环动画）
 // ---------------------------------------------------------------------------
 
@@ -684,12 +605,15 @@ function PhaseStepper({ session }: { session: LaunchSession }) {
 }
 
 // ---------------------------------------------------------------------------
-//  最近实例（40 高列表行 + 行内动作：启动 / 日志 / 设置）
+//  最近实例（两行列表行 52 高 + 行内动作：启动 / 日志 / 设置）
+//  规格与实例页/下载页同一套（R8 P0-3）：32 前导图标、标题 15/500、副题 12、
+//  动作图标 16、padding 10 16。两行比 6 列摊平更好扫读。
 // ---------------------------------------------------------------------------
 
 function RecentInstances({
   instances,
   selectedId,
+  onRefresh,
   onSelect,
   onLaunch,
   onStop,
@@ -698,6 +622,7 @@ function RecentInstances({
 }: {
   instances: Instance[];
   selectedId: string;
+  onRefresh: () => void;
   onSelect: (instanceId: string) => void;
   onLaunch: (instance: Instance) => void;
   onStop: (instance: Instance) => void;
@@ -709,11 +634,18 @@ function RecentInstances({
       <SectionHeader
         title={t("home.recentInstances")}
         count={instances.length}
-        subtitle={t("home.clickARowToSwitch")}
         actions={
-          <Button variant="text" trailingIcon="chevronRight" onClick={() => navigate("instances")}>
-            {t("home.allInstances")}
-          </Button>
+          <>
+            <IconButton
+              icon="refresh"
+              label={t("home.refreshInstanceList")}
+              size={16}
+              onClick={onRefresh}
+            />
+            <Button variant="text" trailingIcon="chevronRight" onClick={() => navigate("instances")}>
+              {t("home.allInstances")}
+            </Button>
+          </>
         }
       />
       <div className="home-inst-list">
@@ -734,16 +666,28 @@ function RecentInstances({
                 }
               }}
             >
-              <InstanceMark instance={instance} size={20} />
-              <span className="home-inst-name" title={instance.name}>
-                {instance.name}
+              <span className="home-inst-icon">
+                <InstanceMark instance={instance} size={32} />
               </span>
-              <span className="home-inst-meta tabular">
-                {instance.gameVersion}
-                {instance.loader !== "vanilla" ? ` · ${loaderLabel(instance.loader)}` : ""}
-              </span>
-              <span className="home-inst-time tabular">
-                {instance.isRunning ? t("home.running") : formatRelativeTime(instance.lastPlayedAtMs)}
+              <span className="home-inst-main">
+                <span className="home-inst-name" title={instance.name}>
+                  {instance.name}
+                </span>
+                <span className="home-inst-meta">
+                  <span className="tabular">{instance.gameVersion}</span>
+                  {instance.loader !== "vanilla" ? (
+                    <>
+                      <span className="home-sub-sep" aria-hidden="true" />
+                      <span>{loaderLabel(instance.loader)}</span>
+                    </>
+                  ) : null}
+                  <span className="home-sub-sep" aria-hidden="true" />
+                  <span className="tabular">
+                    {instance.isRunning
+                      ? t("home.running")
+                      : formatRelativeTime(instance.lastPlayedAtMs)}
+                  </span>
+                </span>
               </span>
               {/* 固定槽位：非当前行也占位，否则行内动作会错位到「当前」列 */}
               <span className="home-inst-mark" aria-hidden={!current}>

@@ -26,7 +26,6 @@ import {
   type SearchModsResult,
 } from "../api";
 import { Icon, type IconName } from "../icons";
-import { LoaderPicker } from "../LoaderPicker";
 import { INSTALL_VERSION_KEY } from "./InstallGame";
 import { useLaunch } from "../state/launch";
 import { useStore } from "../state/store";
@@ -43,9 +42,12 @@ import {
   Card,
   EmptyState,
   ErrorState,
+  LoaderCards,
   LoadingState,
   PageShell,
   SectionHeader,
+  VersionMark,
+  versionToneOf,
 } from "../design";
 import { useInstallRunner } from "./InstallDialog";
 import { formatDate, formatNumber, t, type MessageKey } from "../i18n";
@@ -90,7 +92,6 @@ export default function Download() {
     <PageShell
       className={`download-page${tab === "game" ? " is-game" : ""}`}
       title={t("download.downloads")}
-      subtitle={t("download.gameVersionsComeFromOfficial")}
       toolbar={
         <div className="download-tabs">
           <Segmented<DownloadTab>
@@ -432,35 +433,8 @@ function GameTab() {
     <div className="download-game-layout">
       {/* 左：版本清单 */}
       <section className="download-game-versions" aria-label={t("download.gameVersionList")}>
-        <SectionHeader
-          title={t("download.versionList")}
-          count={list === null ? (error === "" ? "…" : "—") : filtered.length}
-          subtitle={
-            scope === "archaeology"
-              ? t("download.groupedByEraLostBuilds")
-              : t("download.sortedByReleaseDateClick")
-          }
-          actions={
-            list !== null ? (
-              <div className="download-list-meta">
-                {list.fromCache && (
-                  <span className="chip download-cache-badge" title={t("download.cacheBadgeHint")}>
-                    {cacheAgeLabel(list)}
-                  </span>
-                )}
-                <Button
-                  variant="text"
-                  icon="refresh"
-                  loading={loading}
-                  onClick={() => requestReload(true)}
-                >
-                  {t("download.refreshVersionList")}
-                </Button>
-              </div>
-            ) : undefined
-          }
-        />
-
+        {/* R8 P0-1/P0-2：删掉「版本列表」区块标题与副标题（页面名已在标题栏；
+            「清单来源 / 缓存多久前」收进刷新按钮 tooltip + 缓存徽标）。 */}
         <div className="download-toolbar">
           <Segmented<Scope>
             value={scope}
@@ -480,13 +454,26 @@ function GameTab() {
               aria-label={t("download.searchGameVersions")}
             />
           </label>
-          <span className="library-meta">
-            {list === null
-              ? error === ""
-                ? t("download.loadingList")
-                : t("download.listUnavailable")
-              : t("download.listSource", { sourceLabel: sourceLabelOf(list.fetchedFrom) })}
-          </span>
+          {list !== null ? (
+            <div className="download-list-meta">
+              {list.fromCache && (
+                <span className="chip download-cache-badge" title={t("download.cacheBadgeHint")}>
+                  {cacheAgeLabel(list)}
+                </span>
+              )}
+              <Button
+                variant="text"
+                icon="refresh"
+                loading={loading}
+                title={t("download.listSource", {
+                  sourceLabel: sourceLabelOf(list.fetchedFrom),
+                })}
+                onClick={() => requestReload(true)}
+              >
+                {t("download.refreshVersionList")}
+              </Button>
+            </div>
+          ) : undefined}
         </div>
 
         {error !== "" && list !== null && (
@@ -567,10 +554,11 @@ function GameTab() {
         ) : (
           <div className="version-table" aria-label={t("download.gameVersionList")}>
             <div className="version-table-head">
+              <span aria-hidden="true" />
               <span>{t("download.version")}</span>
               <span>{t("download.tier")}</span>
               <span>{t("download.releaseDate")}</span>
-              <span>{t("download.actions")}</span>
+              <span aria-hidden="true" />
             </div>
 
             {scope === "archaeology" && (
@@ -601,10 +589,23 @@ function GameTab() {
                   className={`version-table-row${version.lost ? " version-lost" : ""}${
                     selected ? " is-selected" : ""
                   }`}
+                  role="button"
+                  tabIndex={version.lost ? -1 : 0}
+                  aria-selected={selected}
+                  aria-disabled={version.lost || undefined}
                   onClick={() => {
                     if (!version.lost) setSelectedVersion(version.id);
                   }}
+                  onKeyDown={(event) => {
+                    if (version.lost) return;
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      setSelectedVersion(version.id);
+                    }
+                  }}
                 >
+                  {/* 32px 语义像素块：正式版 / 快照 / 旧版 / 已失传（R8 P0-3） */}
+                  <VersionMark tone={versionToneOf(version)} title={versionKindLabel(version)} />
                   <span className="version-table-id">
                     <span className="version-table-name">{version.id}</span>
                     <span className="version-table-sub">
@@ -625,51 +626,28 @@ function GameTab() {
                   </span>
                   <span className="version-table-date">{formatReleaseDate(version.releasedAtMs)}</span>
                   <span className="version-table-actions">
-                    {installed && <span className="chip chip-success">{t("download.installed")}</span>}
                     {installed ? (
-                      <button
-                        type="button"
-                        className="btn btn-text"
+                      <IconButton
+                        icon="play"
+                        label={t("download.launch")}
+                        size={16}
                         onClick={(event) => {
                           event.stopPropagation();
                           launchVersion(version);
                         }}
-                      >
-                        {t("download.launch")}
-                      </button>
-                    ) : (
-                      !version.lost && (
-                        <button
-                          type="button"
-                          className="btn btn-text"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            setSelectedVersion(version.id);
-                          }}
-                        >
-                          {t("download.install")}
-                        </button>
-                      )
-                    )}
+                      />
+                    ) : null}
                   </span>
                 </div>
               );
             })}
-
-            <div className="version-table-foot">
-              {t("download.listSourceVersions", {
-                sourceLabel: sourceLabelOf(list.fetchedFrom),
-                length: filtered.length,
-              })}
-              {filtered.length > 160 ? t("download.showingFirst160SearchTo") : ""}
-            </div>
           </div>
         )}
       </section>
 
       {/* 右：就地安装配置（不再弹窗 / 不再跳安装页） */}
       <aside className="download-install" aria-label={t("download.installConfig")}>
-        <Card title={t("download.installConfig")} subtitle={t("download.installConfigHint")}>
+        <Card title={t("download.installConfig")}>
           {selectedVersion === "" ? (
             <p className="download-install-empty">
               <Icon name="layers" size={16} />
@@ -677,19 +655,8 @@ function GameTab() {
             </p>
           ) : (
             <div className="download-install-body">
-              <div className="download-install-version">
-                <span className="download-install-version-id mono tabular">
-                  {selectedVersion}
-                </span>
-                {selectedVersionMeta && (
-                  <span className={versionKindClass(selectedVersionMeta)}>
-                    {versionKindLabel(selectedVersionMeta)}
-                  </span>
-                )}
-                {installedInstance && (
-                  <span className="chip chip-success">{t("download.installed")}</span>
-                )}
-              </div>
+              {/* R8 P0-5：配置卡不再重复「版本 + 分级 + 已安装」（左侧选中行与 dock
+                  的 summary 已经说明了同一件事）。这里只留两个决定：目标实例 + 加载器。 */}
 
               <Segmented<InstallTargetMode>
                 value={targetMode}
@@ -743,10 +710,11 @@ function GameTab() {
 
               <div className="download-install-loader">
                 <span className="download-install-label">{t("download.loader")}</span>
-                <LoaderPicker
+                <LoaderCards
                   minecraftVersion={selectedVersion}
                   value={loader}
                   version={loaderVersion}
+                  header={false}
                   onChange={(loaderId, version) => {
                     setLoader(loaderId);
                     setLoaderVersion(version);
