@@ -50,6 +50,21 @@ export interface InstanceMarkProps {
 
 export function InstanceMark({ instance, size }: InstanceMarkProps) {
   if ((instance.iconSource ?? "unknown") === "version") {
+    // 原版（Minecraft）没有真实图标时用经典草方块：草方块是游戏本身的通用图标，
+    // 不算"伪造实例图标"（用户明确要求原版默认显示草方块）。其它加载器仍画版本色块，
+    // 拿草方块冒充 Fabric/Forge 才是欺骗。
+    if (instance.loader === "vanilla") {
+      return (
+        <InstanceIcon
+          loader="vanilla"
+          gameVersion={instance.gameVersion}
+          iconDataUrl={undefined}
+          defaultIconKey="grass"
+          seed={instance.instanceId}
+          size={size}
+        />
+      );
+    }
     return (
       <span
         className={`instance-icon-version tone-${LOADER_TONE[instance.loader] ?? "other"}`}
